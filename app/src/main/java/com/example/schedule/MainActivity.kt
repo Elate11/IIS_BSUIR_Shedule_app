@@ -2531,16 +2531,24 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    val chipSelectedFg = if (MinAccent.luminance() > 0.65f) Color(0xFF1D1D1F) else Color.White
                     listOf(0 to "Все", 1 to "1 подгр.", 2 to "2 подгр.").forEach { (sg, label) ->
+                        val isSel = selectedSubgroup == sg
                         AppleOptionChip(
                             label = label,
-                            isSelected = selectedSubgroup == sg,
+                            isSelected = isSel,
                             onClick = { onSubgroupChange(sg) },
+                            modifier = if (isSel) Modifier.shadow(
+                                elevation = if (isDarkTheme) 12.dp else 6.dp,
+                                shape = RoundedCornerShape(AppleTokens.RadiusPill),
+                                spotColor = MinAccent.copy(alpha = 0.45f),
+                                ambientColor = Color.Black.copy(alpha = 0.2f)
+                            ) else Modifier,
                             isDarkTheme = isDarkTheme,
                             accentColor = MinAccent,
                             unselectedBg = MinCardBg,
                             unselectedTextColor = MinTextPrimary,
-                            selectedTextColor = MinCardBg,
+                            selectedTextColor = chipSelectedFg,
                             borderColorOverride = MinBorder
                         )
                     }
