@@ -49,6 +49,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 import kotlin.math.max
+import kotlin.math.min
 import kotlin.math.roundToInt
 
 data class BgColorPreset(
@@ -165,8 +166,8 @@ private fun renderCroppedBitmap(
     val rotatedW = if (rotationDeg % 180 != 0) srcH else srcW
     val rotatedH = if (rotationDeg % 180 != 0) srcW else srcH
 
-    // ContentScale.Crop base scale in target coordinates
-    val baseScale = max(targetW / rotatedW, targetH / rotatedH)
+    // ContentScale.Fit base scale in target coordinates so the whole photo is visible at 1x
+    val baseScale = min(targetW / rotatedW, targetH / rotatedH)
     val scaleFactorFromPreview = if (previewSize.width > 0) targetW.toFloat() / previewSize.width.toFloat() else 1f
 
     val m = Matrix()
@@ -220,6 +221,20 @@ fun BgPhotoEditorDialog(
     var offset by remember { mutableStateOf(Offset.Zero) }
     var rotationDeg by remember { mutableIntStateOf(0) }
     var previewSize by remember { mutableStateOf(IntSize.Zero) }
+
+    val fillZoom = remember(loadedBitmap, previewSize, rotationDeg) {
+        val bmp = loadedBitmap
+        if (bmp == null || previewSize.width <= 0 || previewSize.height <= 0) 1f
+        else {
+            val rw = if (rotationDeg % 180 != 0) bmp.height.toFloat() else bmp.width.toFloat()
+            val rh = if (rotationDeg % 180 != 0) bmp.width.toFloat() else bmp.height.toFloat()
+            val pw = previewSize.width.toFloat()
+            val ph = previewSize.height.toFloat()
+            val fitS = min(pw / rw, ph / rh)
+            val cropS = max(pw / rw, ph / rh)
+            (cropS / fitS).coerceIn(1f, 5f)
+        }
+    }
 
     var brightness by remember { mutableFloatStateOf(initialBrightness) }
     var contrast by remember { mutableFloatStateOf(initialContrast) }
@@ -300,10 +315,10 @@ fun BgPhotoEditorDialog(
                             .onSizeChanged { previewSize = it }
                             .pointerInput(Unit) {
                                 detectTransformGestures { _, pan, gestureZoom, _ ->
-                                    val newZoom = (zoom * gestureZoom).coerceIn(1f, 5f)
+                                    val newZoom = (zoom * gestureZoom).coerceIn(0.8f, 5f)
                                     zoom = newZoom
-                                    val maxOffsetX = (previewSize.width * (newZoom - 1f)) / 2f + previewSize.width * 0.45f
-                                    val maxOffsetY = (previewSize.height * (newZoom - 1f)) / 2f + previewSize.height * 0.45f
+                                    val maxOffsetX = previewSize.width * max(0.5f, (newZoom - 0.5f))
+                                    val maxOffsetY = previewSize.height * max(0.5f, (newZoom - 0.5f))
                                     offset = Offset(
                                         x = (offset.x + pan.x).coerceIn(-maxOffsetX, maxOffsetX),
                                         y = (offset.y + pan.y).coerceIn(-maxOffsetY, maxOffsetY)
@@ -316,7 +331,7 @@ fun BgPhotoEditorDialog(
                             Image(
                                 bitmap = loadedBitmap!!.asImageBitmap(),
                                 contentDescription = "Превью фона",
-                                contentScale = ContentScale.Crop,
+                                contentScale = ContentScale.Fit,
                                 colorFilter = colorFilter,
                                 modifier = Modifier
                                     .fillMaxSize()
@@ -352,14 +367,14 @@ fun BgPhotoEditorDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    listOf(1f to "1x", 1.5f to "1.5x", 2f to "2x").forEach { (zVal, label) ->
-                        val active = kotlin.math.abs(zoom - zVal) < 0.1f
+                    listOf(1f to "Вся", fillZoom to "Заполнить", (fillZoom * 1.5f).coerceAtMost(5f) to "1.5x").distinctBy { it.second }.forEach { (zVal, label) ->
+                        val active = kotlin.math.abs(zoom - zVal) < 0.08f
                         AppleOptionChip(
                             label = label,
                             isSelected = active,
                             onClick = {
                                 zoom = zVal
-                                if (zVal == 1f) offset = Offset.Zero
+                                offset = Offset.Zero
                             },
                             isDarkTheme = isDarkCard,
                             accentColor = MinAccent,
