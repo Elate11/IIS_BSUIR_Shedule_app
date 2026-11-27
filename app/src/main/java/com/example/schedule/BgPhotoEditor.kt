@@ -147,13 +147,14 @@ private fun renderCroppedBitmap(
     previewSize: IntSize,
     zoom: Float,
     offset: Offset,
-    rotationDeg: Int
+    rotationDeg: Int,
+    colorValues: FloatArray? = null
 ): Bitmap {
     val targetW = 1080
     val aspect = if (previewSize.width > 0 && previewSize.height > 0) {
         previewSize.height.toFloat() / previewSize.width.toFloat()
     } else 19.5f / 9f
-    val targetH = (targetW * aspect).roundToInt().coerceIn(720, 2600)
+    val targetH = (targetW * aspect).roundToInt().coerceIn(500, 2600)
 
     val out = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.ARGB_8888)
     val canvas = android.graphics.Canvas(out)
@@ -161,7 +162,6 @@ private fun renderCroppedBitmap(
 
     val srcW = source.width.toFloat()
     val srcH = source.height.toFloat()
-    val rotRad = Math.toRadians(rotationDeg.toDouble())
     val rotatedW = if (rotationDeg % 180 != 0) srcH else srcW
     val rotatedH = if (rotationDeg % 180 != 0) srcW else srcH
 
@@ -181,6 +181,9 @@ private fun renderCroppedBitmap(
     )
 
     val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+    if (colorValues != null) {
+        paint.colorFilter = android.graphics.ColorMatrixColorFilter(android.graphics.ColorMatrix(colorValues))
+    }
     canvas.drawBitmap(source, m, paint)
     return out
 }
@@ -197,13 +200,18 @@ fun BgPhotoEditorDialog(
     MinTextPrimary: Color,
     MinTextSecondary: Color,
     MinAccent: Color,
+    outputFileName: String = "custom_background.png",
+    bakeColorFilter: Boolean = false,
+    previewAspectRatio: Float? = null,
+    dialogTitle: String = "Обрезка и цветокор",
     onDismiss: () -> Unit,
     onApply: (savedFilePath: String, brightness: Float, contrast: Float, saturation: Float, warmth: Float) -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val config = LocalConfiguration.current
-    val screenAspect = (config.screenWidthDp.toFloat() / config.screenHeightDp.coerceAtLeast(1).toFloat()).coerceIn(0.42f, 0.75f)
+    val screenAspect = previewAspectRatio
+        ?: (config.screenWidthDp.toFloat() / config.screenHeightDp.coerceAtLeast(1).toFloat()).coerceIn(0.42f, 0.75f)
 
     var loadedBitmap by remember(sourceUriOrPath) { mutableStateOf<Bitmap?>(null) }
     var isSaving by remember { mutableStateOf(false) }
@@ -263,7 +271,7 @@ fun BgPhotoEditorDialog(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        "Обрезка и цветокор",
+                        dialogTitle,
                         color = MinTextPrimary,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold
@@ -485,8 +493,11 @@ fun BgPhotoEditorDialog(
                                 isSaving = true
                                 AppHapticManager.playClick()
                                 scope.launch(Dispatchers.IO) {
-                                    val cropped = renderCroppedBitmap(src, previewSize, zoom, offset, rotationDeg)
-                                    val outFile = File(context.filesDir, "custom_background.png")
+                                    val colorMatrixVals = if (bakeColorFilter) {
+                                        buildBgColorMatrix(brightness, contrast, saturation, warmth).values
+                                    } else null
+                                    val cropped = renderCroppedBitmap(src, previewSize, zoom, offset, rotationDeg, colorMatrixVals)
+                                    val outFile = File(context.filesDir, outputFileName)
                                     outFile.outputStream().use { fos ->
                                         cropped.compress(Bitmap.CompressFormat.PNG, 95, fos)
                                     }

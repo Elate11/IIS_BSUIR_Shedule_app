@@ -20,6 +20,16 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
         updateAllWidgets(context)
     }
 
+    override fun onAppWidgetOptionsChanged(
+        context: Context,
+        appWidgetManager: AppWidgetManager,
+        appWidgetId: Int,
+        newOptions: android.os.Bundle
+    ) {
+        super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
+        updateAllWidgets(context)
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
         super.onReceive(context, intent)
         val prefs = context.applicationContext.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
@@ -65,6 +75,27 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                 val customBg = prefs.getInt("customBackgroundColor", -1)
                 val isTechno = prefs.getString("styleType", "Minimal") == "Techno"
 
+                val widgetBgEnabled = prefs.getBoolean("widgetBgEnabled", false)
+                val widgetBgPath = prefs.getString("widgetBgImagePath", null)?.substringBefore("?")
+                val widgetBgDim = prefs.getFloat("widgetBgDim", 0.35f)
+                val widgetBgFile = widgetBgPath?.let { java.io.File(it) }?.takeIf { it.exists() }
+                val widgetBgBitmap = if (widgetBgEnabled && widgetBgFile != null) {
+                    try {
+                        val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        android.graphics.BitmapFactory.decodeFile(widgetBgFile.absolutePath, opts)
+                        var sample = 1
+                        while (opts.outWidth / sample > 720 || opts.outHeight / sample > 720) {
+                            sample *= 2
+                        }
+                        val decodeOpts = android.graphics.BitmapFactory.Options().apply {
+                            inSampleSize = sample
+                            inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
+                        }
+                        android.graphics.BitmapFactory.decodeFile(widgetBgFile.absolutePath, decodeOpts)
+                    } catch (_: Exception) { null }
+                } else null
+                val hasWidgetPhotoBg = widgetBgBitmap != null
+
                 val bgColor = when {
                     isTechno -> Color.parseColor("#000000")
                     customBg != -1 -> customBg
@@ -72,12 +103,14 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                     else -> Color.parseColor("#F5F5F7")
                 }
                 val primaryColor = when {
+                    hasWidgetPhotoBg -> Color.parseColor("#F5F5F7")
                     isTechno -> Color.parseColor("#00FF41")
                     customPrimary != -1 -> customPrimary
                     isDarkTheme -> Color.parseColor("#F5F5F7")
                     else -> Color.parseColor("#1D1D1F")
                 }
                 val secondaryColor = when {
+                    hasWidgetPhotoBg -> Color.parseColor("#D1D1D6")
                     isTechno -> Color.parseColor("#00AA22")
                     isDarkTheme -> Color.parseColor("#98989F")
                     else -> Color.parseColor("#6E6E73")
@@ -143,7 +176,21 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
 
                 for (widgetId in ids) {
                     val views = RemoteViews(appContext.packageName, R.layout.widget_schedule)
-                    views.setInt(R.id.widget_root, "setBackgroundColor", bgColor)
+                    if (widgetBgBitmap != null) {
+                        views.setImageViewBitmap(R.id.widget_bg_image, widgetBgBitmap)
+                        views.setViewVisibility(R.id.widget_bg_image, View.VISIBLE)
+                        val dimAlpha = (widgetBgDim.coerceIn(0f, 0.9f) * 255).toInt()
+                        if (dimAlpha > 0) {
+                            views.setInt(R.id.widget_bg_dim, "setBackgroundColor", Color.argb(dimAlpha, 0, 0, 0))
+                            views.setViewVisibility(R.id.widget_bg_dim, View.VISIBLE)
+                        } else {
+                            views.setViewVisibility(R.id.widget_bg_dim, View.GONE)
+                        }
+                    } else {
+                        views.setInt(R.id.widget_root, "setBackgroundColor", bgColor)
+                        views.setViewVisibility(R.id.widget_bg_image, View.GONE)
+                        views.setViewVisibility(R.id.widget_bg_dim, View.GONE)
+                    }
 
                     views.setTextViewText(R.id.widget_title, targetGroup)
                     views.setTextColor(R.id.widget_title, primaryColor)

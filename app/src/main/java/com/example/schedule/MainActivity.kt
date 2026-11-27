@@ -11557,6 +11557,173 @@ fun MinCustomizationView(
             HorizontalDivider(color = MinBorder, thickness = 1.dp)
         }
 
+        item {
+            val wContext = androidx.compose.ui.platform.LocalContext.current
+            val wScope = androidx.compose.runtime.rememberCoroutineScope()
+            val wPrefs = remember { wContext.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
+            var widgetBgEnabled by remember { mutableStateOf(wPrefs.getBoolean("widgetBgEnabled", false)) }
+            var widgetBgPath by remember { mutableStateOf(wPrefs.getString("widgetBgImagePath", null)) }
+            var widgetBgDim by remember { mutableFloatStateOf(wPrefs.getFloat("widgetBgDim", 0.35f)) }
+            var widgetEditorSource by remember { mutableStateOf<String?>(null) }
+
+            val wBrightness = remember { wPrefs.getFloat("widgetBgBrightness", 0f) }
+            val wContrast = remember { wPrefs.getFloat("widgetBgContrast", 1f) }
+            val wSaturation = remember { wPrefs.getFloat("widgetBgSaturation", 1f) }
+            val wWarmth = remember { wPrefs.getFloat("widgetBgWarmth", 0f) }
+
+            val widgetLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                if (uri != null) {
+                    wScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        try {
+                            val origFile = java.io.File(wContext.filesDir, "widget_background_orig.png")
+                            wContext.contentResolver.openInputStream(uri)?.use { input ->
+                                origFile.outputStream().use { output ->
+                                    input.copyTo(output)
+                                }
+                            }
+                            withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                widgetEditorSource = origFile.absolutePath
+                            }
+                        } catch (e: Exception) {
+                            e.printStackTrace()
+                            withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                widgetEditorSource = uri.toString()
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+            Text("Обои виджета", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = MinTextSecondary)
+            Spacer(modifier = Modifier.height(12.dp))
+
+            val wChipFg = if (currentAccent.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                AppleOptionChip(
+                    label = "Как в теме",
+                    isSelected = !widgetBgEnabled,
+                    onClick = {
+                        widgetBgEnabled = false
+                        wPrefs.edit().putBoolean("widgetBgEnabled", false).apply()
+                        ScheduleWidgetProvider.updateAllWidgets(wContext)
+                    },
+                    isDarkTheme = isDarkTheme,
+                    accentColor = currentAccent,
+                    unselectedBg = Color.Transparent,
+                    unselectedTextColor = MinTextPrimary,
+                    selectedTextColor = wChipFg,
+                    borderColorOverride = MinBorder
+                )
+                AppleOptionChip(
+                    label = "Своё фото",
+                    isSelected = widgetBgEnabled,
+                    onClick = {
+                        val existingFile = widgetBgPath?.substringBefore("?")?.let { java.io.File(it) }
+                        if (existingFile != null && existingFile.exists()) {
+                            widgetBgEnabled = true
+                            wPrefs.edit().putBoolean("widgetBgEnabled", true).apply()
+                            ScheduleWidgetProvider.updateAllWidgets(wContext)
+                        } else {
+                            widgetLauncher.launch("image/*")
+                        }
+                    },
+                    isDarkTheme = isDarkTheme,
+                    accentColor = currentAccent,
+                    unselectedBg = Color.Transparent,
+                    unselectedTextColor = MinTextPrimary,
+                    selectedTextColor = wChipFg,
+                    borderColorOverride = MinBorder
+                )
+            }
+
+            if (widgetBgEnabled) {
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            AppHapticManager.playClick()
+                            widgetLauncher.launch("image/*")
+                        },
+                        border = androidx.compose.foundation.BorderStroke(2.dp, MinTextPrimary),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MinTextPrimary)
+                    ) {
+                        Text("Выбрать фото", color = MinTextPrimary, fontWeight = FontWeight.Bold)
+                    }
+                    if (widgetBgPath != null) {
+                        OutlinedButton(
+                            onClick = {
+                                AppHapticManager.playClick()
+                                val origFile = java.io.File(wContext.filesDir, "widget_background_orig.png")
+                                widgetEditorSource = if (origFile.exists()) origFile.absolutePath else widgetBgPath
+                            },
+                            border = androidx.compose.foundation.BorderStroke(1.5.dp, currentAccent),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = currentAccent)
+                        ) {
+                            Text("Обрезка и цветокор", color = currentAccent, fontWeight = FontWeight.SemiBold)
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+                Text("Затемнение виджета", color = MinTextPrimary)
+                Slider(
+                    value = widgetBgDim,
+                    valueRange = 0f..0.85f,
+                    onValueChange = {
+                        widgetBgDim = it
+                        wPrefs.edit().putFloat("widgetBgDim", it).apply()
+                    },
+                    onValueChangeFinished = {
+                        ScheduleWidgetProvider.updateAllWidgets(wContext)
+                    }
+                )
+            }
+
+            if (widgetEditorSource != null) {
+                BgPhotoEditorDialog(
+                    sourceUriOrPath = widgetEditorSource!!,
+                    initialBrightness = wBrightness,
+                    initialContrast = wContrast,
+                    initialSaturation = wSaturation,
+                    initialWarmth = wWarmth,
+                    MinCardBg = MinBg,
+                    MinBorder = MinBorder,
+                    MinTextPrimary = MinTextPrimary,
+                    MinTextSecondary = MinTextSecondary,
+                    MinAccent = currentAccent,
+                    outputFileName = "widget_background.png",
+                    bakeColorFilter = true,
+                    previewAspectRatio = 1.15f,
+                    dialogTitle = "Обои виджета",
+                    onDismiss = { widgetEditorSource = null },
+                    onApply = { savedPath, b, c, s, w ->
+                        widgetBgPath = savedPath
+                        widgetBgEnabled = true
+                        wPrefs.edit()
+                            .putBoolean("widgetBgEnabled", true)
+                            .putString("widgetBgImagePath", savedPath)
+                            .putFloat("widgetBgBrightness", b)
+                            .putFloat("widgetBgContrast", c)
+                            .putFloat("widgetBgSaturation", s)
+                            .putFloat("widgetBgWarmth", w)
+                            .apply()
+                        ScheduleWidgetProvider.updateAllWidgets(wContext)
+                        widgetEditorSource = null
+                    }
+                )
+            }
+
+            Spacer(modifier = Modifier.height(16.dp))
+            HorizontalDivider(color = MinBorder, thickness = 1.dp)
+        }
+
 
 
         item {
