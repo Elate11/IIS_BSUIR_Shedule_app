@@ -3855,11 +3855,12 @@ fun MinLessonCard(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (iisNote != null) {
+                        val sessionIslandBg = if (isTechno) technoAccent else MinAccent
+                        val sessionIslandFg = if (isTechno || MinAccent.luminance() > 0.65f) Color(0xFF1D1D1F) else Color.White
                         Row(
                             modifier = Modifier
                                 .clip(pillShape)
-                                .background(noteBg)
-                                .border(1.dp, noteBorder, pillShape)
+                                .background(sessionIslandBg)
                                 .padding(horizontal = 12.dp, vertical = 6.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
@@ -3868,13 +3869,13 @@ fun MinLessonCard(
                                 modifier = Modifier
                                     .size(6.dp)
                                     .clip(CircleShape)
-                                    .background(dotColor)
+                                    .background(sessionIslandFg)
                             )
                             Text(
                                 text = iisNote,
                                 fontSize = 12.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = if (isTechno) technoAccent else MinTextPrimary,
+                                fontWeight = FontWeight.SemiBold,
+                                color = sessionIslandFg,
                                 fontFamily = monoFont,
                                 maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
