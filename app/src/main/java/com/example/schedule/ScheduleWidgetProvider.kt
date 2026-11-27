@@ -94,7 +94,6 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                         android.graphics.BitmapFactory.decodeFile(widgetBgFile.absolutePath, decodeOpts)
                     } catch (_: Exception) { null }
                 } else null
-                val hasWidgetPhotoBg = widgetBgBitmap != null
 
                 val bgColor = when {
                     isTechno -> Color.parseColor("#000000")
@@ -103,14 +102,12 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                     else -> Color.parseColor("#F5F5F7")
                 }
                 val primaryColor = when {
-                    hasWidgetPhotoBg -> Color.parseColor("#F5F5F7")
                     isTechno -> Color.parseColor("#00FF41")
                     customPrimary != -1 -> customPrimary
                     isDarkTheme -> Color.parseColor("#F5F5F7")
                     else -> Color.parseColor("#1D1D1F")
                 }
                 val secondaryColor = when {
-                    hasWidgetPhotoBg -> Color.parseColor("#D1D1D6")
                     isTechno -> Color.parseColor("#00AA22")
                     isDarkTheme -> Color.parseColor("#98989F")
                     else -> Color.parseColor("#6E6E73")
