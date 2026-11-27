@@ -3177,26 +3177,15 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     val iisLessonNote = lesson.note?.trim()?.takeIf { it.isNotBlank() && !it.equals(lesson.title.trim(), ignoreCase = true) }
                     if (iisLessonNote != null) {
                         Text("Примечание ИИС", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color(0xFFAAAAAA), textAlign = TextAlign.Center)
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(androidx.compose.ui.graphics.Color(0xFFFF9500).copy(alpha = 0.14f))
-                                .border(1.dp, androidx.compose.ui.graphics.Color(0xFFFF9500).copy(alpha = 0.35f), RoundedCornerShape(10.dp))
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            contentAlignment = Alignment.Center
-                        ) {
-                            Text(
-                                text = iisLessonNote,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = androidx.compose.ui.graphics.Color(0xFFFFB340),
-                                textAlign = TextAlign.Center,
-                                maxLines = 5,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
+                        Text(
+                            text = iisLessonNote,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MinAccent,
+                            textAlign = TextAlign.Center,
+                            maxLines = 5,
+                            overflow = TextOverflow.Ellipsis
+                        )
                         Spacer(modifier = Modifier.height(10.dp))
                     }
 
@@ -3849,11 +3838,12 @@ fun MinLessonCard(
 
             val iisNote = lesson.note?.trim()?.takeIf { it.isNotBlank() && !it.equals(lesson.title.trim(), ignoreCase = true) }
             if (iisNote != null) {
-                val noteColor = if (isTechno) technoAccent else if (isDarkTheme) Color(0xFFFFB340) else Color(0xFFD97706)
+                val noteDotColor = if (isTechno) technoAccent else MinAccent
+                val noteTextColor = if (isTechno) technoAccent.copy(alpha = 0.85f) else MinTextSecondary
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 6.dp, start = 68.dp),
+                        .padding(top = 5.dp, start = 68.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
@@ -3861,13 +3851,13 @@ fun MinLessonCard(
                         modifier = Modifier
                             .size(5.dp)
                             .clip(CircleShape)
-                            .background(noteColor)
+                            .background(noteDotColor)
                     )
                     Text(
                         text = iisNote,
                         fontSize = 12.sp,
                         fontWeight = FontWeight.Medium,
-                        color = noteColor,
+                        color = noteTextColor,
                         fontFamily = monoFont,
                         maxLines = 2,
                         overflow = TextOverflow.Ellipsis
