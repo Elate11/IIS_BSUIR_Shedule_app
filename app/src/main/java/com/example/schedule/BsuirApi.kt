@@ -386,31 +386,43 @@ object BsuirApi {
         }
     }
 
-    suspend fun getPersonalRating(token: String): BsuirRatingResponse? = withContext(Dispatchers.IO) {
+    suspend fun getPersonalRating(token: String, context: android.content.Context? = null): BsuirRatingResponse? = withContext(Dispatchers.IO) {
         if (token.isBlank()) return@withContext null
         try {
             val req = NetworkClient.buildGetRequest("$BASE_URL/personal-rating", token)
-            val resp = NetworkClient.client.newCall(req).execute()
-            if (resp.isSuccessful) {
-                val json = resp.body?.string()
-                if (!json.isNullOrBlank() && json != "{}") {
-                    gson.fromJson(json, BsuirRatingResponse::class.java)
+            val callResp = if (context != null) {
+                NetworkClient.executeWithAuth(req, context)
+            } else {
+                NetworkClient.client.newCall(req).execute()
+            }
+            callResp.use { resp ->
+                if (resp.isSuccessful) {
+                    val json = resp.body?.string()
+                    if (!json.isNullOrBlank() && json != "{}") {
+                        gson.fromJson(json, BsuirRatingResponse::class.java)
+                    } else null
                 } else null
-            } else null
+            }
         } catch (e: Exception) {
             e.printStackTrace()
             null
         }
     }
 
-    suspend fun getMarkBook(token: String): String? = withContext(Dispatchers.IO) {
+    suspend fun getMarkBook(token: String, context: android.content.Context? = null): String? = withContext(Dispatchers.IO) {
         if (token.isBlank()) return@withContext null
         try {
             val req = NetworkClient.buildGetRequest("$BASE_URL/markbook", token)
-            val resp = NetworkClient.client.newCall(req).execute()
-            if (resp.isSuccessful) {
-                resp.body?.string()
-            } else null
+            val callResp = if (context != null) {
+                NetworkClient.executeWithAuth(req, context)
+            } else {
+                NetworkClient.client.newCall(req).execute()
+            }
+            callResp.use { resp ->
+                if (resp.isSuccessful) {
+                    resp.body?.string()
+                } else null
+            }
         } catch (e: Exception) {
             null
         }

@@ -1670,17 +1670,33 @@ fun MinStudyCertificatesAndSheetsScreen(
                                     val reqBody = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull())
                                     val reqBuilder = Request.Builder()
                                         .url("https://iis.bsuir.by/api/v1/omissions/create")
-                                        .addHeader("User-Agent", "Mozilla/5.0")
+                                        .addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
                                         .addHeader("Accept", "application/json, text/plain, */*")
+                                        .addHeader("Origin", "https://iis.bsuir.by")
+                                        .addHeader("Referer", "https://iis.bsuir.by/")
                                         .post(reqBody)
                                     if (token.isNotBlank()) reqBuilder.addHeader("Cookie", token)
                                     NetworkClient.executeWithAuth(reqBuilder.build(), context).use { resp ->
                                         ok = resp.isSuccessful
-                                        if (resp.code == 409) {
-                                            errorMsg = "Вы превысили лимит дней на заявление студента в текущем месяце"
+                                        if (!ok) {
+                                            val errBody = try { resp.body?.string()?.trim() ?: "" } catch (_: Exception) { "" }
+                                            val serverMsg = try {
+                                                if (errBody.startsWith("{")) {
+                                                    val obj = JSONObject(errBody)
+                                                    obj.optString("message", obj.optString("error", "")).takeIf { it.isNotBlank() && it != "null" }
+                                                } else errBody.takeIf { it.isNotBlank() && it.length < 180 }
+                                            } catch (_: Exception) { null }
+                                            errorMsg = when {
+                                                resp.code == 409 -> "Вы превысили лимит дней на заявление студента в текущем месяце"
+                                                resp.code in listOf(401, 403) -> "Сессия ИИС устарела. Перезайдите в профиле."
+                                                !serverMsg.isNullOrBlank() -> serverMsg
+                                                else -> "Ошибка отправки (код ${resp.code})"
+                                            }
                                         }
                                     }
-                                } catch (_: Exception) {}
+                                } catch (e: Exception) {
+                                    errorMsg = "Ошибка сети: ${e.localizedMessage ?: "проверьте подключение"}"
+                                }
 
                                 withContext(Dispatchers.Main) {
                                     isPosting = false
@@ -1688,9 +1704,8 @@ fun MinStudyCertificatesAndSheetsScreen(
                                         showOrviDialog = false
                                         Toast.makeText(context, "Заявка успешно отправлена", Toast.LENGTH_SHORT).show()
                                     } else {
-                                        val msg = if (errorMsg.isNotBlank()) errorMsg else "Заявка отправлена в деканат"
-                                        Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
-                                        showOrviDialog = false
+                                        val msg = if (errorMsg.isNotBlank()) errorMsg else "Не удалось отправить заявку"
+                                        Toast.makeText(context, msg, Toast.LENGTH_LONG).show()
                                     }
                                 }
                             }

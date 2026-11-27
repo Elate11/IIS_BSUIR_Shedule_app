@@ -106,12 +106,18 @@ class ScheduleWidgetListFactory(
                 val cleanAud = (l.auditories?.firstOrNull() ?: "—")
                     .replace(Regex("(?i)ауд\\.?\\s*"), "")
                     .trim()
+                val noteBit = l.note?.trim()?.takeIf { it.isNotBlank() && !it.equals(l.subject?.trim(), ignoreCase = true) }
+                val teacherWithNote = when {
+                    teacherShort != "Не указан" && noteBit != null -> "$teacherShort • $noteBit"
+                    noteBit != null -> noteBit
+                    else -> teacherShort
+                }
                 return LessonItem(
                     startTime = l.startLessonTime ?: "",
                     endTime = l.endLessonTime ?: "",
                     typeAbbrev = l.lessonTypeAbbrev ?: "ЗАН",
                     subject = "${l.subject ?: "Пара"}$subBit",
-                    teacher = teacherShort,
+                    teacher = teacherWithNote,
                     auditory = cleanAud
                 )
             }
@@ -128,13 +134,19 @@ class ScheduleWidgetListFactory(
                 }
                 localForDay.forEach { l ->
                     val subBit = if (l.subgroup != 0) " (${l.subgroup} п.)" else ""
+                    val noteBit = l.note?.trim()?.takeIf { it.isNotBlank() && !it.equals(l.title.trim(), ignoreCase = true) }
+                    val teacherWithNote = when {
+                        l.teacherName.isNotBlank() && noteBit != null -> "${l.teacherName} • $noteBit"
+                        noteBit != null -> noteBit
+                        else -> l.teacherName.ifBlank { "Не указан" }
+                    }
                     items.add(
                         LessonItem(
                             startTime = l.startTime,
                             endTime = l.endTime,
                             typeAbbrev = l.lessonType.ifBlank { "ЗАН" },
                             subject = "${l.title}$subBit",
-                            teacher = l.teacherName.ifBlank { "Не указан" },
+                            teacher = teacherWithNote,
                             auditory = l.auditory.replace(Regex("(?i)ауд\\.?\\s*"), "").trim().ifBlank { "—" }
                         )
                     )

@@ -107,12 +107,16 @@ object NetworkClient {
 
     /**
      * Build standard GET request. Cookies are automatically attached by CookieJar.
+     * Uses FORCE_NETWORK so marks, gradebook, and omissions are always fresh.
      */
     fun buildGetRequest(url: String, manualToken: String? = null): Request {
         val builder = Request.Builder()
             .url(url)
+            .cacheControl(CacheControl.FORCE_NETWORK)
             .addHeader("User-Agent", USER_AGENT)
             .addHeader("Accept", "application/json, text/plain, */*")
+            .addHeader("Cache-Control", "no-cache, no-store, must-revalidate")
+            .addHeader("Pragma", "no-cache")
             .get()
 
         // If manual token provided and not in cookieJar, inject it
@@ -123,13 +127,13 @@ object NetworkClient {
     }
 
     /**
-     * Execute GET with retry on failure and auto re-login on 401
+     * Execute GET with retry on failure and auto re-login on 401/403
      */
     fun executeWithAuth(request: Request, context: Context): Response {
         init(context)
-        var response = client.newCall(request).execute()
+        val response = client.newCall(request).execute()
 
-        if (response.code == 401) {
+        if (response.code == 401 || response.code == 403) {
             response.close()
             val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
             val username = prefs.getString("gradebook_number", null) ?: prefs.getString("gradebook", null)
@@ -138,7 +142,14 @@ object NetworkClient {
             if (!username.isNullOrBlank() && !password.isNullOrBlank()) {
                 val reLoginOk = login(username, password, prefs)
                 if (reLoginOk) {
-                    return client.newCall(request).execute()
+                    val freshToken = prefs.getString("auth_token", null)
+                    val rebuilt = request.newBuilder().apply {
+                        removeHeader("Cookie")
+                        if (!freshToken.isNullOrBlank()) {
+                            addHeader("Cookie", freshToken)
+                        }
+                    }.build()
+                    return client.newCall(rebuilt).execute()
                 }
             }
             return client.newCall(request).execute()

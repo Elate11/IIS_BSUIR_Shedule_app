@@ -2019,11 +2019,62 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
 
                 val context2 = androidx.compose.ui.platform.LocalContext.current
                 var expanded by remember { mutableStateOf(false) }
-                var inputText by remember { mutableStateOf(selectedGroup) }
+                var inputText by remember(selectedGroup) { mutableStateOf(selectedGroup) }
                 var groupHistory by remember {
-                    mutableStateOf(
-                        prefs.getStringSet("group_history", emptySet())?.toList() ?: emptyList()
+                    mutableStateOf<List<String>>(
+                        run {
+                            val orderedJson = prefs.getString("group_history_ordered", null)
+                            if (!orderedJson.isNullOrBlank()) {
+                                try {
+                                    val arr = org.json.JSONArray(orderedJson)
+                                    (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() } }
+                                } catch (_: Exception) {
+                                    prefs.getStringSet("group_history", emptySet())?.toList() ?: emptyList()
+                                }
+                            } else {
+                                prefs.getStringSet("group_history", emptySet())?.toList() ?: emptyList()
+                            }
+                        }
                     )
+                }
+                var groupAliases by remember {
+                    mutableStateOf<Map<String, String>>(
+                        try {
+                            val jsonStr = prefs.getString("group_aliases", "{}") ?: "{}"
+                            val obj = org.json.JSONObject(jsonStr)
+                            val map = mutableMapOf<String, String>()
+                            val keys = obj.keys()
+                            while (keys.hasNext()) {
+                                val k = keys.next()
+                                val v = obj.optString(k, "").trim()
+                                if (v.isNotBlank()) map[k] = v
+                            }
+                            map.toMap()
+                        } catch (_: Exception) { emptyMap() }
+                    )
+                }
+                var renamingGroupTarget by remember { mutableStateOf<String?>(null) }
+                var renameAliasInput by remember { mutableStateOf("") }
+
+                fun saveHistory(newList: List<String>) {
+                    val trimmed = newList.distinct().take(6)
+                    groupHistory = trimmed
+                    val arr = org.json.JSONArray()
+                    trimmed.forEach { arr.put(it) }
+                    prefs.edit()
+                        .putString("group_history_ordered", arr.toString())
+                        .putStringSet("group_history", trimmed.toSet())
+                        .apply()
+                }
+
+                fun saveGroupAlias(groupNum: String, alias: String) {
+                    val clean = alias.trim()
+                    val updated = groupAliases.toMutableMap()
+                    if (clean.isBlank()) updated.remove(groupNum) else updated[groupNum] = clean
+                    groupAliases = updated.toMap()
+                    val obj = org.json.JSONObject()
+                    updated.forEach { (k, v) -> obj.put(k, v) }
+                    prefs.edit().putString("group_aliases", obj.toString()).apply()
                 }
 
                 // Header row: group number or teacher name + back button
@@ -2139,13 +2190,11 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Done),
                             keyboardActions = KeyboardActions(
                                 onDone = {
-                                    if (inputText.isNotBlank()) {
-                                        onGroupSelected(inputText)
-                                        val newHistory = (listOf(inputText) + groupHistory)
-                                            .distinct()
-                                            .take(5)
-                                        groupHistory = newHistory
-                                        prefs.edit().putStringSet("group_history", newHistory.toSet()).apply()
+                                    val cleanInput = inputText.trim()
+                                    if (cleanInput.isNotBlank()) {
+                                        inlineTeacherData = null
+                                        onGroupSelected(cleanInput)
+                                        saveHistory(listOf(cleanInput) + groupHistory)
                                         expanded = false
                                     }
                                 }
@@ -2186,10 +2235,10 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable {
                                             AppHapticManager.playClick()
+                                            inlineTeacherData = null
+                                            inputText = gName
                                             onGroupSelected(gName)
-                                            val newHistory = (listOf(gName) + groupHistory).distinct().take(5)
-                                            groupHistory = newHistory
-                                            prefs.edit().putStringSet("group_history", newHistory.toSet()).apply()
+                                            saveHistory(listOf(gName) + groupHistory)
                                             expanded = false
                                         }
                                         .padding(horizontal = 8.dp, vertical = 7.dp),
@@ -2229,9 +2278,8 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                         .clickable {
                                             AppHapticManager.playClick()
                                             inlineTeacherData = eUrlId to eFullName
-                                            val newHistory = (listOf(eFullName) + groupHistory).distinct().take(5)
-                                            groupHistory = newHistory
-                                            prefs.edit().putStringSet("group_history", newHistory.toSet()).apply()
+                                            val historyToken = if (eUrlId.isNotBlank()) "teacher:$eUrlId|$eFullName" else eFullName
+                                            saveHistory(listOf(historyToken) + groupHistory.filter { it != eFullName })
                                             expanded = false
                                         }
                                         .padding(horizontal = 8.dp, vertical = 7.dp),
@@ -2273,41 +2321,103 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 color = MinTextSecondary.copy(alpha = 0.7f),
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
                             )
-                            groupHistory.forEach { group ->
+                            groupHistory.forEach { entry ->
+                                val teacherParts = if (entry.startsWith("teacher:")) {
+                                    val raw = entry.removePrefix("teacher:")
+                                    val sep = raw.indexOf('|')
+                                    if (sep >= 0) raw.substring(0, sep) to raw.substring(sep + 1) else null
+                                } else {
+                                    // Backward-compatible lookup if old history stored teacher's fullName directly
+                                    val matchedEmp = allEmployees.firstOrNull {
+                                        it.fullName.equals(entry.trim(), ignoreCase = true) && !it.urlId.isNullOrBlank()
+                                    }
+                                    if (matchedEmp != null) (matchedEmp.urlId!! to matchedEmp.fullName) else null
+                                }
+                                val isTeacherEntry = teacherParts != null
+                                val displayPrimary = teacherParts?.second ?: entry
+                                val groupAlias = if (!isTeacherEntry) groupAliases[entry] else null
+
                                 Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable {
                                             AppHapticManager.playClick()
-                                            inputText = group
-                                            onGroupSelected(group)
+                                            if (teacherParts != null) {
+                                                inlineTeacherData = teacherParts.first to teacherParts.second
+                                                saveHistory(listOf(entry) + groupHistory)
+                                            } else {
+                                                inlineTeacherData = null
+                                                inputText = entry
+                                                onGroupSelected(entry)
+                                                saveHistory(listOf(entry) + groupHistory)
+                                            }
                                             expanded = false
                                         }
                                         .padding(horizontal = 8.dp, vertical = 7.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
-                                        Icons.Outlined.History,
+                                        if (isTeacherEntry) Icons.Outlined.Person else Icons.Outlined.History,
                                         contentDescription = null,
-                                        tint = MinTextSecondary,
+                                        tint = if (isTeacherEntry) MinAccent else MinTextSecondary,
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
-                                    Text(
-                                        group,
-                                        fontSize = 14.sp,
-                                        fontWeight = FontWeight.Medium,
-                                        color = MinTextPrimary,
-                                        modifier = Modifier.weight(1f)
-                                    )
+                                    Row(
+                                        modifier = Modifier.weight(1f),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            displayPrimary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MinTextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (!groupAlias.isNullOrBlank()) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(MinAccent.copy(alpha = 0.14f))
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = groupAlias,
+                                                    fontSize = 11.5.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MinAccent,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                    if (!isTeacherEntry) {
+                                        IconButton(
+                                            onClick = {
+                                                AppHapticManager.playClick()
+                                                renameAliasInput = groupAliases[entry] ?: ""
+                                                renamingGroupTarget = entry
+                                            },
+                                            modifier = Modifier.size(26.dp)
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.Edit,
+                                                contentDescription = "Название группы",
+                                                tint = MinTextSecondary.copy(alpha = 0.7f),
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
                                     IconButton(
                                         onClick = {
-                                            val newHistory = groupHistory.filter { it != group }
-                                            groupHistory = newHistory
-                                            prefs.edit().putStringSet("group_history", newHistory.toSet()).apply()
+                                            saveHistory(groupHistory.filter { it != entry })
                                         },
-                                        modifier = Modifier.size(24.dp)
+                                        modifier = Modifier.size(26.dp)
                                     ) {
                                         Icon(
                                             Icons.Outlined.Close,
@@ -2318,6 +2428,38 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                     }
                                 }
                             }
+                        }
+
+                        if (renamingGroupTarget != null) {
+                            val targetGroup = renamingGroupTarget!!
+                            AlertDialog(
+                                onDismissRequest = { renamingGroupTarget = null },
+                                title = {
+                                    Text("Название для $targetGroup", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                                },
+                                text = {
+                                    OutlinedTextField(
+                                        value = renameAliasInput,
+                                        onValueChange = { renameAliasInput = it },
+                                        singleLine = true,
+                                        placeholder = { Text("Например: Моя группа") },
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                },
+                                confirmButton = {
+                                    TextButton(onClick = {
+                                        saveGroupAlias(targetGroup, renameAliasInput)
+                                        renamingGroupTarget = null
+                                    }) {
+                                        Text("Сохранить", color = MinAccent, fontWeight = FontWeight.Bold)
+                                    }
+                                },
+                                dismissButton = {
+                                    TextButton(onClick = { renamingGroupTarget = null }) {
+                                        Text("Отмена", color = MinTextSecondary)
+                                    }
+                                }
+                            )
                         }
                     }
                 }
@@ -2996,22 +3138,36 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                         Spacer(modifier = Modifier.height(10.dp))
                     }
 
+                    val iisLessonNote = lesson.note?.trim()?.takeIf { it.isNotBlank() && !it.equals(lesson.title.trim(), ignoreCase = true) }
+                    if (iisLessonNote != null) {
+                        Text("Примечание ИИС", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color(0xFFAAAAAA), textAlign = TextAlign.Center)
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(androidx.compose.ui.graphics.Color(0xFFFF9500).copy(alpha = 0.14f))
+                                .border(1.dp, androidx.compose.ui.graphics.Color(0xFFFF9500).copy(alpha = 0.35f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = iisLessonNote,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = androidx.compose.ui.graphics.Color(0xFFFFB340),
+                                textAlign = TextAlign.Center,
+                                maxLines = 5,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                    }
+
                     if (lesson.dateLesson != null) {
                         Text("Дата", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color(0xFFAAAAAA), textAlign = TextAlign.Center)
                         Text(formatExamDateHeader(lesson.dateLesson), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White, textAlign = TextAlign.Center)
                         Spacer(modifier = Modifier.height(10.dp))
-                        if (!lesson.note.isNullOrBlank()) {
-                            Text("Примечание", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color(0xFFAAAAAA), textAlign = TextAlign.Center)
-                            Text(
-                                text = lesson.note,
-                                fontSize = 15.sp,
-                                color = MinAccent,
-                                textAlign = TextAlign.Center,
-                                maxLines = 3,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.height(10.dp))
-                        }
                     } else {
                         Text("Учебные недели", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color(0xFFAAAAAA), textAlign = TextAlign.Center)
                         Text(lesson.weeks.joinToString(", "), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White, textAlign = TextAlign.Center)
@@ -3594,6 +3750,35 @@ fun MinLessonCard(
                     )
                 }
 
+                val iisNote = lesson.note?.trim()?.takeIf { it.isNotBlank() && !it.equals(lesson.title.trim(), ignoreCase = true) }
+                if (iisNote != null) {
+                    Spacer(modifier = Modifier.height(3.dp))
+                    val noteBadgeColor = if (isTechno) technoAccent else if (isDarkTheme) Color(0xFFFFB340) else Color(0xFFD97706)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(noteBadgeColor.copy(alpha = if (isDarkTheme) 0.14f else 0.12f))
+                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(5.dp)
+                                .clip(CircleShape)
+                                .background(noteBadgeColor)
+                        )
+                        Text(
+                            text = iisNote,
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = noteBadgeColor,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
                 if (!notePreview.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(3.dp))
                     Row(
@@ -3688,6 +3873,12 @@ fun isSessionPeriodActive(startExamsDate: String?, endExamsDate: String?, exams:
         }
         startMillis = examDates.minOrNull()
         endMillis = examDates.maxOrNull()?.plus(24 * 60 * 60 * 1000L - 1)
+    }
+
+    // As soon as BSUIR publishes exam schedule (exams.isNotEmpty()), show the Session toggle
+    // until the session end date passes.
+    if (exams.isNotEmpty()) {
+        return endMillis == null || todayMillis <= endMillis
     }
 
     if (startMillis == null) return false
@@ -4066,7 +4257,7 @@ fun MinMarksScreen(
     val loadData: (Boolean) -> Unit = remember(context) {
         { isUserRefresh ->
             coroutineScope.launch {
-                if (isUserRefresh) isRefreshing = true else isLoading = true
+                if (isUserRefresh) isRefreshing = true else if (subjectsList.isEmpty()) isLoading = true
                 withContext(kotlinx.coroutines.Dispatchers.IO) {
                     try {
                         val prefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
@@ -4133,7 +4324,7 @@ fun MinMarksScreen(
                         // 2. Fetch from BSUIR IIS personal-rating endpoint if token is present
                         if (token.isNotBlank()) {
                             try {
-                                val ratingResp = com.example.schedule.BsuirApi.getPersonalRating(token)
+                                val ratingResp = com.example.schedule.BsuirApi.getPersonalRating(token, context)
                                 if (ratingResp?.subjects != null && ratingResp.subjects.isNotEmpty()) {
                                     val deadlinesMap = ratingResp.deadlines?.associate { (it.termHoursId ?: -1) to (it.taskCount ?: it.labCount ?: 0) } ?: emptyMap()
                                     val parsed = ratingResp.subjects.map { subj ->
@@ -4233,7 +4424,7 @@ fun MinMarksScreen(
 
                             // Also try markbook for rating / GPA
                             try {
-                                val markbookJson = com.example.schedule.BsuirApi.getMarkBook(token)
+                                val markbookJson = com.example.schedule.BsuirApi.getMarkBook(token, context)
                                 if (!markbookJson.isNullOrBlank()) {
                                     extractRatingFromJson(markbookJson)
                                     val mObj = org.json.JSONObject(markbookJson)
@@ -4254,7 +4445,7 @@ fun MinMarksScreen(
                                 )) {
                                     try {
                                         val rReq = com.example.schedule.NetworkClient.buildGetRequest(ratingUrl, token)
-                                        com.example.schedule.NetworkClient.client.newCall(rReq).execute().use { rResp ->
+                                        com.example.schedule.NetworkClient.executeWithAuth(rReq, context).use { rResp ->
                                             val rBody = rResp.body?.string()
                                             if (rResp.isSuccessful && !rBody.isNullOrBlank()) {
                                                 extractRatingFromJson(rBody)
@@ -4335,8 +4526,23 @@ fun MinMarksScreen(
         }
     }
 
+    val lifecycleOwner = androidx.compose.ui.platform.LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = androidx.lifecycle.LifecycleEventObserver { _, event ->
+            if (event == androidx.lifecycle.Lifecycle.Event.ON_RESUME) {
+                loadData(false)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
     LaunchedEffect(Unit) {
         loadData(false)
+        while (true) {
+            kotlinx.coroutines.delay(20_000L)
+            loadData(false)
+        }
     }
 
     val overallGpa = remember(subjectsList) {
@@ -4952,6 +5158,8 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
             val prefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
             val token = prefs.getString("auth_token", "") ?: ""
 
+            val currentUserFio = (prefs.getString("login_fio", null) ?: prefs.getString("user_fio", "") ?: "").trim()
+
             // Helper to parse omissions JSON
             fun parseOmissionsJson(body: String): Pair<Int, List<RealOmissionLesson>> {
                 val nowCal = java.util.Calendar.getInstance()
@@ -4966,6 +5174,23 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
                     org.json.JSONArray()
                 }
 
+                // If multiple student entries exist (e.g. headman account), filter to current user
+                var studentEntriesCount = 0
+                var hasMatchingStudent = false
+                if (currentUserFio.isNotBlank()) {
+                    for (i in 0 until jsonArray.length()) {
+                        val entry = jsonArray.optJSONObject(i) ?: continue
+                        val st = entry.optJSONObject("student")
+                        if (st != null) {
+                            studentEntriesCount++
+                            val stFio = st.optString("fio", st.optString("fullName", "")).trim()
+                            if (stFio.isNotBlank() && (stFio.equals(currentUserFio, ignoreCase = true) || stFio.contains(currentUserFio, ignoreCase = true) || currentUserFio.contains(stFio, ignoreCase = true))) {
+                                hasMatchingStudent = true
+                            }
+                        }
+                    }
+                }
+
                 var tHours = 0
                 var uHoursCurrentMonth = 0
                 val parsedLessons = mutableListOf<RealOmissionLesson>()
@@ -4973,6 +5198,11 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
                 for (i in 0 until jsonArray.length()) {
                     val entry = jsonArray.optJSONObject(i) ?: continue
                     val student = entry.optJSONObject("student")
+                    if (student != null && studentEntriesCount > 1 && hasMatchingStudent) {
+                        val stFio = student.optString("fio", student.optString("fullName", "")).trim()
+                        val matches = stFio.isNotBlank() && (stFio.equals(currentUserFio, ignoreCase = true) || stFio.contains(currentUserFio, ignoreCase = true) || currentUserFio.contains(stFio, ignoreCase = true))
+                        if (!matches) continue
+                    }
                     val lessonsArray = student?.optJSONArray("lessons")
                     
                     val items = mutableListOf<org.json.JSONObject>()
@@ -4980,12 +5210,12 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
                         for (j in 0 until lessonsArray.length()) {
                             lessonsArray.optJSONObject(j)?.let { items.add(it) }
                         }
-                    } else if (entry.has("gradeBookOmissions") || entry.has("missedHours") || entry.has("nameLesson") || entry.has("subject")) {
+                    } else if (entry.has("gradeBookOmissions") || entry.has("missedHours") || entry.has("omissions") || entry.has("omissionCount") || entry.has("nameLesson") || entry.has("subject")) {
                         items.add(entry)
                     }
                     
                     for (lesson in items) {
-                        val omissions = lesson.optInt("gradeBookOmissions", lesson.optInt("missedHours", lesson.optInt("omissions", 0)))
+                        val omissions = lesson.optInt("gradeBookOmissions", lesson.optInt("missedHours", lesson.optInt("omissions", lesson.optInt("omissionCount", 0))))
                         val isRespectful = lesson.optBoolean("isRespectfulOmission", lesson.optBoolean("respectful", false))
                         val dateString = lesson.optString("dateString", lesson.optString("date", "")).takeIf { it != "null" } ?: ""
                         val subject = lesson.optString("nameLesson", lesson.optString("subject", lesson.optString("lessonName", "Учебное занятие"))).takeIf { it != "null" } ?: "Учебное занятие"
@@ -5152,9 +5382,7 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
                                     totalHours = tHours
                                     unexcusedHours = uHoursCurrentMonth
                                     allLessons = parsedLessons
-                                    if (parsedDocs.isNotEmpty()) {
-                                        excuseDocuments = (parsedDocs + excuseDocuments).distinctBy { it.title + it.note }
-                                    }
+                                    excuseDocuments = parsedDocs.distinctBy { it.title + it.note }
                                     statusText = ""
                                     isLoading = false
                                     isNotAuthorized = false
@@ -5223,62 +5451,39 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
                     }
                 } catch (_: Exception) {}
 
-                // Also fetch /api/v1/certificate to see any active or issued certificates from BSUIR
-                try {
-                    val userCertsReq = com.example.schedule.NetworkClient.buildGetRequest("https://iis.bsuir.by/api/v1/certificate", token)
-                    com.example.schedule.NetworkClient.executeWithAuth(userCertsReq, context).use { uResp ->
-                        val uBody = uResp.body?.string()
-                        if (uResp.isSuccessful && !uBody.isNullOrBlank() && uBody.trim().startsWith("[")) {
-                            prefs.edit().putString("cached_user_certificates", uBody).apply()
-                            val uArr = org.json.JSONArray(uBody.trim())
-                            val uDocs = mutableListOf<RealExcuseDocument>()
-                            for (k in 0 until uArr.length()) {
-                                val item = uArr.optJSONObject(k) ?: continue
-                                val certType = item.optString("certificateType", "Справка об обучении")
-                                val certPlace = item.optString("placeOfSubmission", item.optString("place", ""))
-                                val issueDate = item.optString("dateIssue", item.optString("dateOrder", "")).take(10)
-                                val status = item.optString("status", "")
-                                val noteParts = listOfNotNull(
-                                    issueDate.takeIf { it.isNotBlank() }?.let { "Выдана $it" },
-                                    certPlace.takeIf { it.isNotBlank() }?.let { "По месту: $it" },
-                                    status.takeIf { it.isNotBlank() }
-                                )
-                                uDocs.add(
-                                    RealExcuseDocument(
-                                        title = if (certType.isNotBlank()) certType else "Справка студента",
-                                        note = noteParts.joinToString(" • "),
-                                        hoursClosed = 0,
-                                        dates = listOfNotNull(issueDate.takeIf { it.isNotBlank() }),
-                                        subjects = emptyList()
-                                    )
-                                )
-                            }
-                            if (uDocs.isNotEmpty()) {
-                                withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                    excuseDocuments = (excuseDocuments + uDocs).distinctBy { it.title + it.note }
-                                }
-                            }
-                        }
-                    }
-                } catch (_: Exception) {}
-
                 // Additionally fetch /api/v1/disrespectful-omissions-by-student to ensure exact disrespectful hours
                 try {
                     val nowCal = java.util.Calendar.getInstance()
                     val curMonthNum = nowCal.get(java.util.Calendar.MONTH) + 1
                     val curYearNum = nowCal.get(java.util.Calendar.YEAR)
+                    val monthPrefixesRu = arrayOf("янв", "фев", "мар", "апр", "май", "мая", "июн", "июл", "авг", "сен", "окт", "ноя", "дек")
+                    val curMonthRuPrefix = when (curMonthNum) {
+                        1 -> "янв"; 2 -> "фев"; 3 -> "мар"; 4 -> "апр"; 5 -> "ма"; 6 -> "июн"
+                        7 -> "июл"; 8 -> "авг"; 9 -> "сен"; 10 -> "окт"; 11 -> "ноя"; 12 -> "дек"; else -> ""
+                    }
                     val disReq = com.example.schedule.NetworkClient.buildGetRequest("https://iis.bsuir.by/api/v1/disrespectful-omissions-by-student", token)
                     com.example.schedule.NetworkClient.executeWithAuth(disReq, context).use { disResp ->
-                        val disBody = disResp.body?.string()
-                        if (disResp.isSuccessful && !disBody.isNullOrBlank() && disBody.trim().startsWith("[")) {
-                            val arr = org.json.JSONArray(disBody.trim())
+                        val disBody = disResp.body?.string()?.trim()
+                        if (disResp.isSuccessful && !disBody.isNullOrBlank()) {
+                            val arr = when {
+                                disBody.startsWith("[") -> org.json.JSONArray(disBody)
+                                disBody.startsWith("{") -> {
+                                    val rootObj = org.json.JSONObject(disBody)
+                                    rootObj.optJSONArray("omissions")
+                                        ?: rootObj.optJSONArray("omissionDtoList")
+                                        ?: rootObj.optJSONArray("items")
+                                        ?: org.json.JSONArray()
+                                }
+                                else -> org.json.JSONArray()
+                            }
                             var curMonthDisSum = 0
                             var allDisSum = 0
                             for (k in 0 until arr.length()) {
                                 val obj = arr.optJSONObject(k) ?: continue
-                                val hrs = obj.optInt("omissionCount", obj.optInt("hours", 0))
+                                val hrs = obj.optInt("omissionCount", obj.optInt("hours", obj.optInt("count", 0)))
                                 val mNum = obj.optInt("month", -1)
-                                val dt = obj.optString("date", "").takeIf { it != "null" } ?: ""
+                                val mNameRaw = obj.optString("monthName", obj.optString("month", "")).lowercase().trim()
+                                val dt = obj.optString("date", obj.optString("dateString", "")).takeIf { it != "null" } ?: ""
 
                                 if (hrs > 0) {
                                     allDisSum += hrs
@@ -5286,10 +5491,11 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
 
                                 val isThisMonth = when {
                                     mNum in 1..12 -> mNum == curMonthNum
+                                    curMonthRuPrefix.isNotEmpty() && mNameRaw.startsWith(curMonthRuPrefix) -> true
                                     dt.length >= 7 -> {
                                         val parts = dt.split(".", "-")
                                         val parsedM = if (parts.size >= 2) parts[1].toIntOrNull() else null
-                                        val parsedY = if (parts.size >= 3) (if (parts[0].length == 4) parts[0].toIntOrNull() else parts[2].toIntOrNull()) else curYearNum
+                                        val parsedY = if (parts.size >= 3) (if (parts[0].length == 4) parts[0].toIntOrNull() else parts[2].take(4).toIntOrNull()) else curYearNum
                                         parsedM == curMonthNum && parsedY == curYearNum
                                     }
                                     else -> false
@@ -5300,7 +5506,7 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
                             }
 
                             withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                if (curMonthDisSum > 0 || unexcusedHours == 0) {
+                                if (arr.length() > 0) {
                                     unexcusedHours = curMonthDisSum
                                     prefs.edit().putInt("cached_unexcused_hours", curMonthDisSum).apply()
                                 }
@@ -6187,17 +6393,33 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
                                     val reqBody = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull())
                                     val reqBuilder = Request.Builder()
                                         .url("https://iis.bsuir.by/api/v1/omissions/create")
-                                        .addHeader("User-Agent", "Mozilla/5.0")
+                                        .addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
                                         .addHeader("Accept", "application/json, text/plain, */*")
+                                        .addHeader("Origin", "https://iis.bsuir.by")
+                                        .addHeader("Referer", "https://iis.bsuir.by/")
                                         .post(reqBody)
                                     if (token.isNotBlank()) reqBuilder.addHeader("Cookie", token)
                                     NetworkClient.executeWithAuth(reqBuilder.build(), context).use { resp ->
                                         ok = resp.isSuccessful
-                                        if (resp.code == 409) {
-                                            errorMsg = "Вы превысили лимит дней на заявление студента в текущем месяце"
+                                        if (!ok) {
+                                            val errBody = try { resp.body?.string()?.trim() ?: "" } catch (_: Exception) { "" }
+                                            val serverMsg = try {
+                                                if (errBody.startsWith("{")) {
+                                                    val obj = org.json.JSONObject(errBody)
+                                                    obj.optString("message", obj.optString("error", "")).takeIf { it.isNotBlank() && it != "null" }
+                                                } else errBody.takeIf { it.isNotBlank() && it.length < 180 }
+                                            } catch (_: Exception) { null }
+                                            errorMsg = when {
+                                                resp.code == 409 -> "Вы превысили лимит дней на заявление студента в текущем месяце"
+                                                resp.code in listOf(401, 403) -> "Сессия ИИС устарела. Перезайдите в профиле."
+                                                !serverMsg.isNullOrBlank() -> serverMsg
+                                                else -> "Ошибка отправки (код ${resp.code})"
+                                            }
                                         }
                                     }
-                                } catch (_: Exception) {}
+                                } catch (e: Exception) {
+                                    errorMsg = "Ошибка сети: ${e.localizedMessage ?: "проверьте подключение"}"
+                                }
 
                                 withContext(kotlinx.coroutines.Dispatchers.Main) {
                                     isPosting = false
@@ -6205,9 +6427,8 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
                                         showOrviDialog = false
                                         android.widget.Toast.makeText(context, "Заявка успешно отправлена", android.widget.Toast.LENGTH_SHORT).show()
                                     } else {
-                                        val msg = if (errorMsg.isNotBlank()) errorMsg else "Заявка отправлена в деканат"
-                                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
-                                        showOrviDialog = false
+                                        val msg = if (errorMsg.isNotBlank()) errorMsg else "Не удалось отправить заявку"
+                                        android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_LONG).show()
                                     }
                                 }
                             }
@@ -7112,33 +7333,44 @@ fun MinGradebookScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: and
 
                 val parseBody = { bodyStr: String ->
                     val jsonObj = org.json.JSONObject(bodyStr)
-                    val markPages = jsonObj.optJSONObject("markPages")
                     val parsedSemesters = mutableListOf<Pair<Int, Pair<String, List<Pair<String, String>>>>>()
-                    if (markPages != null) {
-                        val keys = markPages.keys()
+                    fun parseMarksArray(marksArray: org.json.JSONArray): List<Pair<String, String>> {
+                        val subjects = mutableListOf<Pair<String, String>>()
+                        for (i in 0 until marksArray.length()) {
+                            val markObj = marksArray.optJSONObject(i) ?: continue
+                            val subject = markObj.optString("subject", markObj.optString("fullSubject", "Неизвестно"))
+                                .takeIf { it.isNotBlank() && it != "null" } ?: "Неизвестно"
+                            val rawMark = markObj.optString("mark", markObj.optString("commonMark", ""))
+                                .takeIf { it.isNotBlank() && it != "null" } ?: ""
+                            val formOfControl = markObj.optString("formOfControl", "")
+                                .takeIf { it.isNotBlank() && it != "null" } ?: ""
+                            val mark = if (rawMark.isBlank()) {
+                                if (formOfControl.isNotBlank()) "— ($formOfControl)" else "—"
+                            } else {
+                                rawMark
+                            }
+                            subjects.add(subject to mark)
+                        }
+                        return subjects
+                    }
+
+                    val markPagesObj = jsonObj.optJSONObject("markPages")
+                    val markPagesArr = jsonObj.optJSONArray("markPages")
+                    if (markPagesObj != null) {
+                        val keys = markPagesObj.keys()
                         while (keys.hasNext()) {
                             val key = keys.next()
-                            val page = markPages.optJSONObject(key)
-                            if (page != null) {
-                                val marksArray = page.optJSONArray("marks") ?: org.json.JSONArray()
-                                val subjects = mutableListOf<Pair<String, String>>()
-                                for (i in 0 until marksArray.length()) {
-                                    val markObj = marksArray.optJSONObject(i)
-                                    if (markObj != null) {
-                                        val subject = markObj.optString("subject", "Неизвестно")
-                                        val rawMark = markObj.optString("mark", "")
-                                        val formOfControl = markObj.optString("formOfControl", "")
-                                        val mark = if (rawMark.isBlank() || rawMark == "null") {
-                                            if (formOfControl.isNotBlank()) "— ($formOfControl)" else "—"
-                                        } else {
-                                            rawMark
-                                        }
-                                        subjects.add(subject to mark)
-                                    }
-                                }
-                                val semNum = key.toIntOrNull() ?: 1
-                                parsedSemesters.add(semNum to ("Семестр $semNum" to subjects))
-                            }
+                            val page = markPagesObj.optJSONObject(key) ?: continue
+                            val marksArray = page.optJSONArray("marks") ?: org.json.JSONArray()
+                            val semNum = key.toIntOrNull() ?: page.optInt("semester", 1)
+                            parsedSemesters.add(semNum to ("Семестр $semNum" to parseMarksArray(marksArray)))
+                        }
+                    } else if (markPagesArr != null) {
+                        for (i in 0 until markPagesArr.length()) {
+                            val page = markPagesArr.optJSONObject(i) ?: continue
+                            val semNum = page.optInt("semester", i + 1)
+                            val marksArray = page.optJSONArray("marks") ?: org.json.JSONArray()
+                            parsedSemesters.add(semNum to ("Семестр $semNum" to parseMarksArray(marksArray)))
                         }
                     }
                     parsedSemesters.sortBy { it.first }
@@ -7156,17 +7388,12 @@ fun MinGradebookScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: and
                     }
                 }
 
-                val client = com.example.schedule.NetworkClient.client
-                val request = okhttp3.Request.Builder()
-                    .url("https://iis.bsuir.by/api/v1/markbook")
-                    .addHeader("Cookie", token)
-                    .get()
-                    .build()
+                val request = com.example.schedule.NetworkClient.buildGetRequest("https://iis.bsuir.by/api/v1/markbook", token)
 
-                client.newCall(request).execute().use { response ->
+                com.example.schedule.NetworkClient.executeWithAuth(request, context).use { response ->
                     val body = response.body?.string() ?: ""
                     withContext(Dispatchers.Main) {
-                        if (response.isSuccessful) {
+                        if (response.isSuccessful && body.isNotBlank()) {
                             prefs.edit().putString("cached_gradebook", body).apply()
                             try {
                                 semesters = parseBody(body)
@@ -7180,7 +7407,11 @@ fun MinGradebookScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: and
                             }
                         } else {
                             if (cachedBody == null) {
-                                errorMessage = null
+                                errorMessage = if (response.code in listOf(401, 403)) {
+                                    "Сессия ИИС БГУИР устарела. Перезайдите в профиле."
+                                } else {
+                                    "Не удалось загрузить зачётку (код ${response.code})"
+                                }
                             }
                             isLoading = false
                         }
