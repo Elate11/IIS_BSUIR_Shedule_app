@@ -1966,7 +1966,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     val styleType = LocalStyleType.current
     val isDialogOpen = selectedLessonForSheet != null || showScheduleSettings || noteLessonToAdd != null
 
-    androidx.activity.compose.BackHandler(enabled = isDialogOpen || inlineTeacherData != null) {
+    androidx.activity.compose.BackHandler(enabled = isDialogOpen || inlineTeacherData != null || isSessionMode) {
         if (selectedLessonForSheet != null) {
             selectedLessonForSheet = null
         } else if (noteLessonToAdd != null) {
@@ -1975,6 +1975,8 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
             showScheduleSettings = false
         } else if (inlineTeacherData != null) {
             inlineTeacherData = null
+        } else if (isSessionMode) {
+            isSessionMode = false
         }
     }
 
@@ -3403,7 +3405,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     ambientColor = Color.Black.copy(alpha = 0.2f)
                 )
                 .clip(RoundedCornerShape(AppleTokens.RadiusPill))
-                .background(if (isSessionMode) (if (isDarkTheme) AppleTokens.Tile2 else AppleTokens.CanvasWhite) else MinAccent)
+                .background(MinAccent)
                 .clickable(
                     interactionSource = fabInteraction,
                     indication = null,
@@ -3422,13 +3424,13 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 Icon(
                     imageVector = if (isSessionMode) Icons.Outlined.CalendarToday else Icons.Outlined.School,
                     contentDescription = if (isSessionMode) "Расписание" else "Сессия",
-                    tint = if (isSessionMode) MinAccent else Color.White,
+                    tint = Color.White,
                     modifier = Modifier.size(19.dp)
                 )
                 Text(
                     text = if (isSessionMode) "Расписание" else "Сессия",
                     style = AppleTypography.bodyStrong().copy(fontSize = 14.5.sp),
-                    color = if (isSessionMode) MinTextPrimary else Color.White
+                    color = Color.White
                 )
             }
         }
@@ -3776,30 +3778,6 @@ fun MinLessonCard(
                     )
                 }
 
-                if (!notePreview.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(6.dp)
-                                .clip(CircleShape)
-                                .background(if (isTechno) technoAccent else MinAccent)
-                        )
-                        Text(
-                            text = notePreview,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = if (isTechno) technoAccent else MinAccent,
-                            maxLines = 1,
-                            softWrap = false,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
             }
 
             // 4. Auditory chip (without "ауд.")
@@ -3837,31 +3815,75 @@ fun MinLessonCard(
         }
 
             val iisNote = lesson.note?.trim()?.takeIf { it.isNotBlank() && !it.equals(lesson.title.trim(), ignoreCase = true) }
-            if (iisNote != null) {
-                val noteDotColor = if (isTechno) technoAccent else MinAccent
-                val noteTextColor = if (isTechno) technoAccent.copy(alpha = 0.85f) else MinTextSecondary
-                Row(
+            val userNote = notePreview?.trim()?.takeIf { it.isNotBlank() }
+            if (iisNote != null || userNote != null) {
+                val pillShape = RoundedCornerShape(AppleTokens.RadiusPill)
+                val dotColor = if (isTechno) technoAccent else MinAccent
+                val noteBorder = if (isTechno) technoAccent.copy(alpha = 0.35f) else MinBorder
+                val noteBg = if (isTechno) Color(0xFF0A0A0A) else MinCardBg
+
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                androidx.compose.foundation.layout.FlowRow(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 5.dp, start = 68.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        .padding(top = 8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(5.dp)
-                            .clip(CircleShape)
-                            .background(noteDotColor)
-                    )
-                    Text(
-                        text = iisNote,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = noteTextColor,
-                        fontFamily = monoFont,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    if (iisNote != null) {
+                        Row(
+                            modifier = Modifier
+                                .clip(pillShape)
+                                .background(noteBg)
+                                .border(1.dp, noteBorder, pillShape)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                            )
+                            Text(
+                                text = iisNote,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (isTechno) technoAccent else MinTextPrimary,
+                                fontFamily = monoFont,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                    if (userNote != null) {
+                        Row(
+                            modifier = Modifier
+                                .clip(pillShape)
+                                .background(noteBg)
+                                .border(1.dp, noteBorder, pillShape)
+                                .padding(horizontal = 12.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(dotColor)
+                            )
+                            Text(
+                                text = userNote,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (isTechno) technoAccent else MinAccent,
+                                fontFamily = monoFont,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }
