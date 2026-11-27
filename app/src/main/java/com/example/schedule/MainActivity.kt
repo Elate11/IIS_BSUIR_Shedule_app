@@ -2364,10 +2364,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                         modifier = Modifier.size(16.dp)
                                     )
                                     Spacer(modifier = Modifier.width(10.dp))
-                                    Row(
+                                    Column(
                                         modifier = Modifier.weight(1f),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        verticalArrangement = Arrangement.Center
                                     ) {
                                         Text(
                                             displayPrimary,
@@ -2375,25 +2374,17 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                             fontWeight = FontWeight.Medium,
                                             color = MinTextPrimary,
                                             maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.weight(1f, fill = false)
+                                            overflow = TextOverflow.Ellipsis
                                         )
                                         if (!groupAlias.isNullOrBlank()) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .background(MinAccent.copy(alpha = 0.14f))
-                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
-                                            ) {
-                                                Text(
-                                                    text = groupAlias,
-                                                    fontSize = 11.5.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = MinAccent,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                            }
+                                            Text(
+                                                text = groupAlias,
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                color = MinAccent,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
                                         }
                                     }
                                     if (!isTeacherEntry) {
@@ -2432,34 +2423,79 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
 
                         if (renamingGroupTarget != null) {
                             val targetGroup = renamingGroupTarget!!
-                            AlertDialog(
-                                onDismissRequest = { renamingGroupTarget = null },
-                                title = {
-                                    Text("Название для $targetGroup", fontWeight = FontWeight.Bold, fontSize = 18.sp)
-                                },
-                                text = {
+                            Dialog(onDismissRequest = { renamingGroupTarget = null }) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(24.dp))
+                                        .background(MinCardBg)
+                                        .border(1.dp, MinBorder, RoundedCornerShape(24.dp))
+                                        .padding(20.dp),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            "Название для $targetGroup",
+                                            color = MinTextPrimary,
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                        IconButton(
+                                            onClick = { renamingGroupTarget = null },
+                                            modifier = Modifier.size(28.dp)
+                                        ) {
+                                            Icon(Icons.Outlined.Close, contentDescription = "Закрыть", tint = MinTextSecondary)
+                                        }
+                                    }
                                     OutlinedTextField(
                                         value = renameAliasInput,
                                         onValueChange = { renameAliasInput = it },
                                         singleLine = true,
-                                        placeholder = { Text("Например: Моя группа") },
+                                        placeholder = {
+                                            Text("Например: Моя группа", color = MinTextSecondary.copy(alpha = 0.6f))
+                                        },
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedTextColor = MinTextPrimary,
+                                            unfocusedTextColor = MinTextPrimary,
+                                            focusedContainerColor = Color.Transparent,
+                                            unfocusedContainerColor = Color.Transparent,
+                                            focusedBorderColor = MinAccent,
+                                            unfocusedBorderColor = MinBorder,
+                                            cursorColor = MinAccent
+                                        ),
+                                        shape = RoundedCornerShape(14.dp),
                                         modifier = Modifier.fillMaxWidth()
                                     )
-                                },
-                                confirmButton = {
-                                    TextButton(onClick = {
-                                        saveGroupAlias(targetGroup, renameAliasInput)
-                                        renamingGroupTarget = null
-                                    }) {
-                                        Text("Сохранить", color = MinAccent, fontWeight = FontWeight.Bold)
-                                    }
-                                },
-                                dismissButton = {
-                                    TextButton(onClick = { renamingGroupTarget = null }) {
-                                        Text("Отмена", color = MinTextSecondary)
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.End,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        TextButton(onClick = { renamingGroupTarget = null }) {
+                                            Text("Отмена", color = MinTextSecondary)
+                                        }
+                                        Spacer(modifier = Modifier.width(8.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(MinAccent)
+                                                .clickable {
+                                                    AppHapticManager.playClick()
+                                                    saveGroupAlias(targetGroup, renameAliasInput)
+                                                    renamingGroupTarget = null
+                                                }
+                                                .padding(horizontal = 16.dp, vertical = 9.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text("Сохранить", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
+                                        }
                                     }
                                 }
-                            )
+                            }
                         }
                     }
                 }
@@ -3608,10 +3644,11 @@ fun MinLessonCard(
             )
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
             // 1. Time Column
             Column(
                 modifier = Modifier.width(56.dp),
@@ -3750,35 +3787,6 @@ fun MinLessonCard(
                     )
                 }
 
-                val iisNote = lesson.note?.trim()?.takeIf { it.isNotBlank() && !it.equals(lesson.title.trim(), ignoreCase = true) }
-                if (iisNote != null) {
-                    Spacer(modifier = Modifier.height(3.dp))
-                    val noteBadgeColor = if (isTechno) technoAccent else if (isDarkTheme) Color(0xFFFFB340) else Color(0xFFD97706)
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(noteBadgeColor.copy(alpha = if (isDarkTheme) 0.14f else 0.12f))
-                            .padding(horizontal = 6.dp, vertical = 2.dp)
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .size(5.dp)
-                                .clip(CircleShape)
-                                .background(noteBadgeColor)
-                        )
-                        Text(
-                            text = iisNote,
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = noteBadgeColor,
-                            maxLines = 2,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-
                 if (!notePreview.isNullOrBlank()) {
                     Spacer(modifier = Modifier.height(3.dp))
                     Row(
@@ -3834,6 +3842,35 @@ fun MinLessonCard(
                         fontFamily = monoFont,
                         maxLines = 1,
                         softWrap = false
+                    )
+                }
+            }
+        }
+
+            val iisNote = lesson.note?.trim()?.takeIf { it.isNotBlank() && !it.equals(lesson.title.trim(), ignoreCase = true) }
+            if (iisNote != null) {
+                val noteColor = if (isTechno) technoAccent else if (isDarkTheme) Color(0xFFFFB340) else Color(0xFFD97706)
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 6.dp, start = 68.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(5.dp)
+                            .clip(CircleShape)
+                            .background(noteColor)
+                    )
+                    Text(
+                        text = iisNote,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = noteColor,
+                        fontFamily = monoFont,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
