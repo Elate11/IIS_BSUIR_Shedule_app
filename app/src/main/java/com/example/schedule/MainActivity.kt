@@ -1243,20 +1243,24 @@ fun MinimalistApp() {
                     val targetFile = if (cleanPath != null) java.io.File(cleanPath) else null
                     if (targetFile != null && targetFile.exists()) targetFile else bgImageUri
                 }
-                coil.compose.AsyncImage(
-                    model = ImageRequest.Builder(context)
-                        .data(imageModel)
-                        .crossfade(true)
-                        .memoryCachePolicy(coil.request.CachePolicy.DISABLED)
-                        .diskCachePolicy(coil.request.CachePolicy.DISABLED)
-                        .build(),
-                    contentDescription = null,
-                    modifier = Modifier.fillMaxSize().let { if (bgBlur > 0f) it.blur((bgBlur * 50).dp) else it },
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                    colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
-                        buildBgColorMatrix(bgBrightness, bgContrast, bgSaturation, bgWarmth)
+                androidx.compose.runtime.key(bgImageUri) {
+                    coil.compose.AsyncImage(
+                        model = ImageRequest.Builder(context)
+                            .data(imageModel)
+                            .memoryCacheKey(bgImageUri)
+                            .diskCacheKey(bgImageUri)
+                            .crossfade(false)
+                            .memoryCachePolicy(coil.request.CachePolicy.DISABLED)
+                            .diskCachePolicy(coil.request.CachePolicy.DISABLED)
+                            .build(),
+                        contentDescription = null,
+                        modifier = Modifier.fillMaxSize().let { if (bgBlur > 0f) it.blur((bgBlur * 50).dp) else it },
+                        contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+                            buildBgColorMatrix(bgBrightness, bgContrast, bgSaturation, bgWarmth)
+                        )
                     )
-                )
+                }
                 if (bgDim > 0f) {
                     Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = bgDim)))
                 }
