@@ -18,9 +18,9 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.RotateRight
 import androidx.compose.material.icons.outlined.Close
 import androidx.compose.material.icons.outlined.Refresh
-import androidx.compose.material.icons.outlined.RotateRight
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
@@ -32,6 +32,7 @@ import androidx.compose.ui.graphics.ColorFilter
 import androidx.compose.ui.graphics.ColorMatrix
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -229,6 +230,10 @@ fun BgPhotoEditorDialog(
     val colorFilter = remember(brightness, contrast, saturation, warmth) {
         ColorFilter.colorMatrix(buildBgColorMatrix(brightness, contrast, saturation, warmth))
     }
+    val accentFg = remember(MinAccent) {
+        if (MinAccent.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
+    }
+    val isDarkCard = remember(MinCardBg) { MinCardBg.luminance() < 0.5f }
 
     Dialog(
         onDismissRequest = { if (!isSaving) onDismiss() },
@@ -341,40 +346,40 @@ fun BgPhotoEditorDialog(
                 ) {
                     listOf(1f to "1x", 1.5f to "1.5x", 2f to "2x").forEach { (zVal, label) ->
                         val active = kotlin.math.abs(zoom - zVal) < 0.1f
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(if (active) MinAccent else Color.Transparent)
-                                .border(1.dp, if (active) MinAccent else MinBorder, RoundedCornerShape(50))
-                                .clickable {
-                                    AppHapticManager.playClick()
-                                    zoom = zVal
-                                    if (zVal == 1f) offset = Offset.Zero
-                                }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text(label, fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = if (active) Color.White else MinTextPrimary)
-                        }
+                        AppleOptionChip(
+                            label = label,
+                            isSelected = active,
+                            onClick = {
+                                zoom = zVal
+                                if (zVal == 1f) offset = Offset.Zero
+                            },
+                            isDarkTheme = isDarkCard,
+                            accentColor = MinAccent,
+                            unselectedBg = Color.Transparent,
+                            unselectedTextColor = MinTextPrimary,
+                            selectedTextColor = accentFg,
+                            borderColorOverride = MinBorder
+                        )
                     }
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .border(1.dp, MinBorder, RoundedCornerShape(50))
+                            .clip(RoundedCornerShape(AppleTokens.RadiusPill))
+                            .border(1.dp, MinBorder, RoundedCornerShape(AppleTokens.RadiusPill))
                             .clickable {
                                 AppHapticManager.playClick()
                                 rotationDeg = (rotationDeg + 90) % 360
                             }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(Icons.Outlined.RotateRight, contentDescription = null, tint = MinTextPrimary, modifier = Modifier.size(14.dp))
-                        Text("90°", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary)
+                        Icon(Icons.AutoMirrored.Outlined.RotateRight, contentDescription = null, tint = MinTextPrimary, modifier = Modifier.size(15.dp))
+                        Text("90°", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary)
                     }
                     Row(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .border(1.dp, MinBorder, RoundedCornerShape(50))
+                            .clip(RoundedCornerShape(AppleTokens.RadiusPill))
+                            .border(1.dp, MinBorder, RoundedCornerShape(AppleTokens.RadiusPill))
                             .clickable {
                                 AppHapticManager.playClick()
                                 zoom = 1f
@@ -385,12 +390,12 @@ fun BgPhotoEditorDialog(
                                 saturation = 1f
                                 warmth = 0f
                             }
-                            .padding(horizontal = 12.dp, vertical = 6.dp),
+                            .padding(horizontal = 14.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        Icon(Icons.Outlined.Refresh, contentDescription = null, tint = MinTextSecondary, modifier = Modifier.size(14.dp))
-                        Text("Сброс", fontSize = 12.sp, fontWeight = FontWeight.Medium, color = MinTextSecondary)
+                        Icon(Icons.Outlined.Refresh, contentDescription = null, tint = MinTextSecondary, modifier = Modifier.size(15.dp))
+                        Text("Сброс", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MinTextSecondary)
                     }
                 }
 
@@ -407,27 +412,22 @@ fun BgPhotoEditorDialog(
                             kotlin.math.abs(contrast - preset.contrast) < 0.03f &&
                             kotlin.math.abs(saturation - preset.saturation) < 0.03f &&
                             kotlin.math.abs(warmth - preset.warmth) < 0.03f
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(if (isSelected) MinAccent else Color.Transparent)
-                                .border(1.dp, if (isSelected) MinAccent else MinBorder, RoundedCornerShape(50))
-                                .clickable {
-                                    AppHapticManager.playClick()
-                                    brightness = preset.brightness
-                                    contrast = preset.contrast
-                                    saturation = preset.saturation
-                                    warmth = preset.warmth
-                                }
-                                .padding(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                preset.name,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = if (isSelected) Color.White else MinTextPrimary
-                            )
-                        }
+                        AppleOptionChip(
+                            label = preset.name,
+                            isSelected = isSelected,
+                            onClick = {
+                                brightness = preset.brightness
+                                contrast = preset.contrast
+                                saturation = preset.saturation
+                                warmth = preset.warmth
+                            },
+                            isDarkTheme = isDarkCard,
+                            accentColor = MinAccent,
+                            unselectedBg = Color.Transparent,
+                            unselectedTextColor = MinTextPrimary,
+                            selectedTextColor = accentFg,
+                            borderColorOverride = MinBorder
+                        )
                     }
                 }
 
@@ -503,7 +503,7 @@ fun BgPhotoEditorDialog(
                     ) {
                         Text(
                             if (isSaving) "Сохранение..." else "Применить",
-                            color = Color.White,
+                            color = accentFg,
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 14.sp
                         )

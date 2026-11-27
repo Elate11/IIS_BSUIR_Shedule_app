@@ -11450,7 +11450,7 @@ fun MinCustomizationView(
                             initialContrast = curContrast,
                             initialSaturation = curSaturation,
                             initialWarmth = curWarmth,
-                            MinCardBg = if (isDarkTheme) Color(0xFF1C1C1E) else Color.White,
+                            MinCardBg = MinBg,
                             MinBorder = MinBorder,
                             MinTextPrimary = MinTextPrimary,
                             MinTextSecondary = MinTextSecondary,
@@ -11498,6 +11498,7 @@ fun MinCustomizationView(
                     Spacer(modifier = Modifier.height(10.dp))
                     Text("Цветокоррекция", color = MinTextPrimary, fontWeight = FontWeight.SemiBold)
                     Spacer(modifier = Modifier.height(8.dp))
+                    val presetSelectedFg = if (currentAccent.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -11524,24 +11525,25 @@ fun MinCustomizationView(
                                 accentColor = currentAccent,
                                 unselectedBg = Color.Transparent,
                                 unselectedTextColor = MinTextPrimary,
+                                selectedTextColor = presetSelectedFg,
                                 borderColorOverride = MinBorder
                             )
                         }
                     }
                     Spacer(modifier = Modifier.height(8.dp))
-                    Text("Яркость", color = MinTextSecondary, fontSize = 13.sp)
+                    Text("Яркость", color = MinTextPrimary)
                     Slider(value = bVal, valueRange = -0.35f..0.35f, onValueChange = {
                         bVal = it; cgPrefs.edit().putFloat("bgBrightness", it).apply()
                     })
-                    Text("Контраст", color = MinTextSecondary, fontSize = 13.sp)
+                    Text("Контраст", color = MinTextPrimary)
                     Slider(value = cVal, valueRange = 0.5f..1.7f, onValueChange = {
                         cVal = it; cgPrefs.edit().putFloat("bgContrast", it).apply()
                     })
-                    Text("Насыщенность", color = MinTextSecondary, fontSize = 13.sp)
+                    Text("Насыщенность", color = MinTextPrimary)
                     Slider(value = sVal, valueRange = 0f..1.8f, onValueChange = {
                         sVal = it; cgPrefs.edit().putFloat("bgSaturation", it).apply()
                     })
-                    Text("Теплота", color = MinTextSecondary, fontSize = 13.sp)
+                    Text("Теплота", color = MinTextPrimary)
                     Slider(value = wVal, valueRange = -0.35f..0.35f, onValueChange = {
                         wVal = it; cgPrefs.edit().putFloat("bgWarmth", it).apply()
                     })
