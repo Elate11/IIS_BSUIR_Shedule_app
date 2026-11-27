@@ -1053,6 +1053,23 @@ fun MinimalistApp() {
     var bgBlur by remember { mutableStateOf(sharedPreferences.getFloat("bgBlur", 0f)) }
     var bgDim by remember { mutableStateOf(sharedPreferences.getFloat("bgDim", 0f)) }
     var bgEmoji by remember { mutableStateOf(sharedPreferences.getString("bgEmoji", "😎") ?: "😎") }
+    var bgBrightness by remember { mutableStateOf(sharedPreferences.getFloat("bgBrightness", 0f)) }
+    var bgContrast by remember { mutableStateOf(sharedPreferences.getFloat("bgContrast", 1f)) }
+    var bgSaturation by remember { mutableStateOf(sharedPreferences.getFloat("bgSaturation", 1f)) }
+    var bgWarmth by remember { mutableStateOf(sharedPreferences.getFloat("bgWarmth", 0f)) }
+
+    androidx.compose.runtime.DisposableEffect(sharedPreferences) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
+            when (key) {
+                "bgBrightness" -> bgBrightness = sp.getFloat("bgBrightness", 0f)
+                "bgContrast" -> bgContrast = sp.getFloat("bgContrast", 1f)
+                "bgSaturation" -> bgSaturation = sp.getFloat("bgSaturation", 1f)
+                "bgWarmth" -> bgWarmth = sp.getFloat("bgWarmth", 0f)
+            }
+        }
+        sharedPreferences.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { sharedPreferences.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     
     androidx.compose.runtime.LaunchedEffect(bgMode) { sharedPreferences.edit().putString("bgMode", bgMode).apply() }
     androidx.compose.runtime.LaunchedEffect(bgImageUri) { sharedPreferences.edit().putString("bgImageUri", bgImageUri).apply() }
@@ -1235,7 +1252,10 @@ fun MinimalistApp() {
                         .build(),
                     contentDescription = null,
                     modifier = Modifier.fillMaxSize().let { if (bgBlur > 0f) it.blur((bgBlur * 50).dp) else it },
-                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
+                        buildBgColorMatrix(bgBrightness, bgContrast, bgSaturation, bgWarmth)
+                    )
                 )
                 if (bgDim > 0f) {
                     Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = bgDim)))
@@ -11350,38 +11370,102 @@ fun MinCustomizationView(
                 if (bgMode == "Gallery") {
                     val context = androidx.compose.ui.platform.LocalContext.current
                     val scope = androidx.compose.runtime.rememberCoroutineScope()
+                    val bgPrefs = remember { context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
+                    var editorSourcePath by remember { mutableStateOf<String?>(null) }
+                    var curBrightness by remember { mutableFloatStateOf(bgPrefs.getFloat("bgBrightness", 0f)) }
+                    var curContrast by remember { mutableFloatStateOf(bgPrefs.getFloat("bgContrast", 1f)) }
+                    var curSaturation by remember { mutableFloatStateOf(bgPrefs.getFloat("bgSaturation", 1f)) }
+                    var curWarmth by remember { mutableFloatStateOf(bgPrefs.getFloat("bgWarmth", 0f)) }
+
+                    fun saveColorGrade(b: Float, c: Float, s: Float, w: Float) {
+                        curBrightness = b
+                        curContrast = c
+                        curSaturation = s
+                        curWarmth = w
+                        bgPrefs.edit()
+                            .putFloat("bgBrightness", b)
+                            .putFloat("bgContrast", c)
+                            .putFloat("bgSaturation", s)
+                            .putFloat("bgWarmth", w)
+                            .apply()
+                    }
+
                     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
                         if (uri != null) {
-                            // Instantly apply the selected URI to display wallpaper immediately without delay
-                            onBgModeChange("Gallery")
-                            onBgImageUriChange(uri.toString())
-                            context.imageLoader.memoryCache?.clear()
-                            context.imageLoader.diskCache?.clear()
-
-                            // Persist to internal storage custom_background.png in background
                             scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                                 try {
-                                    val bgFile = java.io.File(context.filesDir, "custom_background.png")
+                                    val origFile = java.io.File(context.filesDir, "custom_background_orig.png")
                                     context.contentResolver.openInputStream(uri)?.use { input ->
-                                        bgFile.outputStream().use { output ->
+                                        origFile.outputStream().use { output ->
                                             input.copyTo(output)
                                         }
                                     }
                                     withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                        context.imageLoader.memoryCache?.clear()
-                                        context.imageLoader.diskCache?.clear()
-                                        onBgImageUriChange(bgFile.absolutePath + "?ts=" + System.currentTimeMillis())
+                                        editorSourcePath = origFile.absolutePath
                                     }
                                 } catch (e: Exception) {
                                     e.printStackTrace()
+                                    withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                        editorSourcePath = uri.toString()
+                                    }
                                 }
                             }
                         }
                     }
-                    OutlinedButton(onClick = {
-                        AppHapticManager.playClick()
-                        launcher.launch("image/*")
-                    }, border = androidx.compose.foundation.BorderStroke(2.dp, MinTextPrimary), colors = ButtonDefaults.outlinedButtonColors(contentColor = MinTextPrimary)) { Text("Выбрать фото", color = MinTextPrimary, fontWeight = FontWeight.Bold) }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                AppHapticManager.playClick()
+                                launcher.launch("image/*")
+                            },
+                            border = androidx.compose.foundation.BorderStroke(2.dp, MinTextPrimary),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MinTextPrimary)
+                        ) {
+                            Text("Выбрать фото", color = MinTextPrimary, fontWeight = FontWeight.Bold)
+                        }
+                        if (bgImageUri != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    AppHapticManager.playClick()
+                                    val origFile = java.io.File(context.filesDir, "custom_background_orig.png")
+                                    editorSourcePath = if (origFile.exists()) origFile.absolutePath else bgImageUri
+                                },
+                                border = androidx.compose.foundation.BorderStroke(1.5.dp, currentAccent),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = currentAccent)
+                            ) {
+                                Text("Обрезка и цветокор", color = currentAccent, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                    }
+
+                    if (editorSourcePath != null) {
+                        BgPhotoEditorDialog(
+                            sourceUriOrPath = editorSourcePath!!,
+                            initialBrightness = curBrightness,
+                            initialContrast = curContrast,
+                            initialSaturation = curSaturation,
+                            initialWarmth = curWarmth,
+                            MinCardBg = if (isDarkTheme) Color(0xFF1C1C1E) else Color.White,
+                            MinBorder = MinBorder,
+                            MinTextPrimary = MinTextPrimary,
+                            MinTextSecondary = MinTextSecondary,
+                            MinAccent = currentAccent,
+                            onDismiss = { editorSourcePath = null },
+                            onApply = { savedPath, b, c, s, w ->
+                                saveColorGrade(b, c, s, w)
+                                context.imageLoader.memoryCache?.clear()
+                                context.imageLoader.diskCache?.clear()
+                                onBgModeChange("Gallery")
+                                onBgImageUriChange(savedPath)
+                                editorSourcePath = null
+                            }
+                        )
+                    }
                     Spacer(modifier = Modifier.height(16.dp))
                 }
                 
@@ -11391,6 +11475,77 @@ fun MinCustomizationView(
                 }
                 Text("Затемнение", color = MinTextPrimary)
                 Slider(value = bgDim, onValueChange = { onBgDimChange(it) })
+
+                if (bgMode == "Gallery") {
+                    val cgContext = androidx.compose.ui.platform.LocalContext.current
+                    val cgPrefs = remember { cgContext.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
+                    var bVal by remember { mutableFloatStateOf(cgPrefs.getFloat("bgBrightness", 0f)) }
+                    var cVal by remember { mutableFloatStateOf(cgPrefs.getFloat("bgContrast", 1f)) }
+                    var sVal by remember { mutableFloatStateOf(cgPrefs.getFloat("bgSaturation", 1f)) }
+                    var wVal by remember { mutableFloatStateOf(cgPrefs.getFloat("bgWarmth", 0f)) }
+                    androidx.compose.runtime.DisposableEffect(cgPrefs) {
+                        val l = android.content.SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
+                            when (key) {
+                                "bgBrightness" -> bVal = sp.getFloat("bgBrightness", 0f)
+                                "bgContrast" -> cVal = sp.getFloat("bgContrast", 1f)
+                                "bgSaturation" -> sVal = sp.getFloat("bgSaturation", 1f)
+                                "bgWarmth" -> wVal = sp.getFloat("bgWarmth", 0f)
+                            }
+                        }
+                        cgPrefs.registerOnSharedPreferenceChangeListener(l)
+                        onDispose { cgPrefs.unregisterOnSharedPreferenceChangeListener(l) }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Text("Цветокоррекция", color = MinTextPrimary, fontWeight = FontWeight.SemiBold)
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        bgColorPresets.forEach { preset ->
+                            val active = kotlin.math.abs(bVal - preset.brightness) < 0.02f &&
+                                kotlin.math.abs(cVal - preset.contrast) < 0.03f &&
+                                kotlin.math.abs(sVal - preset.saturation) < 0.03f &&
+                                kotlin.math.abs(wVal - preset.warmth) < 0.03f
+                            AppleOptionChip(
+                                label = preset.name,
+                                isSelected = active,
+                                onClick = {
+                                    cgPrefs.edit()
+                                        .putFloat("bgBrightness", preset.brightness)
+                                        .putFloat("bgContrast", preset.contrast)
+                                        .putFloat("bgSaturation", preset.saturation)
+                                        .putFloat("bgWarmth", preset.warmth)
+                                        .apply()
+                                },
+                                isDarkTheme = isDarkTheme,
+                                accentColor = currentAccent,
+                                unselectedBg = Color.Transparent,
+                                unselectedTextColor = MinTextPrimary,
+                                borderColorOverride = MinBorder
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text("Яркость", color = MinTextSecondary, fontSize = 13.sp)
+                    Slider(value = bVal, valueRange = -0.35f..0.35f, onValueChange = {
+                        bVal = it; cgPrefs.edit().putFloat("bgBrightness", it).apply()
+                    })
+                    Text("Контраст", color = MinTextSecondary, fontSize = 13.sp)
+                    Slider(value = cVal, valueRange = 0.5f..1.7f, onValueChange = {
+                        cVal = it; cgPrefs.edit().putFloat("bgContrast", it).apply()
+                    })
+                    Text("Насыщенность", color = MinTextSecondary, fontSize = 13.sp)
+                    Slider(value = sVal, valueRange = 0f..1.8f, onValueChange = {
+                        sVal = it; cgPrefs.edit().putFloat("bgSaturation", it).apply()
+                    })
+                    Text("Теплота", color = MinTextSecondary, fontSize = 13.sp)
+                    Slider(value = wVal, valueRange = -0.35f..0.35f, onValueChange = {
+                        wVal = it; cgPrefs.edit().putFloat("bgWarmth", it).apply()
+                    })
+                }
             }
             Spacer(modifier = Modifier.height(16.dp))
             HorizontalDivider(color = MinBorder, thickness = 1.dp)
