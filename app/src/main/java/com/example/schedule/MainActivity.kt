@@ -1814,30 +1814,39 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
             // 1. Instant local load from device memory (DataManager & BsuirApi disk cache)
             if (scheduleRefreshTrigger == 0) {
                 val cachedTargetLessons = dataManager.getLessonsForTarget(targetGrp)
-                if (cachedTargetLessons.isNotEmpty()) {
-                    lessons = cachedTargetLessons
-                } else {
-                    val diskResp = withContext(kotlinx.coroutines.Dispatchers.IO) {
-                        if (effectiveGroup.any { it.isLetter() }) {
-                            BsuirApi.getCachedEmployeeSchedule(effectiveGroup)
-                        } else {
-                            BsuirApi.getCachedGroupSchedule(effectiveGroup)
-                        }
-                    }
-                    if (diskResp != null) {
-                        val (diskLessons, diskExams) = parseScheduleResponse(diskResp)
-                        if (diskLessons.isNotEmpty()) {
-                            lessons = diskLessons
-                            dataManager.saveLessonsForTarget(targetGrp, diskLessons)
-                        }
-                        if (diskExams.isNotEmpty()) {
-                            sessionExams = diskExams
-                            dataManager.saveExams(targetGrp, diskExams)
-                        }
+                val cachedTargetExams = dataManager.getExams(targetGrp)
+                val cachedTargetPeriod = dataManager.getSessionPeriod(targetGrp)
+                val diskResp = withContext(kotlinx.coroutines.Dispatchers.IO) {
+                    if (effectiveGroup.any { it.isLetter() }) {
+                        BsuirApi.getCachedEmployeeSchedule(effectiveGroup)
+                    } else {
+                        BsuirApi.getCachedGroupSchedule(effectiveGroup)
                     }
                 }
-                sessionExams = dataManager.getExams(targetGrp)
-                sessionPeriod = dataManager.getSessionPeriod(targetGrp)
+                if (diskResp != null) {
+                    val (diskLessons, diskExams) = parseScheduleResponse(diskResp)
+                    if (cachedTargetLessons.isNotEmpty()) {
+                        lessons = cachedTargetLessons
+                    } else if (diskLessons.isNotEmpty()) {
+                        lessons = diskLessons
+                        dataManager.saveLessonsForTarget(targetGrp, diskLessons)
+                    }
+                    if (diskExams.isNotEmpty()) {
+                        sessionExams = diskExams
+                        dataManager.saveExams(targetGrp, diskExams)
+                    } else {
+                        sessionExams = cachedTargetExams
+                    }
+                    val dStart = diskResp.startExamsDate?.takeIf { it.isNotBlank() } ?: cachedTargetPeriod.first
+                    val dEnd = diskResp.endExamsDate?.takeIf { it.isNotBlank() } ?: cachedTargetPeriod.second
+                    sessionPeriod = dStart to dEnd
+                } else {
+                    if (cachedTargetLessons.isNotEmpty()) {
+                        lessons = cachedTargetLessons
+                    }
+                    sessionExams = cachedTargetExams
+                    sessionPeriod = cachedTargetPeriod
+                }
             }
 
             // 2. Background network sync with a strict 4.5s timeout so the spinning indicator NEVER gets stuck
@@ -1895,9 +1904,8 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         }
     }
 
-    val filteredSessionExams = remember(sessionExams, selectedSubgroup) {
-        val list = if (selectedSubgroup == 0) sessionExams else sessionExams.filter { it.subgroup == 0 || it.subgroup == selectedSubgroup }
-        list.sortedWith(
+    val filteredSessionExams = remember(sessionExams) {
+        sessionExams.sortedWith(
             compareBy<Lesson> { lesson ->
                 lesson.dateLesson?.let { dStr ->
                     try {
@@ -2526,31 +2534,33 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     }
                 }
 
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val chipSelectedFg = if (MinAccent.luminance() > 0.65f) Color(0xFF1D1D1F) else Color.White
-                    listOf(0 to "Все", 1 to "1 подгр.", 2 to "2 подгр.").forEach { (sg, label) ->
-                        val isSel = selectedSubgroup == sg
-                        AppleOptionChip(
-                            label = label,
-                            isSelected = isSel,
-                            onClick = { onSubgroupChange(sg) },
-                            modifier = if (isSel) Modifier.shadow(
-                                elevation = if (isDarkTheme) 12.dp else 6.dp,
-                                shape = RoundedCornerShape(AppleTokens.RadiusPill),
-                                spotColor = MinAccent.copy(alpha = 0.45f),
-                                ambientColor = Color.Black.copy(alpha = 0.2f)
-                            ) else Modifier,
-                            isDarkTheme = isDarkTheme,
-                            accentColor = MinAccent,
-                            unselectedBg = MinCardBg,
-                            unselectedTextColor = MinTextPrimary,
-                            selectedTextColor = chipSelectedFg,
-                            borderColorOverride = MinBorder
-                        )
+                if (!isSessionMode) {
+                    Spacer(modifier = Modifier.height(14.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val chipSelectedFg = if (MinAccent.luminance() > 0.65f) Color(0xFF1D1D1F) else Color.White
+                        listOf(0 to "Все", 1 to "1 подгр.", 2 to "2 подгр.").forEach { (sg, label) ->
+                            val isSel = selectedSubgroup == sg
+                            AppleOptionChip(
+                                label = label,
+                                isSelected = isSel,
+                                onClick = { onSubgroupChange(sg) },
+                                modifier = if (isSel) Modifier.shadow(
+                                    elevation = if (isDarkTheme) 12.dp else 6.dp,
+                                    shape = RoundedCornerShape(AppleTokens.RadiusPill),
+                                    spotColor = MinAccent.copy(alpha = 0.45f),
+                                    ambientColor = Color.Black.copy(alpha = 0.2f)
+                                ) else Modifier,
+                                isDarkTheme = isDarkTheme,
+                                accentColor = MinAccent,
+                                unselectedBg = MinCardBg,
+                                unselectedTextColor = MinTextPrimary,
+                                selectedTextColor = chipSelectedFg,
+                                borderColorOverride = MinBorder
+                            )
+                        }
                     }
                 }
             }
@@ -3957,10 +3967,9 @@ fun isSessionPeriodActive(startExamsDate: String?, endExamsDate: String?, exams:
         endMillis = examDates.maxOrNull()?.plus(24 * 60 * 60 * 1000L - 1)
     }
 
-    // As soon as BSUIR publishes exam schedule (exams.isNotEmpty()), show the Session toggle
-    // until the session end date passes.
+    // As soon as BSUIR publishes exam schedule (exams.isNotEmpty()), show the Session toggle.
     if (exams.isNotEmpty()) {
-        return endMillis == null || todayMillis <= endMillis
+        return true
     }
 
     if (startMillis == null) return false
@@ -4076,7 +4085,7 @@ fun SessionExamCard(
         ) {
             // 1. Time Column
             Column(
-                modifier = Modifier.width(56.dp),
+                modifier = Modifier.widthIn(min = 58.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
@@ -4085,7 +4094,6 @@ fun SessionExamCard(
                     fontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = MinTextPrimary,
-                    fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                     maxLines = 1,
                     softWrap = false
                 )
@@ -4096,7 +4104,6 @@ fun SessionExamCard(
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Normal,
                         color = MinTextSecondary,
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                         maxLines = 1,
                         softWrap = false
                     )
@@ -4179,10 +4186,9 @@ fun SessionExamCard(
                 ) {
                     Text(
                         text = cleanAuditory,
-                        fontSize = 13.5.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Medium,
                         color = MinTextPrimary,
-                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace,
                         maxLines = 1,
                         softWrap = false
                     )
