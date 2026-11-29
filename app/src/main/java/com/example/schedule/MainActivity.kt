@@ -4023,7 +4023,15 @@ fun SessionExamCard(
         else -> if (isDarkTheme) AppleTokens.BodyOnDark else AppleTokens.Ink
     }
 
-    Box(
+    val badgeLabel = when {
+        isExamType -> "Экзамен"
+        isConsultation -> "Консультация"
+        isCredit -> if (exam.lessonType.contains("Дифф", ignoreCase = true)) "Дифф. зачет" else "Зачет"
+        exam.lessonType.isNotBlank() -> exam.lessonType
+        else -> "Экзамен"
+    }
+
+    Column(
         modifier = Modifier
             .fillMaxWidth()
             .scale(scale)
@@ -4037,8 +4045,31 @@ fun SessionExamCard(
                     onClick()
                 }
             )
-            .padding(horizontal = 14.dp, vertical = 10.dp)
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
+        // Type badge pill centered above the lesson row
+        Box(
+            modifier = Modifier
+                .clip(RoundedCornerShape(AppleTokens.RadiusPill))
+                .background(badgeColor)
+                .padding(horizontal = 12.dp, vertical = 4.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Text(
+                text = badgeLabel,
+                style = AppleTypography.finePrint().copy(
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.SemiBold
+                ),
+                color = badgeTextColor,
+                maxLines = 1,
+                softWrap = false
+            )
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
+
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -4072,38 +4103,9 @@ fun SessionExamCard(
                 }
             }
 
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(12.dp))
 
-            // 2. Type badge pill
-            val badgeLabel = when {
-                isExamType -> "Экзамен"
-                isConsultation -> "Консультация"
-                isCredit -> if (exam.lessonType.contains("Дифф", ignoreCase = true)) "Дифф. зачет" else "Зачет"
-                exam.lessonType.isNotBlank() -> exam.lessonType
-                else -> "Экзамен"
-            }
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(AppleTokens.RadiusPill))
-                    .background(badgeColor)
-                    .padding(horizontal = 8.dp, vertical = 4.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = badgeLabel,
-                    style = AppleTypography.finePrint().copy(
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
-                    ),
-                    color = badgeTextColor,
-                    maxLines = 1,
-                    softWrap = false
-                )
-            }
-
-            Spacer(modifier = Modifier.width(10.dp))
-
-            // 3. Subject and Teacher
+            // 2. Subject and Teacher
             Column(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.Center
