@@ -142,7 +142,7 @@ object LiveClassNotificationManager {
             val title = "Идёт пара: ${active.lesson.title} (${active.lesson.lessonType.ifBlank { "Пара" }})"
             val nextDesc = if (showNext) {
                 if (next != null) " | Далее: ${next.lesson.startTime} • ${next.lesson.title} (${next.lesson.auditory.ifBlank { "—" }})"
-                else " | Последняя пара на сегодня 🎉"
+                else " | Последняя пара на сегодня"
             } else ""
 
             val audStr = if (active.lesson.auditory.isNotBlank()) " • Ауд. ${active.lesson.auditory}" else ""
@@ -167,7 +167,7 @@ object LiveClassNotificationManager {
             val minUntil = ((next.startSec - nowSec) / 60).coerceAtLeast(1)
             val isBreak = minUntil <= 30
 
-            val title = if (isBreak) "Перемена • До пары $minUntil мин ⏳" else "Следующая пара через $minUntil мин"
+            val title = if (isBreak) "Перемена • До пары $minUntil мин" else "Следующая пара через $minUntil мин"
             val audStr = if (next.lesson.auditory.isNotBlank()) " • Ауд. ${next.lesson.auditory}" else ""
             val contentText = "${next.lesson.startTime} • ${next.lesson.title} (${next.lesson.lessonType.ifBlank { "Пара" }})$audStr"
 

@@ -45,7 +45,7 @@ class SportReminderReceiver : BroadcastReceiver() {
             sendNotification(context)
         }
 
-        // Перепланируем на следующее утро
+        // Перепланируем на следующий день на выбранное время
         SportReminderScheduler.scheduleDailyReminder(context)
     }
 
@@ -59,7 +59,7 @@ class SportReminderReceiver : BroadcastReceiver() {
                 "Напоминание о спортивной форме",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Утреннее напоминание взять форму и сменку, если сегодня физкультура"
+                description = "Напоминание взять форму и сменку, если сегодня физкультура"
             }
             notificationManager.createNotificationChannel(channel)
         }
@@ -75,9 +75,9 @@ class SportReminderReceiver : BroadcastReceiver() {
 
         val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.bsuir_logo)
-            .setContentTitle("Сегодня физкультура! 👟")
+            .setContentTitle("Сегодня физкультура")
             .setContentText("Не забудь взять спортивную форму и сменную обувь")
-            .setStyle(NotificationCompat.BigTextStyle().bigText("В твоём расписании на сегодня стоит занятие по физкультуре. Не забудь взять спортивную форму и сменку!"))
+            .setStyle(NotificationCompat.BigTextStyle().bigText("В расписании на сегодня стоит занятие по физкультуре. Не забудь взять спортивную форму и сменную обувь."))
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)
             .setContentIntent(contentIntent)
@@ -88,7 +88,46 @@ class SportReminderReceiver : BroadcastReceiver() {
 }
 
 object SportReminderScheduler {
+    const val PREFS_KEY_ENABLED = "sport_reminder_enabled"
+    const val PREFS_KEY_HOUR = "sport_reminder_hour"
+    const val PREFS_KEY_MINUTE = "sport_reminder_minute"
+
+    fun isEnabled(context: Context): Boolean {
+        return context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+            .getBoolean(PREFS_KEY_ENABLED, true)
+    }
+
+    fun setEnabled(context: Context, enabled: Boolean) {
+        context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(PREFS_KEY_ENABLED, enabled)
+            .apply()
+        if (enabled) {
+            scheduleDailyReminder(context)
+        } else {
+            cancelReminder(context)
+        }
+    }
+
+    fun getReminderTime(context: Context): Pair<Int, Int> {
+        val sp = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+        val h = sp.getInt(PREFS_KEY_HOUR, 7)
+        val m = sp.getInt(PREFS_KEY_MINUTE, 30)
+        return h to m
+    }
+
+    fun setReminderTime(context: Context, hour: Int, minute: Int) {
+        context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+            .edit()
+            .putInt(PREFS_KEY_HOUR, hour)
+            .putInt(PREFS_KEY_MINUTE, minute)
+            .apply()
+        scheduleDailyReminder(context)
+    }
+
     fun scheduleDailyReminder(context: Context) {
+        if (!isEnabled(context)) return
+
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
         val intent = Intent(context, SportReminderReceiver::class.java)
         val pendingIntent = PendingIntent.getBroadcast(
@@ -98,10 +137,11 @@ object SportReminderScheduler {
             PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
         )
 
-        // Планируем на 7:30 утра
+        val (h, m) = getReminderTime(context)
+
         val calendar = Calendar.getInstance().apply {
-            set(Calendar.HOUR_OF_DAY, 7)
-            set(Calendar.MINUTE, 30)
+            set(Calendar.HOUR_OF_DAY, h)
+            set(Calendar.MINUTE, m)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
             if (timeInMillis <= System.currentTimeMillis()) {
@@ -124,30 +164,43 @@ object SportReminderScheduler {
                 )
             }
         } catch (_: SecurityException) {
-            // Если нет разрешения на точный будильник
             alarmManager.set(AlarmManager.RTC_WAKEUP, calendar.timeInMillis, pendingIntent)
         }
     }
 
-    /**
-     * Быстрая проверка при открытии приложения утром (если будильник был пропущен из-за спящего режима телефона)
-     */
-    fun checkAndNotifyIfMorning(context: Context, hasSportToday: Boolean) {
-        val prefs = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
-        val isEnabled = prefs.getBoolean("sport_reminder_enabled", true)
-        if (!isEnabled || !hasSportToday) return
+    fun cancelReminder(context: Context) {
+        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val intent = Intent(context, SportReminderReceiver::class.java)
+        val pendingIntent = PendingIntent.getBroadcast(
+            context,
+            77001,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+        )
+        alarmManager.cancel(pendingIntent)
+    }
 
+    fun checkAndNotifyIfMorning(context: Context, hasSportToday: Boolean) {
+        if (!isEnabled(context) || !hasSportToday) return
+
+        val (targetH, targetM) = getReminderTime(context)
         val cal = Calendar.getInstance()
+        val currentH = cal.get(Calendar.HOUR_OF_DAY)
+        val currentM = cal.get(Calendar.MINUTE)
+
+        // Шлём только если уже наступило выбранное время напоминания
+        if (currentH < targetH || (currentH == targetH && currentM < targetM)) return
+
         val todayStr = "%02d.%02d.%04d".format(
             cal.get(Calendar.DAY_OF_MONTH),
             cal.get(Calendar.MONTH) + 1,
             cal.get(Calendar.YEAR)
         )
 
+        val prefs = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
         val lastNotifiedDate = prefs.getString("last_sport_notif_date", null)
         if (lastNotifiedDate == todayStr) return // Уже присылали сегодня
 
-        // Шлём один раз в день, когда открыли приложение или сработал таймер
         val channelId = "sport_uniform_reminder"
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
 
@@ -157,7 +210,7 @@ object SportReminderScheduler {
                 "Напоминание о спортивной форме",
                 NotificationManager.IMPORTANCE_HIGH
             ).apply {
-                description = "Утреннее напоминание взять форму и сменку, если сегодня физкультура"
+                description = "Напоминание взять форму и сменку, если сегодня физкультура"
             }
             notificationManager.createNotificationChannel(channel)
         }
@@ -173,7 +226,7 @@ object SportReminderScheduler {
 
         val notification = NotificationCompat.Builder(context, channelId)
             .setSmallIcon(R.drawable.bsuir_logo)
-            .setContentTitle("Сегодня физкультура! 👟")
+            .setContentTitle("Сегодня физкультура")
             .setContentText("Не забудь взять спортивную форму и сменную обувь")
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setAutoCancel(true)

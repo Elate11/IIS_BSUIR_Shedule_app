@@ -12111,6 +12111,140 @@ fun MinCustomizationView(
             HorizontalDivider(color = MinBorder, thickness = 1.dp)
             Spacer(modifier = Modifier.height(14.dp))
 
+            // ----------------------------------------------------
+            // 1. Напоминание о спортивной форме (Физкультура)
+            // ----------------------------------------------------
+            var sportNotifEnabled by remember { mutableStateOf(SportReminderScheduler.isEnabled(context)) }
+            val (savedSportH, savedSportM) = remember { SportReminderScheduler.getReminderTime(context) }
+            var sportHour by remember { mutableIntStateOf(savedSportH) }
+            var sportMinute by remember { mutableIntStateOf(savedSportM) }
+
+            Text("Напоминание о физкультуре", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = MinTextSecondary)
+            Spacer(modifier = Modifier.height(10.dp))
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        "Уведомление взять форму",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MinTextPrimary,
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+                    )
+                    Text(
+                        if (sportNotifEnabled) "Присылать до выхода на пары" else "Уведомление отключено",
+                        fontSize = 13.sp,
+                        color = MinTextSecondary
+                    )
+                }
+                Switch(
+                    checked = sportNotifEnabled,
+                    onCheckedChange = { enabled ->
+                        AppHapticManager.playClick()
+                        sportNotifEnabled = enabled
+                        SportReminderScheduler.setEnabled(context, enabled)
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = currentAccent,
+                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                        checkedBorderColor = currentAccent,
+                        uncheckedThumbColor = MinTextSecondary,
+                        uncheckedTrackColor = MinBg,
+                        uncheckedBorderColor = MinBorder
+                    )
+                )
+            }
+
+            if (sportNotifEnabled) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MinTextPrimary.copy(alpha = 0.05f))
+                        .border(1.dp, MinBorder, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text("Время напоминания", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary)
+                        Text("Когда слать в день физры", fontSize = 12.5.sp, color = MinTextSecondary)
+                    }
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        // Кнопка -15 мин
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MinBg)
+                                .border(1.dp, MinBorder, RoundedCornerShape(8.dp))
+                                .clickable {
+                                    AppHapticManager.playClick()
+                                    var totalM = sportHour * 60 + sportMinute - 15
+                                    if (totalM < 5 * 60) totalM = 5 * 60 // минимум 5:00 утра
+                                    sportHour = totalM / 60
+                                    sportMinute = totalM % 60
+                                    SportReminderScheduler.setReminderTime(context, sportHour, sportMinute)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("-", color = MinTextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        }
+
+                        // Текущее время
+                        Box(
+                            modifier = Modifier
+                                .height(34.dp)
+                                .padding(horizontal = 10.dp)
+                                .background(MinBg)
+                                .border(1.dp, currentAccent, RoundedCornerShape(8.dp)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            val timeStr = "%02d:%02d".format(sportHour, sportMinute)
+                            Text(timeStr, color = MinTextPrimary, fontWeight = FontWeight.Bold, fontSize = 14.5.sp)
+                        }
+
+                        // Кнопка +15 мин
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MinBg)
+                                .border(1.dp, MinBorder, RoundedCornerShape(8.dp))
+                                .clickable {
+                                    AppHapticManager.playClick()
+                                    var totalM = sportHour * 60 + sportMinute + 15
+                                    if (totalM > 14 * 60) totalM = 14 * 60 // максимум 14:00
+                                    sportHour = totalM / 60
+                                    sportMinute = totalM % 60
+                                    SportReminderScheduler.setReminderTime(context, sportHour, sportMinute)
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("+", color = MinTextPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = MinBorder, thickness = 1.dp)
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // ----------------------------------------------------
+            // 2. Live Activity (Пара в шторке)
+            // ----------------------------------------------------
             var liveNotifEnabled by remember { mutableStateOf(LiveClassNotificationManager.isEnabled(context)) }
             var liveShowProgress by remember { mutableStateOf(LiveClassNotificationManager.isShowProgress(context)) }
             var liveShowBreaks by remember { mutableStateOf(LiveClassNotificationManager.isShowBreaks(context)) }
@@ -12126,10 +12260,10 @@ fun MinCustomizationView(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                     Text(
                         "Показывать пару в шторке",
-                        fontSize = 17.5.sp,
+                        fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         color = MinTextPrimary,
                         style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
@@ -12148,11 +12282,12 @@ fun MinCustomizationView(
                         LiveClassNotificationManager.setEnabled(context, enabled)
                     },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = MinBg,
-                        checkedTrackColor = MinTextPrimary,
-                        uncheckedThumbColor = MinTextPrimary,
-                        uncheckedTrackColor = MinTextSecondary.copy(alpha = 0.3f),
-                        uncheckedBorderColor = Color.Transparent
+                        checkedThumbColor = currentAccent,
+                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                        checkedBorderColor = currentAccent,
+                        uncheckedThumbColor = MinTextSecondary,
+                        uncheckedTrackColor = MinBg,
+                        uncheckedBorderColor = MinBorder
                     )
                 )
             }
@@ -12164,7 +12299,8 @@ fun MinCustomizationView(
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(14.dp))
                         .background(MinTextPrimary.copy(alpha = 0.05f))
-                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                        .border(1.dp, MinBorder, RoundedCornerShape(14.dp))
+                        .padding(horizontal = 14.dp, vertical = 6.dp)
                 ) {
                     // 1. Прогресс-бар пары
                     Row(
@@ -12174,7 +12310,13 @@ fun MinCustomizationView(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Шкала прогресса (0-100%)", fontSize = 15.sp, color = MinTextPrimary, fontWeight = FontWeight.Medium)
+                        Text(
+                            "Шкала прогресса",
+                            fontSize = 15.sp,
+                            color = MinTextPrimary,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
                         Switch(
                             checked = liveShowProgress,
                             onCheckedChange = {
@@ -12183,11 +12325,12 @@ fun MinCustomizationView(
                                 LiveClassNotificationManager.setShowProgress(context, it)
                             },
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = MinBg,
-                                checkedTrackColor = MinTextPrimary,
-                                uncheckedThumbColor = MinTextPrimary,
-                                uncheckedTrackColor = MinTextSecondary.copy(alpha = 0.3f),
-                                uncheckedBorderColor = Color.Transparent
+                                checkedThumbColor = currentAccent,
+                                checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                                checkedBorderColor = currentAccent,
+                                uncheckedThumbColor = MinTextSecondary,
+                                uncheckedTrackColor = MinBg,
+                                uncheckedBorderColor = MinBorder
                             )
                         )
                     }
@@ -12200,7 +12343,13 @@ fun MinCustomizationView(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Таймер перемены до звонка", fontSize = 15.sp, color = MinTextPrimary, fontWeight = FontWeight.Medium)
+                        Text(
+                            "Таймер перемены",
+                            fontSize = 15.sp,
+                            color = MinTextPrimary,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
                         Switch(
                             checked = liveShowBreaks,
                             onCheckedChange = {
@@ -12209,11 +12358,12 @@ fun MinCustomizationView(
                                 LiveClassNotificationManager.setShowBreaks(context, it)
                             },
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = MinBg,
-                                checkedTrackColor = MinTextPrimary,
-                                uncheckedThumbColor = MinTextPrimary,
-                                uncheckedTrackColor = MinTextSecondary.copy(alpha = 0.3f),
-                                uncheckedBorderColor = Color.Transparent
+                                checkedThumbColor = currentAccent,
+                                checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                                checkedBorderColor = currentAccent,
+                                uncheckedThumbColor = MinTextSecondary,
+                                uncheckedTrackColor = MinBg,
+                                uncheckedBorderColor = MinBorder
                             )
                         )
                     }
@@ -12226,7 +12376,13 @@ fun MinCustomizationView(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
-                        Text("Показывать следующий кабинет", fontSize = 15.sp, color = MinTextPrimary, fontWeight = FontWeight.Medium)
+                        Text(
+                            "Следующий кабинет",
+                            fontSize = 15.sp,
+                            color = MinTextPrimary,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
                         Switch(
                             checked = liveShowNext,
                             onCheckedChange = {
@@ -12235,11 +12391,12 @@ fun MinCustomizationView(
                                 LiveClassNotificationManager.setShowNextLesson(context, it)
                             },
                             colors = SwitchDefaults.colors(
-                                checkedThumbColor = MinBg,
-                                checkedTrackColor = MinTextPrimary,
-                                uncheckedThumbColor = MinTextPrimary,
-                                uncheckedTrackColor = MinTextSecondary.copy(alpha = 0.3f),
-                                uncheckedBorderColor = Color.Transparent
+                                checkedThumbColor = currentAccent,
+                                checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                                checkedBorderColor = currentAccent,
+                                uncheckedThumbColor = MinTextSecondary,
+                                uncheckedTrackColor = MinBg,
+                                uncheckedBorderColor = MinBorder
                             )
                         )
                     }
