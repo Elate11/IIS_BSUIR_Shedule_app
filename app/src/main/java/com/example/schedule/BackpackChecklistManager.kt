@@ -61,22 +61,6 @@ object BackpackChecklistManager {
         }
 
         val hasLab = lessons.any { it.lessonType.equals("ЛР", ignoreCase = true) || it.lessonType.contains("лаб", ignoreCase = true) }
-        val hasPhysicsOrChemistry = lessons.any {
-            val t = "${it.title} ${it.subjectFullName}".lowercase()
-            t.contains("физик") || t.contains("хим") || t.contains("электрон") || t.contains("схемотех") || t.contains("электротех")
-        }
-
-        if (hasLab && hasPhysicsOrChemistry) {
-            items.add(
-                ChecklistItem(
-                    id = "auto_coat",
-                    title = "Лабораторный халат / калькулятор",
-                    iconName = "lab",
-                    isAuto = true
-                )
-            )
-        }
-
         if (hasLab) {
             items.add(
                 ChecklistItem(
