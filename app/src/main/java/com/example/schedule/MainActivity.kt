@@ -11992,11 +11992,12 @@ fun MinCustomizationView(
                         if (active) AppHapticManager.playClick()
                     },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = MinBg,
-                        checkedTrackColor = MinTextPrimary,
-                        uncheckedThumbColor = MinTextPrimary,
-                        uncheckedTrackColor = MinTextSecondary.copy(alpha = 0.3f),
-                        uncheckedBorderColor = Color.Transparent
+                        checkedThumbColor = currentAccent,
+                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                        checkedBorderColor = currentAccent,
+                        uncheckedThumbColor = MinTextSecondary,
+                        uncheckedTrackColor = MinBg,
+                        uncheckedBorderColor = MinBorder
                     )
                 )
             }
@@ -12086,11 +12087,12 @@ fun MinCustomizationView(
                         introPrefs.edit().putBoolean("intro_video_enabled", enabled).apply()
                     },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = MinBg,
-                        checkedTrackColor = MinTextPrimary,
-                        uncheckedThumbColor = MinTextPrimary,
-                        uncheckedTrackColor = MinTextSecondary.copy(alpha = 0.3f),
-                        uncheckedBorderColor = Color.Transparent
+                        checkedThumbColor = currentAccent,
+                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                        checkedBorderColor = currentAccent,
+                        uncheckedThumbColor = MinTextSecondary,
+                        uncheckedTrackColor = MinBg,
+                        uncheckedBorderColor = MinBorder
                     )
                 )
             }
@@ -12175,7 +12177,6 @@ fun MinCustomizationView(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text("Время напоминания", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary)
-                        Text("Когда слать в день физры", fontSize = 12.5.sp, color = MinTextSecondary)
                     }
 
                     Row(
@@ -12421,11 +12422,12 @@ fun MinCustomizationView(
                     onTransitionsToggle(it)
                 },
                     colors = SwitchDefaults.colors(
-                        checkedThumbColor = MinBg,
-                        checkedTrackColor = MinTextPrimary,
-                        uncheckedThumbColor = MinTextPrimary,
-                        uncheckedTrackColor = MinTextSecondary.copy(alpha = 0.3f),
-                        uncheckedBorderColor = Color.Transparent
+                        checkedThumbColor = currentAccent,
+                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                        checkedBorderColor = currentAccent,
+                        uncheckedThumbColor = MinTextSecondary,
+                        uncheckedTrackColor = MinBg,
+                        uncheckedBorderColor = MinBorder
                     )
                 )
             }
