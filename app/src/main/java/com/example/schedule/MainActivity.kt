@@ -3489,6 +3489,162 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                         }
 
                         Spacer(modifier = Modifier.height(14.dp))
+
+                        // Чеклист вещей конкретно к этой паре
+                        var lessonChecklistVersion by remember { mutableIntStateOf(0) }
+                        var newLessonItemText by remember { mutableStateOf("") }
+                        var isAddingLessonItem by remember { mutableStateOf(false) }
+                        val lessonItems = remember(lesson, selectedDateFormatted, lessonChecklistVersion, checklistVersion) {
+                            BackpackChecklistManager.getAllItemsForLessonOnDate(context, selectedDateFormatted, lesson)
+                        }
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(androidx.compose.ui.graphics.Color.White.copy(alpha = 0.08f))
+                                .padding(12.dp)
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "Что взять на пару 🎒",
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = androidx.compose.ui.graphics.Color.White
+                                    )
+                                    IconButton(
+                                        onClick = { isAddingLessonItem = !isAddingLessonItem },
+                                        modifier = Modifier.size(28.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Add,
+                                            contentDescription = "Добавить",
+                                            tint = MinAccent,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+
+                                if (lessonItems.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(8.dp))
+                                    lessonItems.forEach { lItem ->
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .clickable {
+                                                    AppHapticManager.playClick()
+                                                    BackpackChecklistManager.toggleItemChecked(context, selectedDateFormatted, lItem.id)
+                                                    lessonChecklistVersion++
+                                                    checklistVersion++
+                                                }
+                                                .padding(vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(20.dp)
+                                                    .clip(RoundedCornerShape(5.dp))
+                                                    .background(if (lItem.isChecked) MinAccent else androidx.compose.ui.graphics.Color.Transparent)
+                                                    .border(1.5.dp, if (lItem.isChecked) MinAccent else androidx.compose.ui.graphics.Color.White.copy(alpha = 0.4f), RoundedCornerShape(5.dp)),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                if (lItem.isChecked) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.Check,
+                                                        contentDescription = null,
+                                                        tint = androidx.compose.ui.graphics.Color.White,
+                                                        modifier = Modifier.size(13.dp)
+                                                    )
+                                                }
+                                            }
+                                            Spacer(modifier = Modifier.width(8.dp))
+                                            Text(
+                                                text = lItem.title,
+                                                fontSize = 13.5.sp,
+                                                color = if (lItem.isChecked) androidx.compose.ui.graphics.Color.White.copy(alpha = 0.45f) else androidx.compose.ui.graphics.Color.White,
+                                                textDecoration = if (lItem.isChecked) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            if (!lItem.isAuto) {
+                                                IconButton(
+                                                    onClick = {
+                                                        AppHapticManager.playClick()
+                                                        BackpackChecklistManager.removeCustomItemForLesson(context, lesson, lItem.id)
+                                                        lessonChecklistVersion++
+                                                        checklistVersion++
+                                                    },
+                                                    modifier = Modifier.size(24.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Outlined.Close,
+                                                        contentDescription = "Удалить",
+                                                        tint = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.5f),
+                                                        modifier = Modifier.size(15.dp)
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (isAddingLessonItem) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        OutlinedTextField(
+                                            value = newLessonItemText,
+                                            onValueChange = { newLessonItemText = it },
+                                            singleLine = true,
+                                            placeholder = {
+                                                Text("Например: методичка...", fontSize = 12.5.sp, color = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.4f))
+                                            },
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedTextColor = androidx.compose.ui.graphics.Color.White,
+                                                unfocusedTextColor = androidx.compose.ui.graphics.Color.White,
+                                                focusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                                unfocusedContainerColor = androidx.compose.ui.graphics.Color.Transparent,
+                                                focusedBorderColor = MinAccent,
+                                                unfocusedBorderColor = androidx.compose.ui.graphics.Color.White.copy(alpha = 0.3f),
+                                                cursorColor = MinAccent
+                                            ),
+                                            shape = RoundedCornerShape(8.dp),
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(MinAccent)
+                                                .clickable {
+                                                    if (newLessonItemText.isNotBlank()) {
+                                                        AppHapticManager.playClick()
+                                                        BackpackChecklistManager.addCustomItemForLesson(context, lesson, newLessonItemText)
+                                                        newLessonItemText = ""
+                                                        isAddingLessonItem = false
+                                                        lessonChecklistVersion++
+                                                        checklistVersion++
+                                                    }
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 11.dp),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Text("ОК", color = androidx.compose.ui.graphics.Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Spacer(modifier = Modifier.height(14.dp))
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
