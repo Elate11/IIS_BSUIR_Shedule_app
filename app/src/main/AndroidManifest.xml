@@ -28,6 +28,7 @@
             </intent-filter>
         </activity>
         <receiver android:name=".NoteReminderReceiver" android:exported="false" />
+        <receiver android:name=".SportReminderReceiver" android:exported="false" />
         <receiver
             android:name=".ScheduleWidgetProvider"
             android:exported="true"

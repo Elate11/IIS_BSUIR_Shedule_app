@@ -2030,6 +2030,17 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         }
     }
 
+    // Уведомление в шторку о спортивной форме при наступлении дня с физкультурой
+    LaunchedEffect(hasSportLessonToday, selectedDayIndex) {
+        if (selectedDayIndex == 7 && hasSportLessonToday) {
+            SportReminderScheduler.checkAndNotifyIfMorning(context, true)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        SportReminderScheduler.scheduleDailyReminder(context)
+    }
+
     val blurRadius by androidx.compose.animation.core.animateDpAsState(
         targetValue = if (selectedLessonForSheet != null) 16.dp else 0.dp,
         animationSpec = androidx.compose.animation.core.tween(300),
@@ -2606,51 +2617,6 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 selectedTextColor = chipSelectedFg,
                                 borderColorOverride = MinBorder
                             )
-                        }
-                    }
-
-                    if (hasSportLessonToday) {
-                        Spacer(modifier = Modifier.height(10.dp))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(MinAccent.copy(alpha = 0.12f))
-                                .border(1.dp, MinAccent.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                                .padding(horizontal = 14.dp, vertical = 11.dp)
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(32.dp)
-                                        .clip(CircleShape)
-                                        .background(MinAccent),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.CheckCircle,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "Сегодня физкультура! 👟",
-                                        fontSize = 14.5.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MinTextPrimary
-                                    )
-                                    Text(
-                                        text = "Не забудь взять спортивную форму и сменную обувь",
-                                        fontSize = 12.5.sp,
-                                        color = MinTextSecondary
-                                    )
-                                }
-                            }
                         }
                     }
                 }
