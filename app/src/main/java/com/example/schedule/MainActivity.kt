@@ -1910,6 +1910,32 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         }
     }
 
+    // Фоновое обновление постоянного уведомления текущей пары (Live Activity)
+    LaunchedEffect(currentTimeMillis, lessons, selectedSubgroup) {
+        try {
+            val todayInfo = getBsuirWeekForCalendarDay(7) // день = 7 это сегодня
+            val todayDow = todayInfo.first
+            val todayWeek = todayInfo.second
+            val cal = java.util.Calendar.getInstance()
+            val todayStr = "%02d.%02d.%04d".format(
+                cal.get(java.util.Calendar.DAY_OF_MONTH),
+                cal.get(java.util.Calendar.MONTH) + 1,
+                cal.get(java.util.Calendar.YEAR)
+            )
+
+            val todayLessons = lessons.filter {
+                (it.subgroup == 0 || it.subgroup == selectedSubgroup || selectedSubgroup == 0) &&
+                it.dayOfWeek == todayDow &&
+                (it.weeks.isEmpty() || it.weeks.contains(todayWeek)) &&
+                (it.isAnnouncement || isLessonActiveOnDate(it.dateLesson, it.startLessonDate, it.endLessonDate, todayStr))
+            }.distinctBy {
+                "${it.startTime}|${it.endTime}|${it.title}|${it.lessonType}|${it.subgroup}|${it.auditory}|${it.note.orEmpty()}|${it.isAnnouncement}"
+            }
+
+            LiveClassNotificationManager.updateLiveNotification(context, todayLessons)
+        } catch (_: Exception) {}
+    }
+
     val filteredSessionExams = remember(sessionExams) {
         sessionExams.sortedWith(
             compareBy<Lesson> { lesson ->
@@ -12376,7 +12402,7 @@ fun MinCustomizationView(
             var introVideoEnabled by remember { mutableStateOf(introPrefs.getBoolean("intro_video_enabled", true)) }
 
             Spacer(modifier = Modifier.height(16.dp))
-            Text("Заставка", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = MinTextSecondary)
+            Text("Заставка и уведомления", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = MinTextSecondary)
             Spacer(modifier = Modifier.height(8.dp))
             Row(
                 modifier = Modifier
@@ -12419,6 +12445,46 @@ fun MinCustomizationView(
                 border = androidx.compose.foundation.BorderStroke(1.dp, MinBorder)
             ) {
                 Text("Посмотреть интро", color = MinTextPrimary, fontWeight = FontWeight.Bold)
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            var liveNotifEnabled by remember { mutableStateOf(LiveClassNotificationManager.isEnabled(context)) }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        "Live Activity пары в шторке",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MinTextPrimary,
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+                    )
+                    Text(
+                        "Прогресс-бар пары, таймер до звонка и следующий кабинет",
+                        fontSize = 13.sp,
+                        color = MinTextSecondary
+                    )
+                }
+                Switch(
+                    checked = liveNotifEnabled,
+                    onCheckedChange = { enabled ->
+                        AppHapticManager.playClick()
+                        liveNotifEnabled = enabled
+                        LiveClassNotificationManager.setEnabled(context, enabled)
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = MinBg,
+                        checkedTrackColor = MinTextPrimary,
+                        uncheckedThumbColor = MinTextPrimary,
+                        uncheckedTrackColor = MinTextSecondary.copy(alpha = 0.3f),
+                        uncheckedBorderColor = Color.Transparent
+                    )
+                )
             }
 
             Spacer(modifier = Modifier.height(16.dp))
