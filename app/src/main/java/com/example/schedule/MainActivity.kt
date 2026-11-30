@@ -1996,6 +1996,14 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         allScheduleNotes.map { it.subject }.toSet()
     }
 
+    var checklistVersion by remember { mutableIntStateOf(0) }
+    var isChecklistExpanded by remember { mutableStateOf(false) }
+    var newCustomItemText by remember { mutableStateOf("") }
+    var isAddingCustomItem by remember { mutableStateOf(false) }
+    val backpackItems = remember(selectedDateFormatted, filteredLessons, checklistVersion) {
+        BackpackChecklistManager.getItemsForDate(context, selectedDateFormatted, filteredLessons)
+    }
+
     val blurRadius by androidx.compose.animation.core.animateDpAsState(
         targetValue = if (selectedLessonForSheet != null) 16.dp else 0.dp,
         animationSpec = androidx.compose.animation.core.tween(300),
@@ -2572,6 +2580,201 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 selectedTextColor = chipSelectedFg,
                                 borderColorOverride = MinBorder
                             )
+                        }
+                    }
+
+                    if (backpackItems.isNotEmpty()) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        val checkedCount = backpackItems.count { it.isChecked }
+                        val totalCount = backpackItems.size
+                        val allDone = checkedCount == totalCount
+
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(MinCardBg)
+                                .border(1.dp, if (allDone) MinAccent.copy(alpha = 0.45f) else MinBorder, RoundedCornerShape(16.dp))
+                                .clickable {
+                                    AppHapticManager.playClick()
+                                    isChecklistExpanded = !isChecklistExpanded
+                                }
+                                .padding(horizontal = 14.dp, vertical = 10.dp)
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .clip(CircleShape)
+                                                .background(if (allDone) MinAccent else MinAccent.copy(alpha = 0.15f)),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                imageVector = if (allDone) Icons.Outlined.Check else Icons.Outlined.CheckCircle,
+                                                contentDescription = null,
+                                                tint = if (allDone) Color.White else MinAccent,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Column {
+                                            Text(
+                                                text = if (allDone) "Рюкзак собран! 🎒" else "Что взять с собой? 🎒",
+                                                fontSize = 14.5.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MinTextPrimary
+                                            )
+                                            Text(
+                                                text = "$checkedCount из $totalCount собрано",
+                                                fontSize = 12.sp,
+                                                color = if (allDone) MinAccent else MinTextSecondary
+                                            )
+                                        }
+                                    }
+
+                                    Icon(
+                                        imageVector = if (isChecklistExpanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                                        contentDescription = null,
+                                        tint = MinTextSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+
+                                androidx.compose.animation.AnimatedVisibility(visible = isChecklistExpanded) {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(top = 10.dp)
+                                    ) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(bottom = 8.dp),
+                                            color = MinBorder.copy(alpha = 0.6f)
+                                        )
+
+                                        backpackItems.forEach { item ->
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable {
+                                                        AppHapticManager.playClick()
+                                                        BackpackChecklistManager.toggleItemChecked(context, selectedDateFormatted, item.id)
+                                                        checklistVersion++
+                                                    }
+                                                    .padding(vertical = 6.dp, horizontal = 4.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(22.dp)
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(if (item.isChecked) MinAccent else Color.Transparent)
+                                                        .border(1.5.dp, if (item.isChecked) MinAccent else MinBorder, RoundedCornerShape(6.dp)),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    if (item.isChecked) {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.Check,
+                                                            contentDescription = null,
+                                                            tint = Color.White,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                    }
+                                                }
+                                                Spacer(modifier = Modifier.width(10.dp))
+                                                Text(
+                                                    text = item.title,
+                                                    fontSize = 13.5.sp,
+                                                    fontWeight = if (item.isChecked) FontWeight.Normal else FontWeight.Medium,
+                                                    color = if (item.isChecked) MinTextSecondary.copy(alpha = 0.6f) else MinTextPrimary,
+                                                    textDecoration = if (item.isChecked) androidx.compose.ui.text.style.TextDecoration.LineThrough else null,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                if (!item.isAuto) {
+                                                    IconButton(
+                                                        onClick = {
+                                                            AppHapticManager.playClick()
+                                                            BackpackChecklistManager.removeCustomItem(context, selectedDateFormatted, item.id)
+                                                            checklistVersion++
+                                                        },
+                                                        modifier = Modifier.size(24.dp)
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = Icons.Outlined.Close,
+                                                            contentDescription = "Удалить",
+                                                            tint = MinTextSecondary.copy(alpha = 0.6f),
+                                                            modifier = Modifier.size(16.dp)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+
+                                        if (isAddingCustomItem) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(top = 8.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                OutlinedTextField(
+                                                    value = newCustomItemText,
+                                                    onValueChange = { newCustomItemText = it },
+                                                    singleLine = true,
+                                                    placeholder = {
+                                                        Text("Добавить вещь...", fontSize = 13.sp, color = MinTextSecondary.copy(alpha = 0.5f))
+                                                    },
+                                                    colors = OutlinedTextFieldDefaults.colors(
+                                                        focusedTextColor = MinTextPrimary,
+                                                        unfocusedTextColor = MinTextPrimary,
+                                                        focusedContainerColor = Color.Transparent,
+                                                        unfocusedContainerColor = Color.Transparent,
+                                                        focusedBorderColor = MinAccent,
+                                                        unfocusedBorderColor = MinBorder,
+                                                        cursorColor = MinAccent
+                                                    ),
+                                                    shape = RoundedCornerShape(10.dp),
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Spacer(modifier = Modifier.width(8.dp))
+                                                Box(
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(10.dp))
+                                                        .background(MinAccent)
+                                                        .clickable {
+                                                            if (newCustomItemText.isNotBlank()) {
+                                                                AppHapticManager.playClick()
+                                                                BackpackChecklistManager.addCustomItem(context, selectedDateFormatted, newCustomItemText)
+                                                                newCustomItemText = ""
+                                                                isAddingCustomItem = false
+                                                                checklistVersion++
+                                                            }
+                                                        }
+                                                        .padding(horizontal = 12.dp, vertical = 12.dp),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Text("ОК", color = Color.White, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                                                }
+                                            }
+                                        } else {
+                                            TextButton(
+                                                onClick = { isAddingCustomItem = true },
+                                                modifier = Modifier.padding(top = 4.dp)
+                                            ) {
+                                                Icon(Icons.Outlined.Add, contentDescription = null, tint = MinAccent, modifier = Modifier.size(16.dp))
+                                                Spacer(modifier = Modifier.width(4.dp))
+                                                Text("+ Своя вещь", color = MinAccent, fontSize = 13.sp, fontWeight = FontWeight.Medium)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
