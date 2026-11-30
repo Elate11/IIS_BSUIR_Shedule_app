@@ -1752,6 +1752,8 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     weeks = bl.weekNumber ?: emptyList(),
                     dayOfWeek = dow,
                     dateLesson = bl.dateLesson,
+                    startLessonDate = bl.startLessonDate,
+                    endLessonDate = bl.endLessonDate,
                     note = bl.note,
                     studentGroups = groupsList
                 ))
@@ -1794,6 +1796,8 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 weeks = bl.weekNumber ?: listOf(1, 2, 3, 4),
                 dayOfWeek = 0,
                 dateLesson = bl.dateLesson,
+                startLessonDate = bl.startLessonDate,
+                endLessonDate = bl.endLessonDate,
                 note = bl.note,
                 studentGroups = examGroups
             ))
@@ -1825,11 +1829,11 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 }
                 if (diskResp != null) {
                     val (diskLessons, diskExams) = parseScheduleResponse(diskResp)
-                    if (cachedTargetLessons.isNotEmpty()) {
-                        lessons = cachedTargetLessons
-                    } else if (diskLessons.isNotEmpty()) {
+                    if (diskLessons.isNotEmpty()) {
                         lessons = diskLessons
                         dataManager.saveLessonsForTarget(targetGrp, diskLessons)
+                    } else if (cachedTargetLessons.isNotEmpty()) {
+                        lessons = cachedTargetLessons
                     }
                     if (diskExams.isNotEmpty()) {
                         sessionExams = diskExams
@@ -1923,7 +1927,17 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         filteredSessionExams.groupBy { it.dateLesson?.trim() ?: "Без даты" }
     }
 
-    val filteredLessons = remember(lessons, selectedSubgroup, selectedDayOfWeek, currentWeek, selectedDayIndex, currentTimeMillis) {
+    val selectedDateFormatted = remember(selectedDayIndex) {
+        val cal = java.util.Calendar.getInstance()
+        cal.add(java.util.Calendar.DAY_OF_MONTH, -7 + selectedDayIndex)
+        "%02d.%02d.%04d".format(
+            cal.get(java.util.Calendar.DAY_OF_MONTH),
+            cal.get(java.util.Calendar.MONTH) + 1,
+            cal.get(java.util.Calendar.YEAR)
+        )
+    }
+
+    val filteredLessons = remember(lessons, selectedSubgroup, selectedDayOfWeek, currentWeek, selectedDayIndex, selectedDateFormatted, currentTimeMillis) {
         val nowCal = java.util.Calendar.getInstance().apply { timeInMillis = currentTimeMillis }
         val nowMinutes = nowCal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + nowCal.get(java.util.Calendar.MINUTE)
         val nowSeconds = nowCal.get(java.util.Calendar.SECOND)
@@ -1933,7 +1947,10 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         lessons.filter { 
             (it.subgroup == 0 || it.subgroup == selectedSubgroup || selectedSubgroup == 0) &&
             it.dayOfWeek == selectedDayOfWeek &&
-            (it.weeks.isEmpty() || it.weeks.contains(currentWeek))
+            (it.weeks.isEmpty() || it.weeks.contains(currentWeek)) &&
+            isLessonActiveOnDate(it.dateLesson, it.startLessonDate, it.endLessonDate, selectedDateFormatted)
+        }.distinctBy {
+            "${it.startTime}|${it.endTime}|${it.title}|${it.lessonType}|${it.subgroup}|${it.auditory}|${it.note.orEmpty()}"
         }.map { lesson ->
             if (isTodaySelected) {
                 try {
@@ -1973,15 +1990,6 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     }
     val subjectsWithNotes = remember(allScheduleNotes) {
         allScheduleNotes.map { it.subject }.toSet()
-    }
-    val selectedDateFormatted = remember(selectedDayIndex) {
-        val cal = java.util.Calendar.getInstance()
-        cal.add(java.util.Calendar.DAY_OF_MONTH, -7 + selectedDayIndex)
-        "%02d.%02d.%04d".format(
-            cal.get(java.util.Calendar.DAY_OF_MONTH),
-            cal.get(java.util.Calendar.MONTH) + 1,
-            cal.get(java.util.Calendar.YEAR)
-        )
     }
 
     val blurRadius by androidx.compose.animation.core.animateDpAsState(

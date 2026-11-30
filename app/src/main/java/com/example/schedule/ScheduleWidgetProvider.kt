@@ -141,6 +141,11 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                         targetCal.get(java.util.Calendar.DAY_OF_MONTH),
                         targetCal.get(java.util.Calendar.MONTH) + 1
                     )
+                    val targetDateStr = "%02d.%02d.%04d".format(
+                        targetCal.get(java.util.Calendar.DAY_OF_MONTH),
+                        targetCal.get(java.util.Calendar.MONTH) + 1,
+                        targetCal.get(java.util.Calendar.YEAR)
+                    )
 
                     subtitle = when (dayOffset) {
                         0 -> "$targetWeek учебная неделя • Сегодня, $targetKey"
@@ -151,7 +156,8 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
 
                     val targetLessons = (schedules[targetKey] ?: emptyList()).filter { l ->
                         (l.weekNumber == null || l.weekNumber.contains(targetWeek)) &&
-                            (subgroup == 0 || l.numSubgroup == null || l.numSubgroup == 0 || l.numSubgroup == subgroup)
+                            (subgroup == 0 || l.numSubgroup == null || l.numSubgroup == 0 || l.numSubgroup == subgroup) &&
+                            isLessonActiveOnDate(l.dateLesson, l.startLessonDate, l.endLessonDate, targetDateStr)
                     }
 
                     if (targetLessons.isNotEmpty()) {
@@ -162,7 +168,8 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                         val localForDay = localLessons.filter { l ->
                             l.dayOfWeek == targetDow &&
                                 (l.weeks.isEmpty() || l.weeks.contains(targetWeek)) &&
-                                (subgroup == 0 || l.subgroup == 0 || l.subgroup == subgroup)
+                                (subgroup == 0 || l.subgroup == 0 || l.subgroup == subgroup) &&
+                                isLessonActiveOnDate(l.dateLesson, l.startLessonDate, l.endLessonDate, targetDateStr)
                         }
                         hasLessons = localForDay.isNotEmpty()
                     }

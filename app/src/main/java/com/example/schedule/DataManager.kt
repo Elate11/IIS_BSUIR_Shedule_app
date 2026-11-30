@@ -21,9 +21,43 @@ data class Lesson(
     val subgroup: Int = 0,
     val weeks: List<Int> = listOf(1, 2, 3, 4), val dayOfWeek: Int = 0,
     val dateLesson: String? = null,
+    val startLessonDate: String? = null,
+    val endLessonDate: String? = null,
     val note: String? = null,
     val studentGroups: List<String> = emptyList()
 )
+
+fun isLessonActiveOnDate(
+    dateLesson: String?,
+    startLessonDate: String?,
+    endLessonDate: String?,
+    targetDateStr: String
+): Boolean {
+    fun parseYmd(str: String?): Int? {
+        if (str.isNullOrBlank()) return null
+        val parts = str.trim().split(".")
+        if (parts.size != 3) return null
+        val d = parts[0].toIntOrNull() ?: return null
+        val m = parts[1].toIntOrNull() ?: return null
+        val y = parts[2].toIntOrNull() ?: return null
+        return y * 10000 + m * 100 + d
+    }
+
+    val targetYmd = parseYmd(targetDateStr) ?: return true
+    val exactYmd = parseYmd(dateLesson)
+    if (exactYmd != null) {
+        return exactYmd == targetYmd
+    }
+    val startYmd = parseYmd(startLessonDate)
+    if (startYmd != null && targetYmd < startYmd) {
+        return false
+    }
+    val endYmd = parseYmd(endLessonDate)
+    if (endYmd != null && targetYmd > endYmd) {
+        return false
+    }
+    return true
+}
 
 class DataManager(context: Context) {
     private val prefs: SharedPreferences = context.getSharedPreferences("schedule_prefs", Context.MODE_PRIVATE)

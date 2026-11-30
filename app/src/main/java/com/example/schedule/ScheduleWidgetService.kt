@@ -88,10 +88,21 @@ class ScheduleWidgetListFactory(
             val targetIndex = 7 + dayOffset
             val (targetDow, targetWeek) = getBsuirWeekForCalendarDay(targetIndex)
             val targetKey = dayNamesRu.getOrElse(targetDow - 1) { "Понедельник" }
+            val targetCal = java.util.Calendar.getInstance().apply {
+                add(java.util.Calendar.DAY_OF_MONTH, dayOffset)
+            }
+            val targetDateStr = "%02d.%02d.%04d".format(
+                targetCal.get(java.util.Calendar.DAY_OF_MONTH),
+                targetCal.get(java.util.Calendar.MONTH) + 1,
+                targetCal.get(java.util.Calendar.YEAR)
+            )
 
             val targetLessons = (schedules[targetKey] ?: emptyList()).filter { l ->
                 (l.weekNumber == null || l.weekNumber.contains(targetWeek)) &&
-                    (subgroup == 0 || l.numSubgroup == null || l.numSubgroup == 0 || l.numSubgroup == subgroup)
+                    (subgroup == 0 || l.numSubgroup == null || l.numSubgroup == 0 || l.numSubgroup == subgroup) &&
+                    isLessonActiveOnDate(l.dateLesson, l.startLessonDate, l.endLessonDate, targetDateStr)
+            }.distinctBy {
+                "${it.startLessonTime}|${it.endLessonTime}|${it.subject}|${it.lessonTypeAbbrev}|${it.numSubgroup}|${it.auditories?.joinToString()}|${it.note.orEmpty()}"
             }
 
             fun mapLesson(l: BsuirLesson): LessonItem {
@@ -130,7 +141,10 @@ class ScheduleWidgetListFactory(
                 val localForDay = localLessons.filter { l ->
                     l.dayOfWeek == targetDow &&
                         (l.weeks.isEmpty() || l.weeks.contains(targetWeek)) &&
-                        (subgroup == 0 || l.subgroup == 0 || l.subgroup == subgroup)
+                        (subgroup == 0 || l.subgroup == 0 || l.subgroup == subgroup) &&
+                        isLessonActiveOnDate(l.dateLesson, l.startLessonDate, l.endLessonDate, targetDateStr)
+                }.distinctBy {
+                    "${it.startTime}|${it.endTime}|${it.title}|${it.lessonType}|${it.subgroup}|${it.auditory}|${it.note.orEmpty()}"
                 }
                 localForDay.forEach { l ->
                     val subBit = if (l.subgroup != 0) " (${l.subgroup} п.)" else ""
