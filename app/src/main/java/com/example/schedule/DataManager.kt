@@ -24,6 +24,7 @@ data class Lesson(
     val startLessonDate: String? = null,
     val endLessonDate: String? = null,
     val note: String? = null,
+    val isAnnouncement: Boolean = false,
     val studentGroups: List<String> = emptyList()
 )
 

@@ -100,9 +100,9 @@ class ScheduleWidgetListFactory(
             val targetLessons = (schedules[targetKey] ?: emptyList()).filter { l ->
                 (l.weekNumber == null || l.weekNumber.contains(targetWeek)) &&
                     (subgroup == 0 || l.numSubgroup == null || l.numSubgroup == 0 || l.numSubgroup == subgroup) &&
-                    isLessonActiveOnDate(l.dateLesson, l.startLessonDate, l.endLessonDate, targetDateStr)
+                    (l.announcement == true || isLessonActiveOnDate(l.dateLesson, l.startLessonDate, l.endLessonDate, targetDateStr))
             }.distinctBy {
-                "${it.startLessonTime}|${it.endLessonTime}|${it.subject}|${it.lessonTypeAbbrev}|${it.numSubgroup}|${it.auditories?.joinToString()}|${it.note.orEmpty()}"
+                "${it.startLessonTime}|${it.endLessonTime}|${it.subject}|${it.lessonTypeAbbrev}|${it.numSubgroup}|${it.auditories?.joinToString()}|${it.note.orEmpty()}|${it.announcement}"
             }
 
             fun mapLesson(l: BsuirLesson): LessonItem {
@@ -117,7 +117,13 @@ class ScheduleWidgetListFactory(
                 val cleanAud = (l.auditories?.firstOrNull() ?: "—")
                     .replace(Regex("(?i)ауд\\.?\\s*"), "")
                     .trim()
-                val noteBit = l.note?.trim()?.takeIf { it.isNotBlank() && !it.equals(l.subject?.trim(), ignoreCase = true) }
+                val subjectBase = l.subject?.takeIf { it.isNotBlank() }
+                    ?: l.note?.takeIf { it.isNotBlank() }
+                    ?: l.subjectFullName?.takeIf { it.isNotBlank() }
+                    ?: if (l.announcement == true) "Объявление" else "Пара"
+                val typeBase = l.lessonTypeAbbrev?.takeIf { it.isNotBlank() }
+                    ?: if (l.announcement == true) "ИНФО" else "ЗАН"
+                val noteBit = l.note?.trim()?.takeIf { it.isNotBlank() && !it.equals(subjectBase.trim(), ignoreCase = true) }
                 val teacherWithNote = when {
                     teacherShort != "Не указан" && noteBit != null -> "$teacherShort • $noteBit"
                     noteBit != null -> noteBit
@@ -126,8 +132,8 @@ class ScheduleWidgetListFactory(
                 return LessonItem(
                     startTime = l.startLessonTime ?: "",
                     endTime = l.endLessonTime ?: "",
-                    typeAbbrev = l.lessonTypeAbbrev ?: "ЗАН",
-                    subject = "${l.subject ?: "Пара"}$subBit",
+                    typeAbbrev = typeBase,
+                    subject = "$subjectBase$subBit",
                     teacher = teacherWithNote,
                     auditory = cleanAud
                 )
@@ -142,9 +148,9 @@ class ScheduleWidgetListFactory(
                     l.dayOfWeek == targetDow &&
                         (l.weeks.isEmpty() || l.weeks.contains(targetWeek)) &&
                         (subgroup == 0 || l.subgroup == 0 || l.subgroup == subgroup) &&
-                        isLessonActiveOnDate(l.dateLesson, l.startLessonDate, l.endLessonDate, targetDateStr)
+                        (l.isAnnouncement || isLessonActiveOnDate(l.dateLesson, l.startLessonDate, l.endLessonDate, targetDateStr))
                 }.distinctBy {
-                    "${it.startTime}|${it.endTime}|${it.title}|${it.lessonType}|${it.subgroup}|${it.auditory}|${it.note.orEmpty()}"
+                    "${it.startTime}|${it.endTime}|${it.title}|${it.lessonType}|${it.subgroup}|${it.auditory}|${it.note.orEmpty()}|${it.isAnnouncement}"
                 }
                 localForDay.forEach { l ->
                     val subBit = if (l.subgroup != 0) " (${l.subgroup} п.)" else ""

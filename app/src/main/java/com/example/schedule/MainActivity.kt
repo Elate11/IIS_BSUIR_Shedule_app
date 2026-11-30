@@ -1717,12 +1717,13 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     "$ln $fn$mn".trim()
                 } else ""
                 val aud = bl.auditories?.filter { it.isNotBlank() }?.joinToString(", ") ?: ""
+                val isAnn = bl.announcement == true
                 val subjectTitle = bl.subject?.takeIf { it.isNotBlank() }
                     ?: bl.note?.takeIf { it.isNotBlank() }
                     ?: bl.subjectFullName?.takeIf { it.isNotBlank() }
-                    ?: if (bl.announcement == true) "Объявление" else "Занятие"
+                    ?: if (isAnn) "Объявление" else "Занятие"
                 val lType = bl.lessonTypeAbbrev?.takeIf { it.isNotBlank() }
-                    ?: if (bl.announcement == true) "Инфо" else ""
+                    ?: if (isAnn) "Инфо" else ""
                 val parts = mutableListOf<String>()
                 if (lType.isNotBlank()) parts.add(lType)
                 if (teacherShort.isNotBlank()) parts.add(teacherShort)
@@ -1755,6 +1756,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     startLessonDate = bl.startLessonDate,
                     endLessonDate = bl.endLessonDate,
                     note = bl.note,
+                    isAnnouncement = isAnn,
                     studentGroups = groupsList
                 ))
             }
@@ -1944,13 +1946,15 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         val nowTotalSeconds = nowMinutes * 60 + nowSeconds
         val isTodaySelected = (selectedDayIndex == 7)
 
-        lessons.filter { 
+        val candidateLessons = lessons.filter { 
             (it.subgroup == 0 || it.subgroup == selectedSubgroup || selectedSubgroup == 0) &&
             it.dayOfWeek == selectedDayOfWeek &&
             (it.weeks.isEmpty() || it.weeks.contains(currentWeek)) &&
-            isLessonActiveOnDate(it.dateLesson, it.startLessonDate, it.endLessonDate, selectedDateFormatted)
-        }.distinctBy {
-            "${it.startTime}|${it.endTime}|${it.title}|${it.lessonType}|${it.subgroup}|${it.auditory}|${it.note.orEmpty()}"
+            (it.isAnnouncement || isLessonActiveOnDate(it.dateLesson, it.startLessonDate, it.endLessonDate, selectedDateFormatted))
+        }
+
+        candidateLessons.distinctBy {
+            "${it.startTime}|${it.endTime}|${it.title}|${it.lessonType}|${it.subgroup}|${it.auditory}|${it.note.orEmpty()}|${it.isAnnouncement}"
         }.map { lesson ->
             if (isTodaySelected) {
                 try {
@@ -3865,6 +3869,7 @@ fun MinLessonCard(
         }
 
             val iisNote = lesson.note?.trim()?.takeIf { it.isNotBlank() && !it.equals(lesson.title.trim(), ignoreCase = true) }
+                ?: if (lesson.isAnnouncement && !lesson.dateLesson.isNullOrBlank()) "Дата: ${lesson.dateLesson}" else null
             val userNote = notePreview?.trim()?.takeIf { it.isNotBlank() }
             if (iisNote != null || userNote != null) {
                 val pillShape = RoundedCornerShape(AppleTokens.RadiusPill)

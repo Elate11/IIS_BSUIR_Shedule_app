@@ -157,7 +157,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                     val targetLessons = (schedules[targetKey] ?: emptyList()).filter { l ->
                         (l.weekNumber == null || l.weekNumber.contains(targetWeek)) &&
                             (subgroup == 0 || l.numSubgroup == null || l.numSubgroup == 0 || l.numSubgroup == subgroup) &&
-                            isLessonActiveOnDate(l.dateLesson, l.startLessonDate, l.endLessonDate, targetDateStr)
+                            (l.announcement == true || isLessonActiveOnDate(l.dateLesson, l.startLessonDate, l.endLessonDate, targetDateStr))
                     }
 
                     if (targetLessons.isNotEmpty()) {
@@ -169,7 +169,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                             l.dayOfWeek == targetDow &&
                                 (l.weeks.isEmpty() || l.weeks.contains(targetWeek)) &&
                                 (subgroup == 0 || l.subgroup == 0 || l.subgroup == subgroup) &&
-                                isLessonActiveOnDate(l.dateLesson, l.startLessonDate, l.endLessonDate, targetDateStr)
+                                (l.isAnnouncement || isLessonActiveOnDate(l.dateLesson, l.startLessonDate, l.endLessonDate, targetDateStr))
                         }
                         hasLessons = localForDay.isNotEmpty()
                     }
