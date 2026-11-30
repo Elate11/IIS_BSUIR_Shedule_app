@@ -12107,25 +12107,35 @@ fun MinCustomizationView(
                 Text("Посмотреть интро", color = MinTextPrimary, fontWeight = FontWeight.Bold)
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = MinBorder, thickness = 1.dp)
+            Spacer(modifier = Modifier.height(14.dp))
+
             var liveNotifEnabled by remember { mutableStateOf(LiveClassNotificationManager.isEnabled(context)) }
+            var liveShowProgress by remember { mutableStateOf(LiveClassNotificationManager.isShowProgress(context)) }
+            var liveShowBreaks by remember { mutableStateOf(LiveClassNotificationManager.isShowBreaks(context)) }
+            var liveShowNext by remember { mutableStateOf(LiveClassNotificationManager.isShowNextLesson(context)) }
+
+            Text("Live Activity (Пара в шторке)", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = MinTextSecondary)
+            Spacer(modifier = Modifier.height(10.dp))
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = 6.dp),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                     Text(
-                        "Live Activity пары в шторке",
-                        fontSize = 18.sp,
+                        "Показывать пару в шторке",
+                        fontSize = 17.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = MinTextPrimary,
                         style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
                     )
                     Text(
-                        "Прогресс-бар пары, таймер до звонка и следующий кабинет",
+                        if (liveNotifEnabled) "Уведомление активно во время занятий" else "Уведомление отключено",
                         fontSize = 13.sp,
                         color = MinTextSecondary
                     )
@@ -12145,6 +12155,95 @@ fun MinCustomizationView(
                         uncheckedBorderColor = Color.Transparent
                     )
                 )
+            }
+
+            if (liveNotifEnabled) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MinTextPrimary.copy(alpha = 0.05f))
+                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                ) {
+                    // 1. Прогресс-бар пары
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Шкала прогресса (0-100%)", fontSize = 15.sp, color = MinTextPrimary, fontWeight = FontWeight.Medium)
+                        Switch(
+                            checked = liveShowProgress,
+                            onCheckedChange = {
+                                AppHapticManager.playClick()
+                                liveShowProgress = it
+                                LiveClassNotificationManager.setShowProgress(context, it)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MinBg,
+                                checkedTrackColor = MinTextPrimary,
+                                uncheckedThumbColor = MinTextPrimary,
+                                uncheckedTrackColor = MinTextSecondary.copy(alpha = 0.3f),
+                                uncheckedBorderColor = Color.Transparent
+                            )
+                        )
+                    }
+
+                    // 2. Статус перемены
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Таймер перемены до звонка", fontSize = 15.sp, color = MinTextPrimary, fontWeight = FontWeight.Medium)
+                        Switch(
+                            checked = liveShowBreaks,
+                            onCheckedChange = {
+                                AppHapticManager.playClick()
+                                liveShowBreaks = it
+                                LiveClassNotificationManager.setShowBreaks(context, it)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MinBg,
+                                checkedTrackColor = MinTextPrimary,
+                                uncheckedThumbColor = MinTextPrimary,
+                                uncheckedTrackColor = MinTextSecondary.copy(alpha = 0.3f),
+                                uncheckedBorderColor = Color.Transparent
+                            )
+                        )
+                    }
+
+                    // 3. Следующий кабинет / предмет
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text("Показывать следующий кабинет", fontSize = 15.sp, color = MinTextPrimary, fontWeight = FontWeight.Medium)
+                        Switch(
+                            checked = liveShowNext,
+                            onCheckedChange = {
+                                AppHapticManager.playClick()
+                                liveShowNext = it
+                                LiveClassNotificationManager.setShowNextLesson(context, it)
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = MinBg,
+                                checkedTrackColor = MinTextPrimary,
+                                uncheckedThumbColor = MinTextPrimary,
+                                uncheckedTrackColor = MinTextSecondary.copy(alpha = 0.3f),
+                                uncheckedBorderColor = Color.Transparent
+                            )
+                        )
+                    }
+                }
             }
 
             Spacer(modifier = Modifier.height(16.dp))

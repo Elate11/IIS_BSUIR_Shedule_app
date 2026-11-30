@@ -13,6 +13,9 @@ object LiveClassNotificationManager {
     private const val CHANNEL_ID = "live_class_status"
     private const val NOTIFICATION_ID = 10042
     private const val PREFS_KEY_ENABLED = "live_class_notification_enabled"
+    private const val PREFS_KEY_SHOW_PROGRESS = "live_class_show_progress"
+    private const val PREFS_KEY_SHOW_BREAKS = "live_class_show_breaks"
+    private const val PREFS_KEY_SHOW_NEXT = "live_class_show_next"
 
     fun isEnabled(context: Context): Boolean {
         return context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
@@ -28,6 +31,45 @@ object LiveClassNotificationManager {
         if (!enabled) {
             cancelNotification(context)
         }
+    }
+
+    fun isShowProgress(context: Context): Boolean {
+        return context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+            .getBoolean(PREFS_KEY_SHOW_PROGRESS, true)
+    }
+
+    fun setShowProgress(context: Context, show: Boolean) {
+        context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(PREFS_KEY_SHOW_PROGRESS, show)
+            .apply()
+    }
+
+    fun isShowBreaks(context: Context): Boolean {
+        return context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+            .getBoolean(PREFS_KEY_SHOW_BREAKS, true)
+    }
+
+    fun setShowBreaks(context: Context, show: Boolean) {
+        context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(PREFS_KEY_SHOW_BREAKS, show)
+            .apply()
+        if (!show && !isEnabled(context)) {
+            cancelNotification(context)
+        }
+    }
+
+    fun isShowNextLesson(context: Context): Boolean {
+        return context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+            .getBoolean(PREFS_KEY_SHOW_NEXT, true)
+    }
+
+    fun setShowNextLesson(context: Context, show: Boolean) {
+        context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(PREFS_KEY_SHOW_NEXT, show)
+            .apply()
     }
 
     private fun ensureChannel(context: Context) {
@@ -74,15 +116,12 @@ object LiveClassNotificationManager {
         val active = parsed.firstOrNull { nowSec in it.startSec until it.endSec }
         val next = parsed.firstOrNull { it.startSec > nowSec }
 
-        val hasSportToday = todayLessons.any {
-            it.title.contains("физ", ignoreCase = true) ||
-            it.lessonType.contains("физ", ignoreCase = true) ||
-            it.subjectFullName.contains("физ", ignoreCase = true)
-        }
-        val sportSuffix = if (hasSportToday) " • Возьми форму! 👟" else ""
-
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         ensureChannel(context)
+
+        val showProg = isShowProgress(context)
+        val showBreaks = isShowBreaks(context)
+        val showNext = isShowNextLesson(context)
 
         // Нажатие открывает приложение
         val contentIntent = PendingIntent.getActivity(
@@ -101,28 +140,30 @@ object LiveClassNotificationManager {
             val minutesLeft = ((active.endSec - nowSec) / 60).coerceAtLeast(1)
 
             val title = "Идёт пара: ${active.lesson.title} (${active.lesson.lessonType.ifBlank { "Пара" }})"
-            val nextDesc = if (next != null) {
-                "Далее: ${next.lesson.startTime} • ${next.lesson.title} (${next.lesson.auditory.ifBlank { "—" }})"
-            } else {
-                "Последняя пара на сегодня 🎉"
-            }
-            val audStr = if (active.lesson.auditory.isNotBlank()) " • Ауд. ${active.lesson.auditory}" else ""
-            val contentText = "Осталось $minutesLeft мин$audStr$sportSuffix | $nextDesc"
+            val nextDesc = if (showNext) {
+                if (next != null) " | Далее: ${next.lesson.startTime} • ${next.lesson.title} (${next.lesson.auditory.ifBlank { "—" }})"
+                else " | Последняя пара на сегодня 🎉"
+            } else ""
 
-            val notif = NotificationCompat.Builder(context, CHANNEL_ID)
+            val audStr = if (active.lesson.auditory.isNotBlank()) " • Ауд. ${active.lesson.auditory}" else ""
+            val contentText = "Осталось $minutesLeft мин$audStr$nextDesc"
+
+            val notifBuilder = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.bsuir_logo)
                 .setContentTitle(title)
                 .setContentText(contentText)
-                .setStyle(NotificationCompat.BigTextStyle().bigText("$contentText\nПрогресс: $progressPercent%"))
-                .setProgress(100, progressPercent, false)
+                .setStyle(NotificationCompat.BigTextStyle().bigText(if (showProg) "$contentText\nПрогресс пары: $progressPercent%" else contentText))
                 .setContentIntent(contentIntent)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
-                .build()
 
-            notificationManager.notify(NOTIFICATION_ID, notif)
-        } else if (next != null) {
+            if (showProg) {
+                notifBuilder.setProgress(100, progressPercent, false)
+            }
+
+            notificationManager.notify(NOTIFICATION_ID, notifBuilder.build())
+        } else if (next != null && showBreaks) {
             val minUntil = ((next.startSec - nowSec) / 60).coerceAtLeast(1)
             val isBreak = minUntil <= 30
 
@@ -135,7 +176,7 @@ object LiveClassNotificationManager {
                 .setContentTitle(title)
                 .setContentText(contentText)
                 .setContentIntent(contentIntent)
-                .setOngoing(isBreak) // во время перемены фиксируем в шторке
+                .setOngoing(isBreak)
                 .setOnlyAlertOnce(true)
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .build()
