@@ -74,6 +74,13 @@ object LiveClassNotificationManager {
         val active = parsed.firstOrNull { nowSec in it.startSec until it.endSec }
         val next = parsed.firstOrNull { it.startSec > nowSec }
 
+        val hasSportToday = todayLessons.any {
+            it.title.contains("физ", ignoreCase = true) ||
+            it.lessonType.contains("физ", ignoreCase = true) ||
+            it.subjectFullName.contains("физ", ignoreCase = true)
+        }
+        val sportSuffix = if (hasSportToday) " • Возьми форму! 👟" else ""
+
         val notificationManager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         ensureChannel(context)
 
@@ -100,7 +107,7 @@ object LiveClassNotificationManager {
                 "Последняя пара на сегодня 🎉"
             }
             val audStr = if (active.lesson.auditory.isNotBlank()) " • Ауд. ${active.lesson.auditory}" else ""
-            val contentText = "Осталось $minutesLeft мин$audStr | $nextDesc"
+            val contentText = "Осталось $minutesLeft мин$audStr$sportSuffix | $nextDesc"
 
             val notif = NotificationCompat.Builder(context, CHANNEL_ID)
                 .setSmallIcon(R.drawable.bsuir_logo)
