@@ -1656,6 +1656,19 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     val prefs = remember { context.getSharedPreferences("group_prefs", android.content.Context.MODE_PRIVATE) }
     val schedulePrefs = remember { context.getSharedPreferences("schedule_prefs", android.content.Context.MODE_PRIVATE) }
     var isDateRailVisible by remember { mutableStateOf(schedulePrefs.getBoolean("date_rail_visible", true)) }
+    val appDisplayPrefs = remember { context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
+    var showInlineLessonProgress by remember {
+        mutableStateOf(appDisplayPrefs.getBoolean("inline_lesson_progress_enabled", false))
+    }
+    DisposableEffect(appDisplayPrefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
+            if (key == "inline_lesson_progress_enabled") {
+                showInlineLessonProgress = sp.getBoolean("inline_lesson_progress_enabled", false)
+            }
+        }
+        appDisplayPrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { appDisplayPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     var isScheduleRefreshing by remember { mutableStateOf(false) }
 
     LaunchedEffect(isScheduleRefreshing) {
@@ -2792,6 +2805,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             notePreview = matchedNotePreview,
                             isDarkTheme = isDarkTheme,
                             currentTimeMillis = currentTimeMillis,
+                            showInlineProgress = showInlineLessonProgress,
                             onClick = {
                                 AppHapticManager.playClick()
                                 selectedLessonForSheet = lesson
@@ -3062,6 +3076,10 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
 
     if (selectedLessonForSheet != null) {
         val lesson = selectedLessonForSheet!!
+        val fullLessonDetails = remember(lesson) {
+            context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
+                .getBoolean("full_lesson_details_enabled", false)
+        }
         var displayedGroups by remember(lesson) {
             mutableStateOf(lesson.studentGroups)
         }
@@ -3093,8 +3111,8 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     fontWeight = FontWeight.SemiBold,
                     color = androidx.compose.ui.graphics.Color.White,
                     textAlign = TextAlign.Center,
-                    maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
+                    maxLines = if (fullLessonDetails) Int.MAX_VALUE else 2,
+                    overflow = if (fullLessonDetails) TextOverflow.Clip else TextOverflow.Ellipsis,
                     lineHeight = 28.sp,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
                 )
@@ -3284,8 +3302,8 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             fontWeight = FontWeight.Bold,
                             color = MinAccent,
                             textAlign = TextAlign.Center,
-                            maxLines = 5,
-                            overflow = TextOverflow.Ellipsis
+                            maxLines = if (fullLessonDetails) Int.MAX_VALUE else 5,
+                            overflow = if (fullLessonDetails) TextOverflow.Clip else TextOverflow.Ellipsis
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                     }
@@ -3693,6 +3711,7 @@ fun MinLessonCard(
     notePreview: String? = null,
     isDarkTheme: Boolean = true,
     currentTimeMillis: Long = System.currentTimeMillis(),
+    showInlineProgress: Boolean = false,
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = {},
     onTeacherClick: (String, String) -> Unit = { _, _ -> }
@@ -3912,6 +3931,107 @@ fun MinLessonCard(
                 }
             }
         }
+
+            if (showInlineProgress && lesson.isActive) {
+                val inlineBreakdown = remember(currentTimeMillis, lesson.startTime, lesson.endTime, lesson.progress) {
+                    try {
+                        val nowCal = java.util.Calendar.getInstance().apply { timeInMillis = currentTimeMillis }
+                        val nowSec = nowCal.get(java.util.Calendar.HOUR_OF_DAY) * 3600 +
+                            nowCal.get(java.util.Calendar.MINUTE) * 60 +
+                            nowCal.get(java.util.Calendar.SECOND)
+
+                        val sParts = lesson.startTime.split(":").map { it.trim().toInt() }
+                        val eParts = lesson.endTime.split(":").map { it.trim().toInt() }
+                        val startSec = sParts[0] * 3600 + sParts[1] * 60
+                        val endSec = eParts[0] * 3600 + eParts[1] * 60
+
+                        val totalSec = (endSec - startSec).coerceAtLeast(60)
+                        val elapsedSec = (nowSec - startSec).coerceIn(0, totalSec)
+                        val remainingSec = (endSec - nowSec).coerceAtLeast(0)
+                        val remMinutes = (remainingSec + 59) / 60
+
+                        val isStandardPair = totalSec >= 70 * 60
+                        val halfDurationSec = if (isStandardPair) 40 * 60 else (totalSec - 5 * 60) / 2
+                        val breakDurationSec = 5 * 60
+                        val breakStartSec = halfDurationSec
+                        val breakEndSec = breakStartSec + breakDurationSec
+
+                        val isBreak: Boolean
+                        val statusText: String
+                        if (isStandardPair) {
+                            if (elapsedSec < breakStartSec) {
+                                val toBreakSec = breakStartSec - elapsedSec
+                                val toBreakMin = (toBreakSec + 59) / 60
+                                isBreak = false
+                                statusText = if (toBreakSec < 60) {
+                                    "До конца пары: $remMinutes мин (перерыв через $toBreakSec сек)"
+                                } else {
+                                    "До конца пары: $remMinutes мин (перерыв через $toBreakMin мин)"
+                                }
+                            } else if (elapsedSec < breakEndSec) {
+                                val breakRemSec = breakEndSec - elapsedSec
+                                val bMin = breakRemSec / 60
+                                val bSec = breakRemSec % 60
+                                val bStr = if (bMin > 0) "$bMin мин $bSec сек" else "$bSec сек"
+                                isBreak = true
+                                statusText = "Перерыв $bStr · До конца пары: $remMinutes мин"
+                            } else {
+                                isBreak = false
+                                statusText = if (remMinutes <= 3) {
+                                    val rSec = remainingSec % 60
+                                    "2-я часть • До конца пары: $remMinutes мин ($rSec сек)"
+                                } else {
+                                    "2-я часть • До конца пары: $remMinutes мин"
+                                }
+                            }
+                        } else {
+                            isBreak = false
+                            statusText = "До конца пары: $remMinutes мин"
+                        }
+
+                        val calculatedProg = (elapsedSec.toFloat() / totalSec.toFloat()).coerceIn(0f, 1f)
+                        Triple(statusText, isBreak, calculatedProg)
+                    } catch (e: Exception) {
+                        val rem = ((1f - (lesson.progress ?: 0f)) * 85).toInt().coerceAtLeast(1)
+                        Triple("До конца пары: $rem мин", false, lesson.progress ?: 0f)
+                    }
+                }
+
+                val (inlineStatusText, inlineIsBreak, inlineProg) = inlineBreakdown
+                val inlineBarColor = if (inlineIsBreak) Color(0xFFFF9500) else if (isTechno) technoAccent else MinAccent
+
+                Spacer(modifier = Modifier.height(8.dp))
+                Canvas(modifier = Modifier.fillMaxWidth().height(4.dp)) {
+                    val cornerRadius = androidx.compose.ui.geometry.CornerRadius(2.dp.toPx(), 2.dp.toPx())
+                    val barBg = if (isTechno) technoAccent.copy(alpha = 0.20f) else MinTextSecondary.copy(alpha = if (isDarkTheme) 0.22f else 0.16f)
+                    drawRoundRect(color = barBg, size = size, cornerRadius = cornerRadius)
+                    val activeWidth = size.width * inlineProg.coerceIn(0f, 1f)
+                    if (activeWidth > 0f) {
+                        drawRoundRect(
+                            color = inlineBarColor,
+                            size = androidx.compose.ui.geometry.Size(activeWidth, size.height),
+                            cornerRadius = cornerRadius
+                        )
+                    }
+                    val notchX = size.width * (40f / 85f)
+                    drawRoundRect(
+                        color = cardBg,
+                        topLeft = androidx.compose.ui.geometry.Offset(notchX, 0f),
+                        size = androidx.compose.ui.geometry.Size(2.dp.toPx(), size.height)
+                    )
+                }
+                Spacer(modifier = Modifier.height(5.dp))
+                Text(
+                    text = inlineStatusText,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = inlineBarColor,
+                    fontFamily = monoFont,
+                    lineHeight = 16.sp,
+                    overflow = TextOverflow.Clip,
+                    style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+                )
+            }
 
             val iisNote = lesson.note?.trim()?.takeIf { it.isNotBlank() && !it.equals(lesson.title.trim(), ignoreCase = true) }
                 ?: if (lesson.isAnnouncement && !lesson.dateLesson.isNullOrBlank()) "Дата: ${lesson.dateLesson}" else null
@@ -4287,6 +4407,26 @@ data class AcademicMarkInfo(
     val controlPoint: String? = null
 )
 
+data class AcademicPercentageMarkInfo(
+    val date: String = "",
+    val number: Double = 0.0
+)
+
+private fun normalizeAcademicLessonType(rawAbbrev: String?): String? {
+    val clean = rawAbbrev?.trim() ?: ""
+    if (clean.isBlank()) return null
+    val upper = clean.uppercase()
+    return when {
+        upper.contains("ЛР") || upper.contains("ЛАБ") || upper == "LR" -> "ЛР"
+        upper.contains("ПЗ") || upper.contains("ПРАКТ") || upper == "PZ" -> "ПЗ"
+        upper.contains("ЛК") || upper.contains("ЛЕК") || upper == "LK" -> "ЛК"
+        upper.contains("СЕМ") || upper == "SEM" -> "СЕМ"
+        upper.contains("КП") || upper.contains("КР") || upper.contains("КУРС") -> "КП"
+        upper.contains("КОНС") -> "Конс"
+        else -> clean
+    }
+}
+
 data class AcademicSubjectProgress(
     val id: Int? = null,
     val name: String,
@@ -4295,7 +4435,8 @@ data class AcademicSubjectProgress(
     val submittedLabs: Int = 0,
     val marks: List<AcademicMarkInfo> = emptyList(),
     val averageMark: Double? = null,
-    val hasLabs: Boolean = totalLabs > 0
+    val hasLabs: Boolean = totalLabs > 0,
+    val percentageMarks: List<AcademicPercentageMarkInfo> = emptyList()
 )
 
 @Composable
@@ -4418,10 +4559,10 @@ fun MinMarksScreen(
                             currentGroup = loginGroup
                         }
 
-                        // Version check for cache invalidation when lesson-type breakdown and taskCount are updated
+                        // Version check for cache invalidation when lesson-type breakdown, taskCount, or KPR percentages are updated
                         val cachedVersion = prefs.getInt("academic_progress_version", 1)
-                        if (cachedVersion < 4) {
-                            prefs.edit().remove("cached_academic_progress").putInt("academic_progress_version", 4).apply()
+                        if (cachedVersion < 5) {
+                            prefs.edit().remove("cached_academic_progress").putInt("academic_progress_version", 5).apply()
                         }
 
                         // 1. Try to load cached academic progress only if authorized
@@ -4433,7 +4574,7 @@ fun MinMarksScreen(
                                     val cached: List<AcademicSubjectProgress>? = com.google.gson.Gson().fromJson(cachedJson, type)
                                     if (!cached.isNullOrEmpty()) {
                                         withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                            subjectsList = cached
+                                            subjectsList = cached.sortedBy { it.name.trim().lowercase() }
                                             isLoading = false
                                         }
                                     }
@@ -4475,12 +4616,17 @@ fun MinMarksScreen(
                                 val ratingResp = com.example.schedule.BsuirApi.getPersonalRating(token, context)
                                 if (ratingResp?.subjects != null && ratingResp.subjects.isNotEmpty()) {
                                     val deadlinesMap = ratingResp.deadlines?.associate { (it.termHoursId ?: -1) to (it.taskCount ?: it.labCount ?: 0) } ?: emptyMap()
+                                    val scheduleLessons = try {
+                                        val dm = DataManager(context)
+                                        dm.getLessonsForTarget(loginGroup).ifEmpty { dm.getLessons() }
+                                    } catch (_: Exception) { emptyList() }
                                     val parsed = ratingResp.subjects.map { subj ->
                                         val sName = subj.name ?: subj.abbrev ?: ""
                                         val sAbbrev = subj.abbrev ?: subj.name ?: ""
 
                                         val labTypes = subj.lessonTypes?.filter {
-                                            (it.id ?: 0) == 4 || it.abbrev?.contains("ЛР", ignoreCase = true) == true || it.abbrev?.contains("лаб", ignoreCase = true) == true
+                                            val norm = normalizeAcademicLessonType(it.abbrev)
+                                            if (norm != null) norm == "ЛР" else (it.id ?: 0) == 4
                                         } ?: emptyList()
 
                                         var totalLabs = 0
@@ -4512,25 +4658,33 @@ fun MinMarksScreen(
                                         }
                                         val submittedLabs = (if (submittedTasks.isNotEmpty()) submittedTasks.size else genericSubmitted).coerceAtMost(if (totalLabs > 0) totalLabs else 99)
 
+                                        val scheduleNonLabTypes = scheduleLessons
+                                            .filter { sl ->
+                                                sl.title.trim().equals(sAbbrev.trim(), ignoreCase = true) ||
+                                                    sl.subjectFullName.trim().equals(sName.trim(), ignoreCase = true)
+                                            }
+                                            .mapNotNull { normalizeAcademicLessonType(it.lessonType) }
+                                            .filter { it != "ЛР" }
+                                            .distinct()
+
                                         val marksList = mutableListOf<AcademicMarkInfo>()
                                         subj.lessonTypes?.forEach { lt ->
-                                            val rawAbbrev = lt.abbrev?.trim() ?: ""
+                                            val normAbbrev = normalizeAcademicLessonType(lt.abbrev)
                                             val ltId = lt.id ?: 0
-                                            val resolvedType = when {
-                                                ltId == 4 || rawAbbrev.contains("ЛР", ignoreCase = true) || rawAbbrev.contains("лаб", ignoreCase = true) -> "ЛР"
-                                                ltId == 2 || rawAbbrev.contains("ПЗ", ignoreCase = true) || rawAbbrev.contains("практ", ignoreCase = true) -> "ПЗ"
-                                                ltId == 1 || rawAbbrev.contains("ЛК", ignoreCase = true) || rawAbbrev.contains("лек", ignoreCase = true) -> "ЛК"
-                                                ltId == 3 || rawAbbrev.contains("СЕМ", ignoreCase = true) || rawAbbrev.contains("сем", ignoreCase = true) -> "СЕМ"
-                                                rawAbbrev.contains("КП", ignoreCase = true) || rawAbbrev.contains("КР", ignoreCase = true) -> "КП"
-                                                rawAbbrev.isNotBlank() -> rawAbbrev
-                                                else -> "ПЗ"
+                                            val resolvedType = normAbbrev ?: when {
+                                                ltId == 4 -> "ЛР"
+                                                scheduleNonLabTypes.size == 1 -> scheduleNonLabTypes.first()
+                                                ltId == 1 -> "ЛК"
+                                                ltId == 2 -> "ПЗ"
+                                                ltId == 3 -> "СЕМ"
+                                                else -> "Другое"
                                             }
 
                                             lt.lessons?.forEach { l ->
                                                 l.marks?.forEach { m ->
                                                     val mVal = m.mark ?: 0
                                                     if (mVal > 0) {
-                                                        val finalType = if ((m.taskNumber ?: 0) > 0) "ЛР" else resolvedType
+                                                        val finalType = normAbbrev ?: if ((m.taskNumber ?: 0) > 0) "ЛР" else resolvedType
                                                         marksList.add(
                                                             AcademicMarkInfo(
                                                                 mark = mVal,
@@ -4546,6 +4700,22 @@ fun MinMarksScreen(
                                         }
 
                                         val avg = if (marksList.isNotEmpty()) marksList.map { it.mark }.average() else null
+                                        val sNameNorm = sName.trim()
+                                        val sAbbrevNorm = sAbbrev.trim()
+                                        val subjPercentages = ratingResp.percentageMarks
+                                            ?.filter { pm ->
+                                                val disc = pm.discipline?.trim() ?: ""
+                                                pm.number != null && disc.isNotBlank() && (
+                                                    disc.equals(sAbbrevNorm, ignoreCase = true) ||
+                                                        disc.equals(sNameNorm, ignoreCase = true)
+                                                    )
+                                            }
+                                            ?.map { pm ->
+                                                AcademicPercentageMarkInfo(
+                                                    date = pm.date?.trim() ?: "",
+                                                    number = pm.number!!
+                                                )
+                                            } ?: emptyList()
 
                                         AcademicSubjectProgress(
                                             id = subj.id,
@@ -4554,15 +4724,17 @@ fun MinMarksScreen(
                                             totalLabs = totalLabs,
                                             submittedLabs = submittedLabs,
                                             marks = marksList,
-                                            averageMark = avg
+                                            averageMark = avg,
+                                            percentageMarks = subjPercentages
                                         )
                                     }
 
                                     if (parsed.isNotEmpty()) {
+                                        val sortedParsed = parsed.sortedBy { it.name.trim().lowercase() }
                                         withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                            subjectsList = parsed.sortedBy { it.name }
+                                            subjectsList = sortedParsed
                                         }
-                                        prefs.edit().putString("cached_academic_progress", com.google.gson.Gson().toJson(parsed)).apply()
+                                        prefs.edit().putString("cached_academic_progress", com.google.gson.Gson().toJson(sortedParsed)).apply()
                                         fetchedFromApi = true
                                     }
                                 }
@@ -4643,7 +4815,7 @@ fun MinMarksScreen(
                                             marks = emptyList(),
                                             averageMark = null
                                         )
-                                    }.sortedBy { it.name }
+                                    }.sortedBy { it.name.trim().lowercase() }
 
                                     withContext(kotlinx.coroutines.Dispatchers.Main) {
                                         subjectsList = fallbackList
@@ -5165,21 +5337,14 @@ fun MinMarksScreen(
                             }
                         }
 
-                        // Bottom row: Marks divided by lesson types (ЛР, ПЗ, ЛК)
+                        // Bottom row: Marks divided by lesson types (ЛР, ПЗ, ЛК) & КПР percentages
+                        val subjPercentages = subj.percentageMarks.orEmpty()
                         androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(12.dp))
                         if (subj.marks.isNotEmpty()) {
                             val marksByLessonType = remember(subj.marks) {
                                 val groups = subj.marks.groupBy { mark ->
-                                    val raw = mark.lessonType?.trim()?.uppercase() ?: ""
-                                    when {
-                                        raw.contains("ЛР") || (mark.taskNumber != null && mark.taskNumber > 0) -> "ЛР"
-                                        raw.contains("ПЗ") || raw.contains("ПРАКТ") -> "ПЗ"
-                                        raw.contains("ЛК") || raw.contains("ЛЕК") -> "ЛК"
-                                        raw.contains("СЕМ") -> "СЕМ"
-                                        raw.contains("КП") || raw.contains("КР") -> "КП"
-                                        raw.isNotBlank() -> raw
-                                        else -> "ПЗ"
-                                    }
+                                    normalizeAcademicLessonType(mark.lessonType)
+                                        ?: if ((mark.taskNumber ?: 0) > 0) "ЛР" else "Другое"
                                 }
                                 val order = listOf("ЛР", "ПЗ", "ЛК", "СЕМ", "КП")
                                 groups.entries.sortedBy { entry ->
@@ -5247,7 +5412,71 @@ fun MinMarksScreen(
                                     }
                                 }
                             }
-                        } else {
+                        }
+
+                        if (subjPercentages.isNotEmpty()) {
+                            if (subj.marks.isNotEmpty()) {
+                                androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(10.dp))
+                            }
+                            androidx.compose.foundation.layout.Row(
+                                modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
+                                verticalAlignment = androidx.compose.ui.Alignment.Top
+                            ) {
+                                androidx.compose.foundation.layout.Box(
+                                    modifier = androidx.compose.ui.Modifier
+                                        .width(36.dp)
+                                        .height(22.dp),
+                                    contentAlignment = androidx.compose.ui.Alignment.CenterStart
+                                ) {
+                                    androidx.compose.material3.Text(
+                                        text = "КПР",
+                                        style = AppleTypography.finePrint().copy(
+                                            fontSize = 12.sp,
+                                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                                        ),
+                                        color = appleAccent,
+                                        maxLines = 1
+                                    )
+                                }
+
+                                androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.width(8.dp))
+
+                                androidx.compose.foundation.layout.Column(
+                                    modifier = androidx.compose.ui.Modifier.weight(1f),
+                                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)
+                                ) {
+                                    subjPercentages.forEach { pMark ->
+                                        val pctStr = if (pMark.number % 1.0 == 0.0) {
+                                            pMark.number.toInt().toString()
+                                        } else {
+                                            pMark.number.toString()
+                                        }
+                                        androidx.compose.foundation.layout.Row(
+                                            modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
+                                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+                                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                                        ) {
+                                            androidx.compose.material3.Text(
+                                                text = pMark.date.ifBlank { "Этап" },
+                                                style = AppleTypography.footnote().copy(
+                                                    fontSize = 13.sp,
+                                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Normal
+                                                ),
+                                                color = appleTextSecondary
+                                            )
+                                            androidx.compose.material3.Text(
+                                                text = "$pctStr%",
+                                                style = AppleTypography.subheadline().copy(
+                                                    fontSize = 14.5.sp,
+                                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
+                                                ),
+                                                color = appleTextPrimary
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        } else if (subj.marks.isEmpty()) {
                             androidx.compose.material3.Text(
                                 text = "Нет текущих отметок",
                                 style = AppleTypography.finePrint().copy(
@@ -8744,13 +8973,13 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
         if (showEditDatePicker) {
             IosDatePickerDialog(
                 initialDay = editDay,
-                initialMonth = editMonth,
+                initialMonth = editMonth + 1,
                 initialYear = editYear,
                 highlightedDates = highlightedDates,
                 onDismiss = { showEditDatePicker = false },
                 onDateSelected = { d, m, y ->
                     editDay = d
-                    editMonth = m
+                    editMonth = m - 1
                     editYear = y
                 },
                 MinTextPrimary = MinTextPrimary,
@@ -9574,15 +9803,15 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
     if (showNewNoteDatePicker) {
         IosDatePickerDialog(
             initialDay = selectedDay,
-            initialMonth = selectedMonth,
+            initialMonth = selectedMonth + 1,
             initialYear = selectedYear,
             highlightedDates = highlightedDates,
             onDismiss = { showNewNoteDatePicker = false },
             onDateSelected = { d, m, y ->
                 selectedDay = d
-                selectedMonth = m
+                selectedMonth = m - 1
                 selectedYear = y
-                viewMonth = m
+                viewMonth = m - 1
                 viewYear = y
             },
             MinTextPrimary = MinTextPrimary,
@@ -12054,6 +12283,90 @@ fun MinCustomizationView(
                     inactiveTrackColor = MinBorder
                 )
             )
+            Spacer(modifier = Modifier.height(12.dp))
+            val displayPrefs = remember { context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
+            var fullLessonDetailsEnabled by remember {
+                mutableStateOf(displayPrefs.getBoolean("full_lesson_details_enabled", false))
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        "Полное описание пары",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MinTextPrimary,
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+                    )
+                    Text(
+                        if (fullLessonDetailsEnabled) "Показывать все поля без сокращения" else "Сокращать длинные поля троеточием",
+                        fontSize = 13.sp,
+                        color = MinTextSecondary
+                    )
+                }
+                Switch(
+                    checked = fullLessonDetailsEnabled,
+                    onCheckedChange = { enabled ->
+                        AppHapticManager.playClick()
+                        fullLessonDetailsEnabled = enabled
+                        displayPrefs.edit().putBoolean("full_lesson_details_enabled", enabled).apply()
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = currentAccent,
+                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                        checkedBorderColor = currentAccent,
+                        uncheckedThumbColor = MinTextSecondary,
+                        uncheckedTrackColor = MinBg,
+                        uncheckedBorderColor = MinBorder
+                    )
+                )
+            }
+            var inlineLessonProgressEnabled by remember {
+                mutableStateOf(displayPrefs.getBoolean("inline_lesson_progress_enabled", false))
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        "Табло прогресса пары",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MinTextPrimary,
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+                    )
+                    Text(
+                        if (inlineLessonProgressEnabled) "Показывать под текущей идущей парой" else "Показывать только при нажатии на пару",
+                        fontSize = 13.sp,
+                        color = MinTextSecondary
+                    )
+                }
+                Switch(
+                    checked = inlineLessonProgressEnabled,
+                    onCheckedChange = { enabled ->
+                        AppHapticManager.playClick()
+                        inlineLessonProgressEnabled = enabled
+                        displayPrefs.edit().putBoolean("inline_lesson_progress_enabled", enabled).apply()
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = currentAccent,
+                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                        checkedBorderColor = currentAccent,
+                        uncheckedThumbColor = MinTextSecondary,
+                        uncheckedTrackColor = MinBg,
+                        uncheckedBorderColor = MinBorder
+                    )
+                )
+            }
             Spacer(modifier = Modifier.height(16.dp))
             HorizontalDivider(color = MinBorder, thickness = 1.dp)
         }
