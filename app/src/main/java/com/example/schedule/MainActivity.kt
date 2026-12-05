@@ -1708,6 +1708,54 @@ private sealed class WeeklyScheduleRow(open val dayIdx: Int) {
     data class EmptyDay(override val dayIdx: Int) : WeeklyScheduleRow(dayIdx)
 }
 
+private sealed class FullWeeklyRow(open val weekNum: Int, open val dayOfWeek: Int) {
+    data class WeekHeader(override val weekNum: Int, override val dayOfWeek: Int) : FullWeeklyRow(weekNum, dayOfWeek)
+    data class DayHeader(
+        override val weekNum: Int,
+        override val dayOfWeek: Int,
+        val dayTitle: String,
+        val isTodayDay: Boolean
+    ) : FullWeeklyRow(weekNum, dayOfWeek)
+    data class LessonRow(
+        override val weekNum: Int,
+        override val dayOfWeek: Int,
+        val lesson: Lesson,
+        val isTodayDay: Boolean
+    ) : FullWeeklyRow(weekNum, dayOfWeek)
+}
+
+private fun getBsuirWeekForDateString(dateStr: String?): Int? {
+    val clean = dateStr?.trim()?.take(10) ?: return null
+    val parts = clean.split('.')
+    if (parts.size != 3) return null
+    val d = parts[0].toIntOrNull() ?: return null
+    val m = parts[1].toIntOrNull() ?: return null
+    val y = parts[2].toIntOrNull() ?: return null
+    return try {
+        val cal = java.util.Calendar.getInstance().apply {
+            set(y, m - 1, d, 12, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        var dow = cal.get(java.util.Calendar.DAY_OF_WEEK) - 1
+        if (dow == 0) dow = 7
+        val sep1Year = if (m - 1 < java.util.Calendar.AUGUST) y - 1 else y
+        val sep1Cal = java.util.Calendar.getInstance().apply {
+            set(sep1Year, java.util.Calendar.SEPTEMBER, 1, 12, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        var sep1Dow = sep1Cal.get(java.util.Calendar.DAY_OF_WEEK) - 1
+        if (sep1Dow == 0) sep1Dow = 7
+        sep1Cal.add(java.util.Calendar.DAY_OF_MONTH, -(sep1Dow - 1))
+        val targetMonday = (cal.clone() as java.util.Calendar).apply {
+            add(java.util.Calendar.DAY_OF_MONTH, -(dow - 1))
+        }
+        val diffWeeks = ((targetMonday.timeInMillis - sep1Cal.timeInMillis) / (7L * 24 * 60 * 60 * 1000)).toInt()
+        ((diffWeeks % 4 + 4) % 4) + 1
+    } catch (_: Exception) {
+        null
+    }
+}
+
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTextSecondary: Color, MinAccent: Color, isDarkTheme: Boolean, selectedGroup: String, onGroupSelected: (String) -> Unit, selectedSubgroup: Int, onSubgroupChange: (Int) -> Unit, displayTitle: String? = null) {
@@ -1785,6 +1833,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     var weeklyScrollScheduleEnabled by remember {
         mutableStateOf(appDisplayPrefs.getBoolean("weekly_scroll_schedule_enabled", false))
     }
+    var fullWeeklyScheduleEnabled by remember {
+        mutableStateOf(appDisplayPrefs.getBoolean("full_weekly_schedule_enabled", false))
+    }
     var accelerometerEnabled by remember {
         mutableStateOf(appDisplayPrefs.getBoolean("accelerometer_enabled", true))
     }
@@ -1796,6 +1847,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 }
                 "weekly_scroll_schedule_enabled" -> {
                     weeklyScrollScheduleEnabled = sp.getBoolean("weekly_scroll_schedule_enabled", false)
+                }
+                "full_weekly_schedule_enabled" -> {
+                    fullWeeklyScheduleEnabled = sp.getBoolean("full_weekly_schedule_enabled", false)
                 }
                 "accelerometer_enabled" -> {
                     accelerometerEnabled = sp.getBoolean("accelerometer_enabled", true)
@@ -2274,6 +2328,127 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     val weeklyRows = weeklyScheduleData.first
     val weeklyDayToItemIndex = weeklyScheduleData.second
 
+    val fullWeeklyScheduleData = remember(lessons, selectedSubgroup, fullWeeklyScheduleEnabled) {
+        if (!fullWeeklyScheduleEnabled) {
+            emptyList<FullWeeklyRow>() to emptyMap<Pair<Int, Int>, Int>()
+        } else {
+            val todayInfo = getBsuirWeekForCalendarDay(7)
+            val todayDow = todayInfo.first
+            val todayWeek = todayInfo.second
+            val dayNames = mapOf(
+                1 to "Понедельник",
+                2 to "Вторник",
+                3 to "Среда",
+                4 to "Четверг",
+                5 to "Пятница",
+                6 to "Суббота"
+            )
+            val rows = mutableListOf<FullWeeklyRow>()
+            val pairToLazyIdx = mutableMapOf<Pair<Int, Int>, Int>()
+            var lazyIdx = 1 // 0 is the top header item in LazyColumn
+
+            for (weekNum in 1..4) {
+                val weekHeaderIdx = lazyIdx
+                var firstActiveDowInWeek: Int? = null
+                val weekDayEntries = mutableListOf<Pair<Int, List<Lesson>>>()
+
+                for (dow in 1..6) {
+                    val dayLessons = lessons.filter { lesson ->
+                        (lesson.subgroup == 0 || lesson.subgroup == selectedSubgroup || selectedSubgroup == 0) &&
+                            lesson.dayOfWeek == dow &&
+                            if (!lesson.dateLesson.isNullOrBlank()) {
+                                getBsuirWeekForDateString(lesson.dateLesson) == weekNum
+                            } else {
+                                lesson.weeks.isEmpty() || lesson.weeks.contains(weekNum)
+                            }
+                    }.distinctBy {
+                        "${it.startTime}|${it.endTime}|${it.title}|${it.lessonType}|${it.subgroup}|${it.auditory}|${it.note.orEmpty()}|${it.isAnnouncement}"
+                    }.sortedBy {
+                        lessonStartTimeMinutes(it.startTime)
+                    }
+                    if (dayLessons.isNotEmpty()) {
+                        if (firstActiveDowInWeek == null) firstActiveDowInWeek = dow
+                        weekDayEntries.add(dow to dayLessons)
+                    }
+                }
+
+                if (weekDayEntries.isNotEmpty()) {
+                    val headerDow = firstActiveDowInWeek ?: 1
+                    rows.add(FullWeeklyRow.WeekHeader(weekNum = weekNum, dayOfWeek = headerDow))
+                    lazyIdx++
+
+                    weekDayEntries.forEachIndexed { idxInWeek, (dow, dayLessons) ->
+                        pairToLazyIdx[weekNum to dow] = if (idxInWeek == 0) weekHeaderIdx else lazyIdx
+                        val isTodayDay = (weekNum == todayWeek && dow == todayDow)
+                        rows.add(
+                            FullWeeklyRow.DayHeader(
+                                weekNum = weekNum,
+                                dayOfWeek = dow,
+                                dayTitle = dayNames[dow] ?: "",
+                                isTodayDay = isTodayDay
+                            )
+                        )
+                        lazyIdx++
+
+                        dayLessons.forEach { l ->
+                            rows.add(
+                                FullWeeklyRow.LessonRow(
+                                    weekNum = weekNum,
+                                    dayOfWeek = dow,
+                                    lesson = l,
+                                    isTodayDay = isTodayDay
+                                )
+                            )
+                            lazyIdx++
+                        }
+                    }
+
+                    // Fill any empty days (including Sunday) in this week to nearest day in this week
+                    val presentDows = weekDayEntries.map { it.first }
+                    for (dow in 1..7) {
+                        if (!pairToLazyIdx.containsKey(weekNum to dow)) {
+                            val nearestDow = presentDows.firstOrNull { it >= dow } ?: presentDows.last()
+                            pairToLazyIdx[weekNum to dow] = pairToLazyIdx[weekNum to nearestDow] ?: weekHeaderIdx
+                        }
+                    }
+                }
+            }
+
+            // Fallback mapping for any week without lessons
+            if (rows.isNotEmpty()) {
+                for (weekNum in 1..4) {
+                    for (dow in 1..7) {
+                        if (!pairToLazyIdx.containsKey(weekNum to dow)) {
+                            pairToLazyIdx[weekNum to dow] = 1
+                        }
+                    }
+                }
+            }
+
+            rows.toList() to pairToLazyIdx.toMap()
+        }
+    }
+    val fullWeeklyRows = fullWeeklyScheduleData.first
+    val fullWeeklyPairToItemIndex = fullWeeklyScheduleData.second
+
+    val railWeekDowToDayIndices = remember {
+        val map = mutableMapOf<Pair<Int, Int>, MutableList<Int>>()
+        for (idx in 0..90) {
+            val (dow, weekNum) = getBsuirWeekForCalendarDay(idx)
+            map.getOrPut(weekNum to dow) { mutableListOf() }.add(idx)
+        }
+        map.mapValues { it.value.toList() }
+    }
+
+    fun findRailDayIndexForFullWeek(weekNum: Int, dow: Int, anchorIdx: Int): Int {
+        val candidates = railWeekDowToDayIndices[weekNum to dow].orEmpty()
+        if (candidates.isEmpty()) return anchorIdx
+        return candidates.minWithOrNull(
+            compareBy<Int> { kotlin.math.abs(it - anchorIdx) }
+                .thenBy { if (it >= 7) 0 else 1 }
+        ) ?: anchorIdx
+    }
+
     LaunchedEffect(weeklyScrollScheduleEnabled, isSessionMode, weeklyRows) {
         if (weeklyScrollScheduleEnabled && !isSessionMode && weeklyRows.isNotEmpty()) {
             snapshotFlow { scheduleListState.firstVisibleItemIndex to scheduleListState.isScrollInProgress }
@@ -2292,10 +2467,51 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         }
     }
 
+    LaunchedEffect(fullWeeklyScheduleEnabled, isSessionMode, fullWeeklyRows) {
+        if (fullWeeklyScheduleEnabled && !isSessionMode && fullWeeklyRows.isNotEmpty()) {
+            snapshotFlow { scheduleListState.firstVisibleItemIndex to scheduleListState.isScrollInProgress }
+                .collect { (firstIdx, isScrolling) ->
+                    if (isScrolling && !isProgrammaticScroll) {
+                        val visibleRow = if (firstIdx <= 0) {
+                            fullWeeklyRows.firstOrNull()
+                        } else {
+                            fullWeeklyRows.getOrNull((firstIdx - 1).coerceIn(0, fullWeeklyRows.lastIndex))
+                        }
+                        if (visibleRow != null) {
+                            val targetDayIdx = findRailDayIndexForFullWeek(
+                                weekNum = visibleRow.weekNum,
+                                dow = visibleRow.dayOfWeek,
+                                anchorIdx = selectedDayIndex
+                            )
+                            if (targetDayIdx != selectedDayIndex) {
+                                selectedDayIndex = targetDayIdx
+                            }
+                        }
+                    }
+                }
+        }
+    }
+
     LaunchedEffect(weeklyScrollScheduleEnabled) {
         if (weeklyScrollScheduleEnabled) {
             selectedDayIndex = 7
             scheduleListState.scrollToItem(0)
+        }
+    }
+
+    LaunchedEffect(fullWeeklyScheduleEnabled, fullWeeklyRows) {
+        if (fullWeeklyScheduleEnabled) {
+            scheduleListState.scrollToItem(0)
+            val firstRow = fullWeeklyRows.firstOrNull()
+            if (firstRow != null) {
+                val upcomingCandidates = railWeekDowToDayIndices[firstRow.weekNum to firstRow.dayOfWeek].orEmpty()
+                val startRailIdx = upcomingCandidates.firstOrNull { it >= 7 }
+                    ?: upcomingCandidates.firstOrNull()
+                    ?: 7
+                selectedDayIndex = startRailIdx
+            } else {
+                selectedDayIndex = 7
+            }
         }
     }
 
@@ -2304,7 +2520,19 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val (tiltX, tiltY) = rememberDeviceTilt(enabled = accelerometerEnabled, onShake = {
         selectedDayIndex = 7
-        if (weeklyScrollScheduleEnabled && !isSessionMode) {
+        if (fullWeeklyScheduleEnabled && !isSessionMode) {
+            val todayInfo = getBsuirWeekForCalendarDay(7)
+            val targetDow = if (todayInfo.first == 7) 1 else todayInfo.first
+            val targetLazyIdx = fullWeeklyPairToItemIndex[todayInfo.second to targetDow] ?: 1
+            isProgrammaticScroll = true
+            scheduleScrollScope.launch {
+                try {
+                    scheduleListState.animateScrollToItem(targetLazyIdx)
+                } finally {
+                    isProgrammaticScroll = false
+                }
+            }
+        } else if (weeklyScrollScheduleEnabled && !isSessionMode) {
             isProgrammaticScroll = true
             scheduleScrollScope.launch {
                 try {
@@ -3084,6 +3312,154 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else Color.White,
                             fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null
                         )
+                    }
+                }
+            }
+        } else if (fullWeeklyScheduleEnabled) {
+            if (fullWeeklyRows.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 60.dp, start = 20.dp, end = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            "Отличный день",
+                            color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else MinTextPrimary,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            "Пар не найдено",
+                            color = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.7f) else MinTextSecondary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            } else {
+                items(fullWeeklyRows.size) { rowIdx ->
+                    when (val row = fullWeeklyRows[rowIdx]) {
+                        is FullWeeklyRow.WeekHeader -> {
+                            val weekLabel = "${row.weekNum} учебная неделя"
+                            val weekDisplay = if (styleType == StyleType.Techno) "> ${weekLabel.uppercase()}_" else weekLabel
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = if (rowIdx == 0) 4.dp else 18.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                HorizontalDivider(
+                                    modifier = Modifier.weight(1f),
+                                    color = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.35f) else MinBorder
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(AppleTokens.RadiusPill))
+                                        .background(
+                                            if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.12f)
+                                            else MinAccent.copy(alpha = if (isDarkTheme) 0.16f else 0.10f)
+                                        )
+                                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = weekDisplay,
+                                        fontSize = if (styleType == StyleType.Techno) 15.sp else 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else MinAccent,
+                                        fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null
+                                    )
+                                }
+                                HorizontalDivider(
+                                    modifier = Modifier.weight(1f),
+                                    color = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.35f) else MinBorder
+                                )
+                            }
+                        }
+                        is FullWeeklyRow.DayHeader -> {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "${row.dayTitle} · ${row.weekNum} нед.",
+                                    fontSize = if (styleType == StyleType.Techno) 20.sp else 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else if (row.isTodayDay) MinAccent else MinTextPrimary,
+                                    fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null
+                                )
+                                if (row.isTodayDay) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(AppleTokens.RadiusPill))
+                                            .background(MinAccent.copy(alpha = if (isDarkTheme) 0.18f else 0.12f))
+                                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Сегодня",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MinAccent
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        is FullWeeklyRow.LessonRow -> {
+                            val displayLesson = if (row.isTodayDay) {
+                                val nowCal = java.util.Calendar.getInstance().apply { timeInMillis = currentTimeMillis }
+                                val nowTotalSeconds = (nowCal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + nowCal.get(java.util.Calendar.MINUTE)) * 60 + nowCal.get(java.util.Calendar.SECOND)
+                                applyActiveStateForToday(row.lesson, nowTotalSeconds)
+                            } else {
+                                row.lesson
+                            }
+                            val matchedDayIdx = remember(row.weekNum, row.dayOfWeek, selectedDayIndex) {
+                                findRailDayIndexForFullWeek(row.weekNum, row.dayOfWeek, selectedDayIndex)
+                            }
+                            val matchedNotePreview = remember(allScheduleNotes, displayLesson.title, row.isTodayDay) {
+                                val forSubject = allScheduleNotes.filter { it.subject.equals(displayLesson.title, ignoreCase = true) }
+                                val pinned = forSubject.firstOrNull { it.isPinned }
+                                pinned?.text
+                            }
+                            MinLessonCard(
+                                lesson = displayLesson,
+                                MinTextPrimary = MinTextPrimary,
+                                MinTextSecondary = MinTextSecondary,
+                                MinBorder = MinBorder,
+                                MinAccent = MinAccent,
+                                MinCardBg = MinCardBg,
+                                hasNotes = subjectsWithNotes.contains(displayLesson.title),
+                                notePreview = matchedNotePreview,
+                                isDarkTheme = isDarkTheme,
+                                currentTimeMillis = currentTimeMillis,
+                                showInlineProgress = showInlineLessonProgress,
+                                onClick = {
+                                    AppHapticManager.playClick()
+                                    selectedDayIndex = matchedDayIdx
+                                    selectedLessonForSheet = displayLesson
+                                },
+                                onLongClick = {
+                                    selectedDayIndex = matchedDayIdx
+                                    noteLessonToAdd = displayLesson
+                                },
+                                onTeacherClick = { urlId, name ->
+                                    inlineTeacherData = null
+                                    onGroupSelected(urlId)
+                                    saveHistory(listOf("teacher:$urlId|$name") + groupHistory.filter { it != name })
+                                }
+                            )
+                        }
                     }
                 }
             }
@@ -3919,7 +4295,23 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 onDaySelected = { index ->
                     selectedDayIndex = index
                     AppHapticManager.playClick()
-                    if (weeklyScrollScheduleEnabled && !isSessionMode) {
+                    if (fullWeeklyScheduleEnabled && !isSessionMode) {
+                        val (rawDow, rawWeek) = getBsuirWeekForCalendarDay(index)
+                        val (targetDow, targetWeek) = if (rawDow == 7) {
+                            getBsuirWeekForCalendarDay((index + 1).coerceAtMost(90))
+                        } else {
+                            rawDow to rawWeek
+                        }
+                        val targetLazyIdx = fullWeeklyPairToItemIndex[targetWeek to targetDow] ?: 1
+                        isProgrammaticScroll = true
+                        scheduleScrollScope.launch {
+                            try {
+                                scheduleListState.animateScrollToItem(targetLazyIdx)
+                            } finally {
+                                isProgrammaticScroll = false
+                            }
+                        }
+                    } else if (weeklyScrollScheduleEnabled && !isSessionMode) {
                         val targetLazyIdx = weeklyDayToItemIndex[index] ?: 1
                         isProgrammaticScroll = true
                         scheduleScrollScope.launch {
@@ -4912,7 +5304,8 @@ data class Note(
     val isPinned: Boolean = false,
     val lessonType: String = "",
     val attachments: List<NoteAttachment> = emptyList(),
-    val calendarEventId: Long? = null
+    val calendarEventId: Long? = null,
+    val reminderAtMillis: Long? = null
 )
 
 data class AcademicMarkInfo(
@@ -9794,11 +10187,22 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
 
     fun formatDate(d: Int, m: Int, y: Int) = "%02d.%02d.%04d".format(d, m + 1, y)
 
-    fun scheduleAlarm(context: android.content.Context, note: Note, d: Int, m: Int, y: Int, hour: Int, minute: Int) {
-        val appPrefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
-        val timing = appPrefs.getString("event_reminder_timing", "15_min_before") ?: "15_min_before"
-        val customHours = appPrefs.getInt("custom_reminder_hours", 3)
-        val triggerTime = calculateReminderTime(timing, d, m, y, hour, minute, customHours)
+    fun scheduleAlarm(
+        context: android.content.Context,
+        note: Note,
+        d: Int,
+        m: Int,
+        y: Int,
+        hour: Int,
+        minute: Int,
+        exactTriggerTimeMillis: Long? = null
+    ) {
+        val triggerTime = exactTriggerTimeMillis ?: run {
+            val appPrefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
+            val timing = appPrefs.getString("event_reminder_timing", "15_min_before") ?: "15_min_before"
+            val customHours = appPrefs.getInt("custom_reminder_hours", 3)
+            calculateReminderTime(timing, d, m, y, hour, minute, customHours)
+        }
 
         val alarmManager = context.getSystemService(android.content.Context.ALARM_SERVICE) as android.app.AlarmManager
         val intent = android.content.Intent(context, NoteReminderReceiver::class.java).apply {
@@ -10437,6 +10841,15 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
     var newNoteIsPinned by remember { mutableStateOf(false) }
     var newSubjectExpanded by remember { mutableStateOf(false) }
     var newCalendarExpanded by remember { mutableStateOf(false) }
+    var newReminderCustomMode by remember { mutableStateOf(false) }
+    var showReminderModeOptions by remember { mutableStateOf(false) }
+    var showCustomReminderDatePicker by remember { mutableStateOf(false) }
+    var showCustomReminderTimePicker by remember { mutableStateOf(false) }
+    var customReminderDay by remember { mutableIntStateOf(todayCal.get(java.util.Calendar.DAY_OF_MONTH)) }
+    var customReminderMonth by remember { mutableIntStateOf(todayCal.get(java.util.Calendar.MONTH)) }
+    var customReminderYear by remember { mutableIntStateOf(todayCal.get(java.util.Calendar.YEAR)) }
+    var customReminderHour by remember { mutableIntStateOf(todayCal.get(java.util.Calendar.HOUR_OF_DAY)) }
+    var customReminderMinute by remember { mutableIntStateOf(todayCal.get(java.util.Calendar.MINUTE)) }
 
     // Helper lambda for rendering a single modern Apple Note Card
     val renderNoteCard = @Composable { note: Note, isCompact: Boolean ->
@@ -10881,6 +11294,8 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                 pendingAttachments = emptyList()
                 newNoteIsEvent = false
                 newNoteIsPinned = false
+                newReminderCustomMode = false
+                showReminderModeOptions = false
                 newNoteLessonType = if (selectedLessonTypeFilter != "Все") selectedLessonTypeFilter else ""
                 newNoteSubject = if (selectedSubject != "Все" && selectedSubject != "Закрепленные" && selectedSubject != "События") selectedSubject else allSubjects.firstOrNull() ?: "Общее"
                 val nextTarget = findNextLessonForSubject(context, selectedGroup, newNoteSubject)
@@ -10898,6 +11313,11 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                     selectedHour = nowCal.get(java.util.Calendar.HOUR_OF_DAY)
                     selectedMinute = nowCal.get(java.util.Calendar.MINUTE)
                 }
+                customReminderDay = selectedDay
+                customReminderMonth = selectedMonth
+                customReminderYear = selectedYear
+                customReminderHour = selectedHour
+                customReminderMinute = selectedMinute
                 showNewNoteDialog = true
             },
             modifier = Modifier
@@ -10955,6 +11375,14 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                         else -> ""
                     }
                 }
+                val customTriggerMillis = if (newNoteIsEvent && newReminderCustomMode) {
+                    java.util.Calendar.getInstance().apply {
+                        set(customReminderYear, customReminderMonth, customReminderDay, customReminderHour, customReminderMinute, 0)
+                        set(java.util.Calendar.MILLISECOND, 0)
+                    }.timeInMillis
+                } else {
+                    null
+                }
                 val note = Note(
                     subject = newNoteSubject,
                     text = newNoteText,
@@ -10964,14 +11392,26 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                     isPinned = newNoteIsPinned,
                     lessonType = resolvedType,
                     attachments = pendingAttachments,
-                    calendarEventId = calId
+                    calendarEventId = calId,
+                    reminderAtMillis = customTriggerMillis
                 )
                 saveNotes(notes + note)
                 if (newNoteIsEvent) {
-                    scheduleAlarm(context, note, selectedDay, selectedMonth, selectedYear, selectedHour, selectedMinute)
+                    scheduleAlarm(
+                        context = context,
+                        note = note,
+                        d = selectedDay,
+                        m = selectedMonth,
+                        y = selectedYear,
+                        hour = selectedHour,
+                        minute = selectedMinute,
+                        exactTriggerTimeMillis = customTriggerMillis
+                    )
                 }
                 newNoteText = ""
                 pendingAttachments = emptyList()
+                newReminderCustomMode = false
+                showReminderModeOptions = false
                 showNewNoteDialog = false
             }
         }
@@ -11180,9 +11620,129 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         sheetChip("Закрепить", Icons.Outlined.PushPin, newNoteIsPinned, pinColor) { newNoteIsPinned = !newNoteIsPinned }
-                        sheetChip("Напомнить", if (newNoteIsEvent) Icons.Outlined.NotificationsActive else Icons.Outlined.Notifications, newNoteIsEvent, eventColor) { newNoteIsEvent = !newNoteIsEvent }
+                        sheetChip("Напомнить", if (newNoteIsEvent) Icons.Outlined.NotificationsActive else Icons.Outlined.Notifications, newNoteIsEvent, eventColor) {
+                            newNoteIsEvent = !newNoteIsEvent
+                            newReminderCustomMode = false
+                            showReminderModeOptions = false
+                        }
+                        if (newNoteIsEvent) {
+                            val reminderChipLabel = if (newReminderCustomMode) {
+                                "%02d.%02d %02d:%02d".format(customReminderDay, customReminderMonth + 1, customReminderHour, customReminderMinute)
+                            } else {
+                                "По настройкам"
+                            }
+                            sheetChip(
+                                reminderChipLabel,
+                                if (showReminderModeOptions) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.Schedule,
+                                true,
+                                if (newReminderCustomMode) MinAccent else eventColor
+                            ) {
+                                showReminderModeOptions = !showReminderModeOptions
+                            }
+                        }
                         sheetChip(if (pendingAttachments.isEmpty()) "Файл" else "Файлы (${pendingAttachments.size})", Icons.Outlined.AttachFile, pendingAttachments.isNotEmpty(), MinAccent) {
                             newFilePickerLauncher.launch(arrayOf("*/*"))
+                        }
+                    }
+
+                    AnimatedVisibility(visible = newNoteIsEvent && showReminderModeOptions) {
+                        val appPrefs = remember { context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
+                        val savedTiming = appPrefs.getString("event_reminder_timing", "15_min_before") ?: "15_min_before"
+                        val savedCustomHrs = appPrefs.getInt("custom_reminder_hours", 3)
+                        val settingsTimingLabel = when {
+                            savedTiming == "15_min_before" -> "За 15 мин до события"
+                            savedTiming == "1_hour_before" -> "За 1 час до события"
+                            savedTiming == "2_hours_before" -> "За 2 часа до события"
+                            savedTiming == "1_day_before_18" -> "За 1 день (18:00)"
+                            savedTiming == "1_day_before_21" -> "За 1 день (21:00)"
+                            savedTiming == "same_day_08" -> "В день события (08:00)"
+                            savedTiming == "same_day_09" -> "В день события (09:00)"
+                            savedTiming == "custom_hours" -> "За $savedCustomHrs ч. до события"
+                            else -> "По настройкам приложения"
+                        }
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(chipBg)
+                                .padding(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (!newReminderCustomMode) eventColor.copy(alpha = 0.16f) else Color.Transparent)
+                                    .clickable {
+                                        AppHapticManager.playClick()
+                                        newReminderCustomMode = false
+                                        showReminderModeOptions = false
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "Согласно настройкам",
+                                        color = if (!newReminderCustomMode) eventColor else textC,
+                                        fontWeight = if (!newReminderCustomMode) FontWeight.SemiBold else FontWeight.Medium,
+                                        fontSize = 14.sp
+                                    )
+                                    Text(
+                                        settingsTimingLabel,
+                                        color = secC,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                if (!newReminderCustomMode) {
+                                    Icon(Icons.Outlined.Check, contentDescription = null, tint = eventColor, modifier = Modifier.size(18.dp))
+                                }
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (newReminderCustomMode) MinAccent.copy(alpha = 0.16f) else Color.Transparent)
+                                    .clickable {
+                                        AppHapticManager.playClick()
+                                        if (!newReminderCustomMode) {
+                                            customReminderDay = selectedDay
+                                            customReminderMonth = selectedMonth
+                                            customReminderYear = selectedYear
+                                            customReminderHour = selectedHour
+                                            customReminderMinute = selectedMinute
+                                        }
+                                        showReminderModeOptions = false
+                                        showCustomReminderDatePicker = true
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "В определённую дату и время",
+                                        color = if (newReminderCustomMode) MinAccent else textC,
+                                        fontWeight = if (newReminderCustomMode) FontWeight.SemiBold else FontWeight.Medium,
+                                        fontSize = 14.sp
+                                    )
+                                    Text(
+                                        if (newReminderCustomMode) {
+                                            "%02d.%02d.%04d в %02d:%02d".format(customReminderDay, customReminderMonth + 1, customReminderYear, customReminderHour, customReminderMinute)
+                                        } else {
+                                            "Выбрать точную дату и время"
+                                        },
+                                        color = secC,
+                                        fontSize = 12.sp
+                                    )
+                                }
+                                if (newReminderCustomMode) {
+                                    Icon(Icons.Outlined.Check, contentDescription = null, tint = MinAccent, modifier = Modifier.size(18.dp))
+                                } else {
+                                    Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = null, tint = secC, modifier = Modifier.size(18.dp))
+                                }
+                            }
                         }
                     }
 
@@ -11252,6 +11812,45 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
             onTimeSelected = { h, m ->
                 selectedHour = h
                 selectedMinute = m
+            },
+            MinTextPrimary = MinTextPrimary,
+            MinTextSecondary = MinTextSecondary,
+            MinCardBg = MinCardBg,
+            MinAccent = MinAccent
+        )
+    }
+
+    if (showCustomReminderDatePicker) {
+        IosDatePickerDialog(
+            initialDay = customReminderDay,
+            initialMonth = customReminderMonth + 1,
+            initialYear = customReminderYear,
+            highlightedDates = highlightedDates,
+            onDismiss = { showCustomReminderDatePicker = false },
+            onDateSelected = { d, m, y ->
+                customReminderDay = d
+                customReminderMonth = m - 1
+                customReminderYear = y
+                newReminderCustomMode = true
+                showCustomReminderTimePicker = true
+            },
+            MinTextPrimary = MinTextPrimary,
+            MinTextSecondary = MinTextSecondary,
+            MinCardBg = MinCardBg,
+            MinAccent = MinAccent,
+            MinBg = MinBg
+        )
+    }
+
+    if (showCustomReminderTimePicker) {
+        IosTimePickerDialog(
+            initialHour = customReminderHour,
+            initialMinute = customReminderMinute,
+            onDismiss = { showCustomReminderTimePicker = false },
+            onTimeSelected = { h, m ->
+                customReminderHour = h
+                customReminderMinute = m
+                newReminderCustomMode = true
             },
             MinTextPrimary = MinTextPrimary,
             MinTextSecondary = MinTextSecondary,
@@ -13792,6 +14391,9 @@ fun MinCustomizationView(
             var weeklyScrollScheduleEnabled by remember {
                 mutableStateOf(displayPrefs.getBoolean("weekly_scroll_schedule_enabled", false))
             }
+            var fullWeeklyScheduleEnabled by remember {
+                mutableStateOf(displayPrefs.getBoolean("full_weekly_schedule_enabled", false))
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -13818,7 +14420,65 @@ fun MinCustomizationView(
                     onCheckedChange = { enabled ->
                         AppHapticManager.playClick()
                         weeklyScrollScheduleEnabled = enabled
-                        displayPrefs.edit().putBoolean("weekly_scroll_schedule_enabled", enabled).apply()
+                        if (enabled) {
+                            fullWeeklyScheduleEnabled = false
+                            displayPrefs.edit()
+                                .putBoolean("weekly_scroll_schedule_enabled", true)
+                                .putBoolean("full_weekly_schedule_enabled", false)
+                                .apply()
+                        } else {
+                            displayPrefs.edit()
+                                .putBoolean("weekly_scroll_schedule_enabled", false)
+                                .apply()
+                        }
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = currentAccent,
+                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                        checkedBorderColor = currentAccent,
+                        uncheckedThumbColor = MinTextSecondary,
+                        uncheckedTrackColor = MinBg,
+                        uncheckedBorderColor = MinBorder
+                    )
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        "Полное расписание",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MinTextPrimary,
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+                    )
+                    Text(
+                        if (fullWeeklyScheduleEnabled) "Все 4 недели подряд с 1-й недели (как в My-IIS)" else "Показывать полное расписание на 4 недели",
+                        fontSize = 13.sp,
+                        color = MinTextSecondary
+                    )
+                }
+                Switch(
+                    checked = fullWeeklyScheduleEnabled,
+                    onCheckedChange = { enabled ->
+                        AppHapticManager.playClick()
+                        fullWeeklyScheduleEnabled = enabled
+                        if (enabled) {
+                            weeklyScrollScheduleEnabled = false
+                            displayPrefs.edit()
+                                .putBoolean("full_weekly_schedule_enabled", true)
+                                .putBoolean("weekly_scroll_schedule_enabled", false)
+                                .apply()
+                        } else {
+                            displayPrefs.edit()
+                                .putBoolean("full_weekly_schedule_enabled", false)
+                                .apply()
+                        }
                     },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = currentAccent,
