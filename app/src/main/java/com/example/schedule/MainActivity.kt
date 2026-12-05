@@ -4920,12 +4920,30 @@ data class AcademicMarkInfo(
     val taskNumber: Int? = null,
     val lessonType: String? = null,
     val dateString: String? = null,
-    val controlPoint: String? = null
+    val controlPoint: String? = null,
+    val lessonId: Int? = null
 )
 
 data class AcademicPercentageMarkInfo(
     val date: String = "",
     val number: Double = 0.0
+)
+
+data class AcademicOmissionInfo(
+    val lessonType: String = "",
+    val date: String = "",
+    val hours: Int = 0
+)
+
+data class AcademicDeadlineEntry(
+    val date: String = "",
+    val taskNumber: Int? = null
+)
+
+data class AcademicDeadlineInfo(
+    val totalLabs: Int? = null,
+    val submittedLabs: Int = 0,
+    val deadlines: List<AcademicDeadlineEntry>? = emptyList()
 )
 
 private fun normalizeAcademicLessonType(rawAbbrev: String?): String? {
@@ -4943,6 +4961,93 @@ private fun normalizeAcademicLessonType(rawAbbrev: String?): String? {
     }
 }
 
+private fun normalizeAcademicDateKey(rawDate: String?): String {
+    val clean = rawDate?.trim()?.take(10) ?: ""
+    val dotParts = clean.split('.')
+    return if (dotParts.size == 3 && dotParts[2].length == 4) {
+        "${dotParts[2]}-${dotParts[1].padStart(2, '0')}-${dotParts[0].padStart(2, '0')}"
+    } else {
+        clean
+    }
+}
+
+private fun formatAcademicDisplayDate(rawDate: String?): String {
+    val clean = rawDate?.trim()?.take(10) ?: ""
+    val dashParts = clean.split('-')
+    return if (dashParts.size == 3 && dashParts[0].length == 4) {
+        "${dashParts[2].padStart(2, '0')}.${dashParts[1].padStart(2, '0')}.${dashParts[0]}"
+    } else {
+        clean
+    }
+}
+
+private data class ParsedDisrespectfulOmission(
+    val subjectId: Int,
+    val subjectAbbrev: String,
+    val lessonType: String,
+    val dateKey: String,
+    val displayDate: String,
+    val hours: Int
+)
+
+private fun parseDisrespectfulOmissionsJson(rawJson: String?): List<ParsedDisrespectfulOmission> {
+    if (rawJson.isNullOrBlank()) return emptyList()
+    return try {
+        val trimmed = rawJson.trim()
+        val arr = when {
+            trimmed.startsWith("[") -> org.json.JSONArray(trimmed)
+            trimmed.startsWith("{") -> {
+                val rootObj = org.json.JSONObject(trimmed)
+                rootObj.optJSONArray("omissions")
+                    ?: rootObj.optJSONArray("omissionDtoList")
+                    ?: rootObj.optJSONArray("items")
+                    ?: org.json.JSONArray()
+            }
+            else -> org.json.JSONArray()
+        }
+        buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val hrs = obj.optInt("hours", obj.optInt("omissionCount", obj.optInt("count", 0)))
+                if (hrs <= 0) continue
+                val dateRaw = obj.optString("date", obj.optString("dateString", "")).takeIf { it != "null" } ?: ""
+                val subjObj = obj.optJSONObject("subject")
+                val subjId = subjObj?.optInt("id", -1) ?: obj.optInt("subjectId", -1)
+                val subjAbbrev = subjObj?.optString("abbrev", "")?.takeIf { it != "null" } ?: ""
+                val ltRaw = obj.optString("lessonTypeAbbrev", "").takeIf { it != "null" } ?: ""
+                val normType = normalizeAcademicLessonType(ltRaw) ?: ltRaw.trim()
+                add(
+                    ParsedDisrespectfulOmission(
+                        subjectId = subjId,
+                        subjectAbbrev = subjAbbrev.trim(),
+                        lessonType = normType,
+                        dateKey = normalizeAcademicDateKey(dateRaw),
+                        displayDate = formatAcademicDisplayDate(dateRaw),
+                        hours = hrs
+                    )
+                )
+            }
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+private fun parseDeadlineTimestamp(date: String): Long =
+    runCatching {
+        java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.ROOT).apply {
+            isLenient = false
+        }.parse(date.trim())?.time
+    }.getOrNull() ?: Long.MAX_VALUE
+
+private fun startOfTodayTimestamp(): Long = java.util.Calendar.getInstance().run {
+    set(java.util.Calendar.HOUR_OF_DAY, 0)
+    set(java.util.Calendar.MINUTE, 0)
+    set(java.util.Calendar.SECOND, 0)
+    set(java.util.Calendar.MILLISECOND, 0)
+    timeInMillis
+}
+
 data class AcademicSubjectProgress(
     val id: Int? = null,
     val name: String,
@@ -4952,8 +5057,351 @@ data class AcademicSubjectProgress(
     val marks: List<AcademicMarkInfo> = emptyList(),
     val averageMark: Double? = null,
     val hasLabs: Boolean = totalLabs > 0,
-    val percentageMarks: List<AcademicPercentageMarkInfo> = emptyList()
+    val percentageMarks: List<AcademicPercentageMarkInfo> = emptyList(),
+    val lessonTypes: List<String>? = emptyList(),
+    val omissions: List<AcademicOmissionInfo>? = emptyList(),
+    val deadlineInfo: AcademicDeadlineInfo? = null
 )
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun AcademicSubjectDetailDialog(
+    subj: AcademicSubjectProgress,
+    minCardBg: Color,
+    minBorder: Color,
+    minTextPrimary: Color,
+    minTextSecondary: Color,
+    currentAccent: Color,
+    isDarkTheme: Boolean,
+    onDismiss: () -> Unit
+) {
+    val popupBg = if (minCardBg.alpha < 0.9f) {
+        if (isDarkTheme) AppleTokens.Tile2 else AppleTokens.CanvasWhite
+    } else {
+        minCardBg
+    }
+    val errorColor = if (isDarkTheme) Color(0xFFF44336) else Color(0xFFB71C1C)
+    val typeOrder = listOf("ЛР", "ПЗ", "ЛК", "СЕМ", "КП", "Конс")
+    val allTypesList = remember(subj) {
+        val rawTypes = subj.lessonTypes.orEmpty().ifEmpty {
+            subj.marks.mapNotNull { normalizeAcademicLessonType(it.lessonType) ?: it.lessonType }.distinct()
+        }
+        rawTypes.distinct().sortedBy { type ->
+            val idx = typeOrder.indexOf(type)
+            if (idx >= 0) idx else 99
+        }
+    }
+    val omissionsList = subj.omissions.orEmpty()
+    val percentageList = subj.percentageMarks.orEmpty()
+    val deadlineInfo = subj.deadlineInfo
+    val hasAnySection = subj.marks.isNotEmpty() || omissionsList.isNotEmpty() || percentageList.isNotEmpty() || deadlineInfo != null
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(elevation = if (isDarkTheme) 24.dp else 12.dp, shape = RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(24.dp))
+                .background(popupBg)
+                .border(1.dp, minBorder, RoundedCornerShape(24.dp))
+                .padding(22.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = subj.name.ifBlank { subj.abbrev },
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = minTextPrimary
+                    )
+                    if (allTypesList.isNotEmpty() || subj.averageMark != null) {
+                        androidx.compose.foundation.layout.FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            allTypesList.forEach { t ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(if (isDarkTheme) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = t,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = minTextPrimary
+                                    )
+                                }
+                            }
+                            subj.averageMark?.let { avg ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(currentAccent.copy(alpha = 0.14f))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = "Ср. ${String.format(java.util.Locale.US, "%.2f", avg)}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = currentAccent
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.Close,
+                        contentDescription = "Закрыть",
+                        tint = minTextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            HorizontalDivider(color = minBorder.copy(alpha = 0.6f), thickness = 1.dp)
+
+            if (subj.marks.isNotEmpty()) {
+                val marksByType = remember(subj.marks) {
+                    subj.marks.groupBy { m ->
+                        normalizeAcademicLessonType(m.lessonType)
+                            ?: if ((m.taskNumber ?: 0) > 0) "ЛР" else "Другое"
+                    }.entries.sortedBy { entry ->
+                        val idx = typeOrder.indexOf(entry.key)
+                        if (idx >= 0) idx else 99
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Отметки",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = minTextSecondary
+                    )
+                    marksByType.forEach { (typeKey, marksInType) ->
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = typeKey,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = currentAccent
+                            )
+                            val lessonGroups = marksInType.groupBy { m ->
+                                if (m.lessonId != null) "id:${m.lessonId}" else "dt:${m.dateString.orEmpty()}"
+                            }.values
+                            lessonGroups.forEach { lessonMarks ->
+                                val dateText = lessonMarks.firstOrNull()?.dateString?.takeIf { it.isNotBlank() } ?: "Без даты"
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = dateText,
+                                        fontSize = 14.sp,
+                                        color = minTextSecondary,
+                                        modifier = Modifier.padding(end = 12.dp)
+                                    )
+                                    androidx.compose.foundation.layout.FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        lessonMarks.forEach { m ->
+                                            val markTint = gradebookMarkColor(m.mark.toString(), minTextSecondary, isDarkTheme)
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(markTint.copy(alpha = 0.14f))
+                                                    .border(1.dp, markTint.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = m.mark.toString(),
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = markTint
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (omissionsList.isNotEmpty()) {
+                if (subj.marks.isNotEmpty()) {
+                    HorizontalDivider(color = minBorder.copy(alpha = 0.6f), thickness = 1.dp)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Пропуски",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = minTextSecondary
+                    )
+                    omissionsList.forEach { omission ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = listOf(omission.lessonType, omission.date).filter { it.isNotBlank() }.joinToString(" · "),
+                                fontSize = 14.sp,
+                                color = minTextPrimary
+                            )
+                            Text(
+                                text = "${omission.hours}ч",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = errorColor
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (percentageList.isNotEmpty()) {
+                if (subj.marks.isNotEmpty() || omissionsList.isNotEmpty()) {
+                    HorizontalDivider(color = minBorder.copy(alpha = 0.6f), thickness = 1.dp)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(currentAccent.copy(alpha = 0.14f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "КПР",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = currentAccent
+                        )
+                    }
+                    percentageList.forEach { pMark ->
+                        val pctStr = if (pMark.number % 1.0 == 0.0) {
+                            pMark.number.toInt().toString()
+                        } else {
+                            pMark.number.toString()
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = pMark.date.ifBlank { "Этап" },
+                                fontSize = 14.sp,
+                                color = minTextSecondary
+                            )
+                            Text(
+                                text = "$pctStr%",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = minTextPrimary
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (deadlineInfo != null) {
+                if (subj.marks.isNotEmpty() || omissionsList.isNotEmpty() || percentageList.isNotEmpty()) {
+                    HorizontalDivider(color = minBorder.copy(alpha = 0.6f), thickness = 1.dp)
+                }
+                val todayStart = remember { startOfTodayTimestamp() }
+                val sortedDeadlines = remember(deadlineInfo) {
+                    deadlineInfo.deadlines.orEmpty().sortedBy { parseDeadlineTimestamp(it.date) }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Дедлайны",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = minTextSecondary
+                    )
+                    Text(
+                        text = deadlineInfo.totalLabs?.let { total ->
+                            "ЛР: ${deadlineInfo.submittedLabs}/$total"
+                        } ?: "Сдано ЛР: ${deadlineInfo.submittedLabs}",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = minTextPrimary
+                    )
+                    if (sortedDeadlines.isEmpty()) {
+                        Text(
+                            text = "Преподаватель не указал дедлайны или количество ЛР",
+                            fontSize = 13.sp,
+                            color = errorColor
+                        )
+                    } else {
+                        sortedDeadlines.forEach { deadline ->
+                            val isOverdue = parseDeadlineTimestamp(deadline.date) < todayStart
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Text(
+                                    text = deadline.taskNumber?.let { "Задание $it" } ?: "",
+                                    fontSize = 14.sp,
+                                    color = minTextSecondary,
+                                    modifier = Modifier.weight(1f).padding(end = 12.dp)
+                                )
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = "Срок: ${deadline.date}",
+                                        fontSize = 14.sp,
+                                        color = minTextPrimary
+                                    )
+                                    if (isOverdue) {
+                                        Text(
+                                            text = "Просрочено",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = errorColor
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!hasAnySection) {
+                Text(
+                    text = "Нет дополнительных данных по предмету",
+                    fontSize = 14.sp,
+                    color = minTextSecondary
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun AppleSegmentedControl(
@@ -5054,6 +5502,7 @@ fun MinMarksScreen(
     var searchQuery by remember { mutableStateOf("") }
     var isAuthorized by remember { mutableStateOf(false) }
     var currentGroup by remember { mutableStateOf("") }
+    var selectedSubjectForDialog by remember { mutableStateOf<AcademicSubjectProgress?>(null) }
 
     androidx.activity.compose.BackHandler { onBack() }
 
@@ -5131,6 +5580,24 @@ fun MinMarksScreen(
                             try {
                                 val ratingResp = com.example.schedule.BsuirApi.getPersonalRating(token, context)
                                 if (ratingResp?.subjects != null && ratingResp.subjects.isNotEmpty()) {
+                                    var disrespectfulRaw = prefs.getString("cached_disrespectful_omissions", null)
+                                    try {
+                                        val disReq = com.example.schedule.NetworkClient.buildGetRequest("https://iis.bsuir.by/api/v1/disrespectful-omissions-by-student", token)
+                                        com.example.schedule.NetworkClient.executeWithAuth(disReq, context).use { disResp ->
+                                            val disBody = disResp.body?.string()?.trim()
+                                            if (disResp.isSuccessful && !disBody.isNullOrBlank()) {
+                                                disrespectfulRaw = disBody
+                                                prefs.edit().putString("cached_disrespectful_omissions", disBody).apply()
+                                            }
+                                        }
+                                    } catch (_: Exception) {}
+                                    val disrespectfulOmissions = parseDisrespectfulOmissionsJson(disrespectfulRaw)
+                                    val lessonsById = ratingResp.subjects
+                                        .flatMap { it.lessonTypes.orEmpty() }
+                                        .flatMap { it.lessons.orEmpty() }
+                                        .filter { it.id != null }
+                                        .associateBy { it.id!! }
+
                                     val deadlinesMap = ratingResp.deadlines?.associate { (it.termHoursId ?: -1) to (it.taskCount ?: it.labCount ?: 0) } ?: emptyMap()
                                     val scheduleLessons = try {
                                         val dm = DataManager(context)
@@ -5174,6 +5641,32 @@ fun MinMarksScreen(
                                         }
                                         val submittedLabs = (if (submittedTasks.isNotEmpty()) submittedTasks.size else genericSubmitted).coerceAtMost(if (totalLabs > 0) totalLabs else 99)
 
+                                        val matchingDeadlineGroups = ratingResp.deadlines.orEmpty().filter { dl ->
+                                            labTypes.any { it.termHoursId == dl.termHoursId }
+                                        }
+                                        val hasLabLessons = labTypes.any { !it.lessons.isNullOrEmpty() }
+                                        val explicitLabCountZero = matchingDeadlineGroups.isNotEmpty() &&
+                                            matchingDeadlineGroups.all { (it.labCount ?: it.taskCount) == 0 }
+                                        val subjDeadlineInfo = if (hasLabLessons && !explicitLabCountZero) {
+                                            val apiTotalLabs = matchingDeadlineGroups
+                                                .mapNotNull { it.labCount ?: it.taskCount }
+                                                .maxOrNull()
+                                                ?.takeIf { it > 0 }
+                                            val deadlineEntries = matchingDeadlineGroups
+                                                .flatMap { it.deadlines.orEmpty() }
+                                                .mapNotNull { dl ->
+                                                    val lessonDate = lessonsById[dl.lessonId]?.dateString?.takeIf { it.isNotBlank() }
+                                                    lessonDate?.let { AcademicDeadlineEntry(date = it, taskNumber = dl.taskNumber) }
+                                                }
+                                            AcademicDeadlineInfo(
+                                                totalLabs = apiTotalLabs,
+                                                submittedLabs = submittedLabs,
+                                                deadlines = deadlineEntries
+                                            )
+                                        } else {
+                                            null
+                                        }
+
                                         val scheduleNonLabTypes = scheduleLessons
                                             .filter { sl ->
                                                 sl.title.trim().equals(sAbbrev.trim(), ignoreCase = true) ||
@@ -5184,6 +5677,14 @@ fun MinMarksScreen(
                                             .distinct()
 
                                         val marksList = mutableListOf<AcademicMarkInfo>()
+                                        val allSubjectTypes = linkedSetOf<String>()
+                                        val subjectOmissions = mutableListOf<AcademicOmissionInfo>()
+                                        val matchedOmissionKeys = mutableSetOf<Triple<String, String, String>>()
+                                        val subjOmissionsPool = disrespectfulOmissions.filter { om ->
+                                            (subj.id != null && om.subjectId == subj.id) ||
+                                                (om.subjectAbbrev.isNotBlank() && om.subjectAbbrev.equals(sAbbrev.trim(), ignoreCase = true))
+                                        }
+
                                         subj.lessonTypes?.forEach { lt ->
                                             val normAbbrev = normalizeAcademicLessonType(lt.abbrev)
                                             val ltId = lt.id ?: 0
@@ -5195,6 +5696,33 @@ fun MinMarksScreen(
                                                 ltId == 3 -> "СЕМ"
                                                 else -> "Другое"
                                             }
+                                            allSubjectTypes.add(resolvedType)
+
+                                            lt.lessons.orEmpty()
+                                                .groupBy { normalizeAcademicDateKey(it.dateString) }
+                                                .forEach { (dateKey, lessonsOnDate) ->
+                                                    if (dateKey.isNotBlank()) {
+                                                        val matchingOms = subjOmissionsPool.filter { om ->
+                                                            om.dateKey == dateKey &&
+                                                                (om.lessonType.equals(resolvedType, ignoreCase = true) ||
+                                                                    om.lessonType.equals(lt.abbrev?.trim().orEmpty(), ignoreCase = true))
+                                                        }
+                                                        val hoursSum = matchingOms.sumOf { it.hours }
+                                                        if (hoursSum > 0) {
+                                                            val targetLesson = lessonsOnDate.firstOrNull { (it.gradebookOmissions ?: 0) > 0 } ?: lessonsOnDate.first()
+                                                            subjectOmissions.add(
+                                                                AcademicOmissionInfo(
+                                                                    lessonType = resolvedType,
+                                                                    date = targetLesson.dateString?.takeIf { it.isNotBlank() } ?: formatAcademicDisplayDate(dateKey),
+                                                                    hours = hoursSum
+                                                                )
+                                                            )
+                                                            matchingOms.forEach { om ->
+                                                                matchedOmissionKeys.add(Triple(om.lessonType.uppercase(), om.dateKey, om.displayDate))
+                                                            }
+                                                        }
+                                                    }
+                                                }
 
                                             lt.lessons?.forEach { l ->
                                                 l.marks?.forEach { m ->
@@ -5207,13 +5735,30 @@ fun MinMarksScreen(
                                                                 taskNumber = m.taskNumber,
                                                                 lessonType = finalType,
                                                                 dateString = l.dateString,
-                                                                controlPoint = l.controlPoint
+                                                                controlPoint = l.controlPoint,
+                                                                lessonId = l.id
                                                             )
                                                         )
                                                     }
                                                 }
                                             }
                                         }
+
+                                        subjOmissionsPool
+                                            .filter { om -> Triple(om.lessonType.uppercase(), om.dateKey, om.displayDate) !in matchedOmissionKeys }
+                                            .groupBy { it.lessonType to it.displayDate }
+                                            .forEach { (key, list) ->
+                                                val totalHrs = list.sumOf { it.hours }
+                                                if (totalHrs > 0) {
+                                                    subjectOmissions.add(
+                                                        AcademicOmissionInfo(
+                                                            lessonType = key.first,
+                                                            date = key.second,
+                                                            hours = totalHrs
+                                                        )
+                                                    )
+                                                }
+                                            }
 
                                         val avg = if (marksList.isNotEmpty()) marksList.map { it.mark }.average() else null
                                         val sNameNorm = sName.trim()
@@ -5241,7 +5786,10 @@ fun MinMarksScreen(
                                             submittedLabs = submittedLabs,
                                             marks = marksList,
                                             averageMark = avg,
-                                            percentageMarks = subjPercentages
+                                            percentageMarks = subjPercentages,
+                                            lessonTypes = allSubjectTypes.toList(),
+                                            omissions = subjectOmissions,
+                                            deadlineInfo = subjDeadlineInfo
                                         )
                                     }
 
@@ -5743,6 +6291,7 @@ fun MinMarksScreen(
                         isDarkTheme = isDarkTheme,
                         cardBg = Color.Transparent,
                         cardBorder = Color.Transparent,
+                        onClick = { selectedSubjectForDialog = subj },
                         hasProductShadow = false
                     ) {
                         // Top row: Subject Title & Average Mark Pill
@@ -6001,6 +6550,19 @@ fun MinMarksScreen(
                 }
             }
         }
+        }
+
+        selectedSubjectForDialog?.let { subj ->
+            AcademicSubjectDetailDialog(
+                subj = subj,
+                minCardBg = MinCardBg,
+                minBorder = MinBorder,
+                minTextPrimary = appleTextPrimary,
+                minTextSecondary = appleTextSecondary,
+                currentAccent = appleAccent,
+                isDarkTheme = isDarkTheme,
+                onDismiss = { selectedSubjectForDialog = null }
+            )
         }
     }
 }
