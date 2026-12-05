@@ -941,7 +941,8 @@ fun MinimalistApp() {
     var textSizeMultiplier by remember { mutableStateOf(sharedPreferences.getFloat("textSizeMultiplier", 1.25f).let { if (it == 1f) 1.25f else it }) }
     var isLoggedIn by remember { mutableStateOf(sharedPreferences.getBoolean("is_logged_in", false)) }
     var selectedGroup by remember { mutableStateOf(
-        sharedPreferences.getString("selectedGroup", null)?.takeIf { it != "114001" && it.isNotBlank() }
+        groupPrefs.getString("default_schedule_target", null)?.takeIf { it.isNotBlank() }
+            ?: sharedPreferences.getString("selectedGroup", null)?.takeIf { it != "114001" && it.isNotBlank() }
             ?: sharedPreferences.getString("login_group", null)?.takeIf { it != "114001" && it.isNotBlank() }
             ?: "310101"
     ) }
@@ -950,8 +951,9 @@ fun MinimalistApp() {
         if (isLoggedIn) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 fetchAndStoreStudentProfile(context)
+                val hasDefaultSchedule = !groupPrefs.getString("default_schedule_target", null).isNullOrBlank()
                 val syncedGroup = sharedPreferences.getString("login_group", null)?.takeIf { it.isNotBlank() }
-                if (!syncedGroup.isNullOrBlank()) {
+                if (!hasDefaultSchedule && !syncedGroup.isNullOrBlank()) {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                         selectedGroup = syncedGroup
                     }
@@ -1559,12 +1561,17 @@ fun MinimalistApp() {
 }
 
 @Composable
-fun rememberDeviceTilt(onShake: (() -> Unit)? = null): Pair<Float, Float> {
+fun rememberDeviceTilt(enabled: Boolean = true, onShake: (() -> Unit)? = null): Pair<Float, Float> {
     val context = androidx.compose.ui.platform.LocalContext.current
     var rawTiltX by remember { mutableStateOf(0f) }
     var rawTiltY by remember { mutableStateOf(0f) }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(enabled) {
+        if (!enabled) {
+            rawTiltX = 0f
+            rawTiltY = 0f
+            return@DisposableEffect onDispose {}
+        }
         val sensorManager = context.getSystemService(android.content.Context.SENSOR_SERVICE) as? android.hardware.SensorManager
         val sensor = sensorManager?.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)
         
@@ -1732,6 +1739,43 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     val context = androidx.compose.ui.platform.LocalContext.current
     val dataManager = remember { DataManager(context) }
     val prefs = remember { context.getSharedPreferences("group_prefs", android.content.Context.MODE_PRIVATE) }
+    var groupHistory by remember {
+        mutableStateOf<List<String>>(
+            run {
+                val orderedJson = prefs.getString("group_history_ordered", null)
+                if (!orderedJson.isNullOrBlank()) {
+                    try {
+                        val arr = org.json.JSONArray(orderedJson)
+                        (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() } }
+                    } catch (_: Exception) {
+                        prefs.getStringSet("group_history", emptySet())?.toList() ?: emptyList()
+                    }
+                } else {
+                    prefs.getStringSet("group_history", emptySet())?.toList() ?: emptyList()
+                }
+            }
+        )
+    }
+    fun saveHistory(newList: List<String>) {
+        val trimmed = newList.distinct().take(6)
+        groupHistory = trimmed
+        val arr = org.json.JSONArray()
+        trimmed.forEach { arr.put(it) }
+        prefs.edit()
+            .putString("group_history_ordered", arr.toString())
+            .putStringSet("group_history", trimmed.toSet())
+            .apply()
+    }
+    var defaultScheduleTarget by remember {
+        mutableStateOf(prefs.getString("default_schedule_target", null)?.takeIf { it.isNotBlank() })
+    }
+    fun toggleDefaultSchedule(target: String) {
+        val next = if (defaultScheduleTarget.equals(target, ignoreCase = true)) null else target
+        defaultScheduleTarget = next
+        prefs.edit().apply {
+            if (next == null) remove("default_schedule_target") else putString("default_schedule_target", next)
+        }.apply()
+    }
     val schedulePrefs = remember { context.getSharedPreferences("schedule_prefs", android.content.Context.MODE_PRIVATE) }
     var isDateRailVisible by remember { mutableStateOf(schedulePrefs.getBoolean("date_rail_visible", true)) }
     val appDisplayPrefs = remember { context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
@@ -1741,6 +1785,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     var weeklyScrollScheduleEnabled by remember {
         mutableStateOf(appDisplayPrefs.getBoolean("weekly_scroll_schedule_enabled", false))
     }
+    var accelerometerEnabled by remember {
+        mutableStateOf(appDisplayPrefs.getBoolean("accelerometer_enabled", true))
+    }
     DisposableEffect(appDisplayPrefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
             when (key) {
@@ -1749,6 +1796,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 }
                 "weekly_scroll_schedule_enabled" -> {
                     weeklyScrollScheduleEnabled = sp.getBoolean("weekly_scroll_schedule_enabled", false)
+                }
+                "accelerometer_enabled" -> {
+                    accelerometerEnabled = sp.getBoolean("accelerometer_enabled", true)
                 }
             }
         }
@@ -1769,9 +1819,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     val scheduleListState = androidx.compose.foundation.lazy.rememberLazyListState()
     var lessons by remember(effectiveGroup, scheduleRefreshTrigger) {
         val localTarget = dataManager.getLessonsForTarget(effectiveGroup)
-        val initial = if (localTarget.isNotEmpty()) localTarget else if (inlineTeacherData == null) dataManager.getLessons() else emptyList()
-        mutableStateOf(initial)
+        mutableStateOf(localTarget)
     }
+    var isScheduleLoadError by remember(effectiveGroup, scheduleRefreshTrigger) { mutableStateOf(false) }
     var isSessionMode by remember { mutableStateOf(false) }
     var sessionExams by remember(effectiveGroup) { mutableStateOf(dataManager.getExams(effectiveGroup)) }
     var sessionPeriod by remember(effectiveGroup) { mutableStateOf(dataManager.getSessionPeriod(effectiveGroup)) }
@@ -1909,6 +1959,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     }
 
     LaunchedEffect(effectiveGroup, scheduleRefreshTrigger) {
+        isScheduleLoadError = false
         try {
             BsuirApi.initCache(context)
             val realLoginGrp = prefs.getString("login_group", null)?.takeIf { it.isNotBlank() && it != "114001" }
@@ -1968,6 +2019,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
             val (newLessons, parsedExams) = parseScheduleResponse(response)
 
             if (response != null) {
+                isScheduleLoadError = false
                 val startEx = response.startExamsDate ?: ""
                 val endEx = response.endExamsDate ?: ""
                 dataManager.saveSessionPeriod(targetGrp, startEx, endEx)
@@ -1981,6 +2033,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
             }
 
             if (newLessons.isNotEmpty()) {
+                isScheduleLoadError = false
                 dataManager.saveLessonsForTarget(targetGrp, newLessons)
                 lessons = newLessons
                 // Pre-warm teacher schedules in background and store in device memory for offline use
@@ -1993,48 +2046,101 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     } catch (e: Exception) { /* ignore */ }
                 }
             } else if (lessons.isEmpty()) {
-                val cached = dataManager.getLessonsForTarget(targetGrp).ifEmpty { dataManager.getLessons() }
+                val cached = dataManager.getLessonsForTarget(targetGrp)
                 lessons = cached
+                if (response == null && cached.isEmpty() && sessionExams.isEmpty()) {
+                    isScheduleLoadError = true
+                }
             }
         } catch (e: Exception) {
             e.printStackTrace()
+            if (lessons.isEmpty() && sessionExams.isEmpty()) {
+                isScheduleLoadError = true
+            }
         } finally {
             isScheduleRefreshing = false
         }
     }
 
     var currentTimeMillis by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            currentTimeMillis = System.currentTimeMillis()
-            kotlinx.coroutines.delay(1000L)
-        }
-    }
 
-    // Фоновое обновление постоянного уведомления текущей пары (Live Activity)
-    LaunchedEffect(currentTimeMillis, lessons, selectedSubgroup) {
-        try {
+    // Умный таймер: тикает каждую секунду только пока реально идут пары сегодня,
+    // между парами спит до следующей пары/минуты, а ночью или в выходной не тратит ресурсы.
+    LaunchedEffect(lessons, selectedSubgroup) {
+        var wasLiveNotifActive = LiveClassNotificationManager.isEnabled(context)
+        while (true) {
+            val nowMillis = System.currentTimeMillis()
+            currentTimeMillis = nowMillis
+
             val todayInfo = getBsuirWeekForCalendarDay(7) // день = 7 это сегодня
             val todayDow = todayInfo.first
             val todayWeek = todayInfo.second
-            val cal = java.util.Calendar.getInstance()
+            val cal = java.util.Calendar.getInstance().apply { timeInMillis = nowMillis }
             val todayStr = "%02d.%02d.%04d".format(
                 cal.get(java.util.Calendar.DAY_OF_MONTH),
                 cal.get(java.util.Calendar.MONTH) + 1,
                 cal.get(java.util.Calendar.YEAR)
             )
+            val nowSec = (cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)) * 60 + cal.get(java.util.Calendar.SECOND)
 
             val todayLessons = lessons.filter {
-                (it.subgroup == 0 || it.subgroup == selectedSubgroup || selectedSubgroup == 0) &&
-                it.dayOfWeek == todayDow &&
-                (it.weeks.isEmpty() || it.weeks.contains(todayWeek)) &&
-                (it.isAnnouncement || isLessonActiveOnDate(it.dateLesson, it.startLessonDate, it.endLessonDate, todayStr))
+                !isExamOrConsultation(it) &&
+                    (it.subgroup == 0 || it.subgroup == selectedSubgroup || selectedSubgroup == 0) &&
+                    it.dayOfWeek == todayDow &&
+                    (it.weeks.isEmpty() || it.weeks.contains(todayWeek)) &&
+                    (it.isAnnouncement || isLessonActiveOnDate(it.dateLesson, it.startLessonDate, it.endLessonDate, todayStr))
             }.distinctBy {
                 "${it.startTime}|${it.endTime}|${it.title}|${it.lessonType}|${it.subgroup}|${it.auditory}|${it.note.orEmpty()}|${it.isAnnouncement}"
             }
 
-            LiveClassNotificationManager.updateLiveNotification(context, todayLessons)
-        } catch (_: Exception) {}
+            val parsedRanges = todayLessons.mapNotNull { l ->
+                try {
+                    val s = l.startTime.split(":").map { it.trim().toInt() }
+                    val e = l.endTime.split(":").map { it.trim().toInt() }
+                    (s[0] * 60 + s[1]) * 60 to (e[0] * 60 + e[1]) * 60
+                } catch (_: Exception) {
+                    null
+                }
+            }
+
+            val liveNotifEnabled = LiveClassNotificationManager.isEnabled(context)
+            if (liveNotifEnabled) {
+                wasLiveNotifActive = true
+                try {
+                    LiveClassNotificationManager.updateLiveNotification(context, todayLessons)
+                } catch (_: Exception) {}
+            } else if (wasLiveNotifActive) {
+                wasLiveNotifActive = false
+                try {
+                    LiveClassNotificationManager.cancelNotification(context)
+                } catch (_: Exception) {}
+            }
+
+            if (parsedRanges.isEmpty()) {
+                // Сегодня пар нет (например, воскресенье или каникулы) — спим до смены суток
+                val msUntilMidnight = ((24 * 3600 - nowSec + 5) * 1000L).coerceAtLeast(60_000L)
+                kotlinx.coroutines.delay(msUntilMidnight)
+                continue
+            }
+
+            val hasActiveClassNow = parsedRanges.any { (s, e) -> nowSec in s until e }
+            if (hasActiveClassNow) {
+                kotlinx.coroutines.delay(1000L)
+                continue
+            }
+
+            val nextStartSec = parsedRanges.filter { it.first > nowSec }.minOfOrNull { it.first }
+            if (nextStartSec != null) {
+                // До следующей пары (или до первой пары утром): не тикаем каждую секунду
+                val msUntilNext = ((nextStartSec - nowSec) * 1000L).coerceAtLeast(1000L)
+                val maxSleepMs = if (liveNotifEnabled) 15_000L else 60_000L
+                kotlinx.coroutines.delay(minOf(msUntilNext, maxSleepMs))
+            } else {
+                // Все пары на сегодня уже закончились — спим до полуночи
+                val msUntilMidnight = ((24 * 3600 - nowSec + 5) * 1000L).coerceAtLeast(60_000L)
+                kotlinx.coroutines.delay(msUntilMidnight)
+            }
+        }
     }
 
     val filteredSessionExams = remember(sessionExams) {
@@ -2196,7 +2302,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     var selectedLessonForSheet by remember { mutableStateOf<Lesson?>(null) }
     var noteLessonToAdd by remember { mutableStateOf<Lesson?>(null) }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val (tiltX, tiltY) = rememberDeviceTilt(onShake = {
+    val (tiltX, tiltY) = rememberDeviceTilt(enabled = accelerometerEnabled, onShake = {
         selectedDayIndex = 7
         if (weeklyScrollScheduleEnabled && !isSessionMode) {
             isProgrammaticScroll = true
@@ -2311,23 +2417,6 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 val context2 = androidx.compose.ui.platform.LocalContext.current
                 var expanded by remember { mutableStateOf(false) }
                 var inputText by remember(selectedGroup) { mutableStateOf(selectedGroup) }
-                var groupHistory by remember {
-                    mutableStateOf<List<String>>(
-                        run {
-                            val orderedJson = prefs.getString("group_history_ordered", null)
-                            if (!orderedJson.isNullOrBlank()) {
-                                try {
-                                    val arr = org.json.JSONArray(orderedJson)
-                                    (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() } }
-                                } catch (_: Exception) {
-                                    prefs.getStringSet("group_history", emptySet())?.toList() ?: emptyList()
-                                }
-                            } else {
-                                prefs.getStringSet("group_history", emptySet())?.toList() ?: emptyList()
-                            }
-                        }
-                    )
-                }
                 var groupAliases by remember {
                     mutableStateOf<Map<String, String>>(
                         try {
@@ -2347,17 +2436,6 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 var renamingGroupTarget by remember { mutableStateOf<String?>(null) }
                 var renameAliasInput by remember { mutableStateOf("") }
 
-                fun saveHistory(newList: List<String>) {
-                    val trimmed = newList.distinct().take(6)
-                    groupHistory = trimmed
-                    val arr = org.json.JSONArray()
-                    trimmed.forEach { arr.put(it) }
-                    prefs.edit()
-                        .putString("group_history_ordered", arr.toString())
-                        .putStringSet("group_history", trimmed.toSet())
-                        .apply()
-                }
-
                 fun saveGroupAlias(groupNum: String, alias: String) {
                     val clean = alias.trim()
                     val updated = groupAliases.toMutableMap()
@@ -2369,66 +2447,49 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 }
 
                 // Header row: group number or teacher name + back button
-                if (inlineTeacherData != null) {
+                val headerTitle = remember(effectiveTitle, selectedGroup, allEmployees, groupHistory) {
+                    if (!effectiveTitle.isNullOrBlank()) {
+                        effectiveTitle
+                    } else if (selectedGroup.any { it.isLetter() }) {
+                        val fromList = allEmployees.firstOrNull { it.urlId.equals(selectedGroup, ignoreCase = true) }?.fullName?.takeIf { it.isNotBlank() }
+                        val fromCache = BsuirApi.getCachedEmployeeSchedule(selectedGroup)?.employeeDto?.fullName?.takeIf { it.isNotBlank() }
+                        val fromHistory = groupHistory.firstOrNull { it.startsWith("teacher:$selectedGroup|") }?.substringAfter("|")?.takeIf { it.isNotBlank() }
+                        fromList ?: fromCache ?: fromHistory ?: selectedGroup
+                    } else {
+                        selectedGroup
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null
+                        ) { expanded = !expanded },
+                    contentAlignment = Alignment.Center
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        androidx.compose.material3.IconButton(
-                            onClick = { inlineTeacherData = null },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                Icons.Outlined.KeyboardArrowLeft,
-                                contentDescription = "Назад к группе",
-                                tint = MinAccent,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = inlineTeacherData!!.second,
-                            fontSize = 24.sp,
+                            text = if (styleType == StyleType.Techno) "> ${headerTitle}_" else headerTitle,
+                            fontSize = if (headerTitle.length > 12) 24.sp else 33.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MinTextPrimary,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(
-                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                indication = null
-                            ) { expanded = !expanded },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Text(
-                                text = if (styleType == StyleType.Techno) "> ${effectiveTitle ?: selectedGroup}_" else (effectiveTitle ?: selectedGroup),
-                                fontSize = 33.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MinTextPrimary,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(
-                                imageVector = if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-                                contentDescription = null,
-                                tint = MinTextSecondary,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            imageVector = if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = MinTextSecondary,
+                            modifier = Modifier.size(26.dp)
+                        )
                     }
                 }
 
@@ -2483,9 +2544,26 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 onDone = {
                                     val cleanInput = inputText.trim()
                                     if (cleanInput.isNotBlank()) {
+                                        val matchedGroup = allGroups.firstOrNull { it.name.equals(cleanInput, ignoreCase = true) }?.name
+                                        val matchedEmp = if (matchedGroup == null) {
+                                            allEmployees.firstOrNull {
+                                                it.fullName.equals(cleanInput, ignoreCase = true) ||
+                                                it.urlId.equals(cleanInput, ignoreCase = true) ||
+                                                it.lastName.equals(cleanInput, ignoreCase = true) ||
+                                                it.fullName.contains(cleanInput, ignoreCase = true)
+                                            }
+                                        } else null
                                         inlineTeacherData = null
-                                        onGroupSelected(cleanInput)
-                                        saveHistory(listOf(cleanInput) + groupHistory)
+                                        if (matchedEmp != null && !matchedEmp.urlId.isNullOrBlank()) {
+                                            val eUrl = matchedEmp.urlId
+                                            val eName = matchedEmp.fullName
+                                            onGroupSelected(eUrl)
+                                            saveHistory(listOf("teacher:$eUrl|$eName") + groupHistory.filter { it != eName })
+                                        } else {
+                                            val finalTarget = matchedGroup ?: cleanInput
+                                            onGroupSelected(finalTarget)
+                                            saveHistory(listOf(finalTarget) + groupHistory)
+                                        }
                                         expanded = false
                                     }
                                 }
@@ -2568,7 +2646,10 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable {
                                             AppHapticManager.playClick()
-                                            inlineTeacherData = eUrlId to eFullName
+                                            inlineTeacherData = null
+                                            val target = eUrlId.ifBlank { eFullName }
+                                            inputText = eFullName
+                                            onGroupSelected(target)
                                             val historyToken = if (eUrlId.isNotBlank()) "teacher:$eUrlId|$eFullName" else eFullName
                                             saveHistory(listOf(historyToken) + groupHistory.filter { it != eFullName })
                                             expanded = false
@@ -2625,6 +2706,8 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                     if (matchedEmp != null) (matchedEmp.urlId!! to matchedEmp.fullName) else null
                                 }
                                 val isTeacherEntry = teacherParts != null
+                                val entryTarget = teacherParts?.first ?: entry
+                                val isDefaultEntry = !defaultScheduleTarget.isNullOrBlank() && defaultScheduleTarget.equals(entryTarget, ignoreCase = true)
                                 val displayPrimary = teacherParts?.second ?: entry
                                 val groupAlias = if (!isTeacherEntry) groupAliases[entry] else null
 
@@ -2634,11 +2717,12 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable {
                                             AppHapticManager.playClick()
+                                            inlineTeacherData = null
                                             if (teacherParts != null) {
-                                                inlineTeacherData = teacherParts.first to teacherParts.second
+                                                inputText = teacherParts.second
+                                                onGroupSelected(teacherParts.first)
                                                 saveHistory(listOf(entry) + groupHistory)
                                             } else {
-                                                inlineTeacherData = null
                                                 inputText = entry
                                                 onGroupSelected(entry)
                                                 saveHistory(listOf(entry) + groupHistory)
@@ -2678,6 +2762,20 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                             )
                                         }
                                     }
+                                    IconButton(
+                                        onClick = {
+                                            AppHapticManager.playClick()
+                                            toggleDefaultSchedule(entryTarget)
+                                        },
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            if (isDefaultEntry) Icons.Outlined.Star else Icons.Outlined.StarOutline,
+                                            contentDescription = if (isDefaultEntry) "Убрать по умолчанию" else "Сделать по умолчанию",
+                                            tint = if (isDefaultEntry) (if (styleType == StyleType.Techno) Color(0xFF00FF41) else Color(0xFFFFB300)) else MinTextSecondary.copy(alpha = 0.65f),
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
                                     if (!isTeacherEntry) {
                                         IconButton(
                                             onClick = {
@@ -2697,6 +2795,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                     }
                                     IconButton(
                                         onClick = {
+                                            if (isDefaultEntry) {
+                                                toggleDefaultSchedule(entryTarget)
+                                            }
                                             saveHistory(groupHistory.filter { it != entry })
                                         },
                                         modifier = Modifier.size(26.dp)
@@ -2865,7 +2966,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                         verticalArrangement = Arrangement.Center
                     ) {
                         Text(
-                            text = "Экзамены не найдены",
+                            text = if (isScheduleLoadError) "Ошибка загрузки" else "Экзамены не найдены",
                             color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else MinTextPrimary,
                             fontSize = 24.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -2873,7 +2974,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        val statusText = if (sessionPeriod.first.isNotBlank() && sessionPeriod.second.isNotBlank()) {
+                        val statusText = if (isScheduleLoadError) {
+                            "Не удалось загрузить расписание.\nПроверьте подключение к интернету"
+                        } else if (sessionPeriod.first.isNotBlank() && sessionPeriod.second.isNotBlank()) {
                             "Сессия: с ${sessionPeriod.first} по ${sessionPeriod.second}\nРасписание ещё не опубликовано деканатом"
                         } else {
                             "Для выбранной группы нет назначенных экзаменов"
@@ -2886,6 +2989,24 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null,
                             textAlign = TextAlign.Center
                         )
+                        if (isScheduleLoadError) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            androidx.compose.material3.Button(
+                                onClick = {
+                                    AppHapticManager.playClick()
+                                    scheduleRefreshTrigger++
+                                },
+                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                    containerColor = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.2f) else MinAccent
+                                )
+                            ) {
+                                Text(
+                                    text = "Повторить",
+                                    color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else Color.White,
+                                    fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null
+                                )
+                            }
+                        }
                     }
                 }
             } else {
@@ -2912,9 +3033,57 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                     AppHapticManager.playClick()
                                     selectedLessonForSheet = exam
                                 },
-                                onTeacherClick = { urlId, name -> inlineTeacherData = urlId to name }
+                                onTeacherClick = { urlId, name ->
+                                    inlineTeacherData = null
+                                    onGroupSelected(urlId)
+                                    saveHistory(listOf("teacher:$urlId|$name") + groupHistory.filter { it != name })
+                                }
                             )
                         }
+                    }
+                }
+            }
+        } else if (isScheduleLoadError && lessons.isEmpty()) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 60.dp, start = 20.dp, end = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "Ошибка загрузки",
+                        color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else MinTextPrimary,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Не удалось загрузить расписание.\nПроверьте подключение к интернету",
+                        color = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.7f) else MinTextSecondary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    androidx.compose.material3.Button(
+                        onClick = {
+                            AppHapticManager.playClick()
+                            scheduleRefreshTrigger++
+                        },
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.2f) else MinAccent
+                        )
+                    ) {
+                        Text(
+                            text = "Повторить",
+                            color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else Color.White,
+                            fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null
+                        )
                     }
                 }
             }
@@ -3034,7 +3203,11 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 selectedDayIndex = row.dayIdx
                                 noteLessonToAdd = displayLesson
                             },
-                            onTeacherClick = { urlId, name -> inlineTeacherData = urlId to name }
+                            onTeacherClick = { urlId, name ->
+                                    inlineTeacherData = null
+                                    onGroupSelected(urlId)
+                                    saveHistory(listOf("teacher:$urlId|$name") + groupHistory.filter { it != name })
+                                }
                         )
                     }
                 }
@@ -3119,7 +3292,11 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 selectedLessonForSheet = lesson
                             },
                             onLongClick = { noteLessonToAdd = lesson },
-                            onTeacherClick = { urlId, name -> inlineTeacherData = urlId to name }
+                            onTeacherClick = { urlId, name ->
+                                    inlineTeacherData = null
+                                    onGroupSelected(urlId)
+                                    saveHistory(listOf("teacher:$urlId|$name") + groupHistory.filter { it != name })
+                                }
                         )
                     }
                 }
@@ -3448,7 +3625,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             color = if (lesson.teacherUrlId.isNotBlank()) MinAccent else androidx.compose.ui.graphics.Color.White,
                             textAlign = TextAlign.Center,
                             modifier = if (lesson.teacherUrlId.isNotBlank()) Modifier.clickable {
-                                inlineTeacherData = lesson.teacherUrlId to tName
+                                inlineTeacherData = null
+                                onGroupSelected(lesson.teacherUrlId)
+                                saveHistory(listOf("teacher:${lesson.teacherUrlId}|$tName") + groupHistory.filter { it != tName })
                                 selectedLessonForSheet = null
                             } else Modifier
                         )
@@ -4268,7 +4447,8 @@ fun MinLessonCard(
             }
         }
 
-            if (showInlineProgress && lesson.isActive && !isExamOrConsultation(lesson)) {
+            val isInfoLesson = lesson.isAnnouncement || lesson.lessonType.equals("Инфо", ignoreCase = true)
+            if (showInlineProgress && lesson.isActive && !isExamOrConsultation(lesson) && !isInfoLesson) {
                 val inlineBreakdown = remember(currentTimeMillis, lesson.startTime, lesson.endTime, lesson.progress) {
                     try {
                         val nowCal = java.util.Calendar.getInstance().apply { timeInMillis = currentTimeMillis }
@@ -5195,15 +5375,11 @@ fun MinMarksScreen(
 
     LaunchedEffect(Unit) {
         loadData(false)
-        while (true) {
-            kotlinx.coroutines.delay(20_000L)
-            loadData(false)
-        }
     }
 
     val overallGpa = remember(subjectsList) {
-        val graded = subjectsList.mapNotNull { it.averageMark }
-        if (graded.isNotEmpty()) graded.average() else 0.0
+        val allMarks = subjectsList.flatMap { it.marks }.map { it.mark.toDouble() }
+        if (allMarks.isNotEmpty()) allMarks.average() else 0.0
     }
     val totalAssignedLabs = remember(subjectsList) {
         subjectsList.sumOf { it.totalLabs }
@@ -12733,6 +12909,47 @@ fun MinCustomizationView(
                         AppHapticManager.playClick()
                         weeklyScrollScheduleEnabled = enabled
                         displayPrefs.edit().putBoolean("weekly_scroll_schedule_enabled", enabled).apply()
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = currentAccent,
+                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                        checkedBorderColor = currentAccent,
+                        uncheckedThumbColor = MinTextSecondary,
+                        uncheckedTrackColor = MinBg,
+                        uncheckedBorderColor = MinBorder
+                    )
+                )
+            }
+            var accelerometerEnabled by remember {
+                mutableStateOf(displayPrefs.getBoolean("accelerometer_enabled", true))
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        "Акселерометр",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MinTextPrimary,
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+                    )
+                    Text(
+                        if (accelerometerEnabled) "Встряхивание возвращает на сегодня" else "Датчик отключён для экономии заряда",
+                        fontSize = 13.sp,
+                        color = MinTextSecondary
+                    )
+                }
+                Switch(
+                    checked = accelerometerEnabled,
+                    onCheckedChange = { enabled ->
+                        AppHapticManager.playClick()
+                        accelerometerEnabled = enabled
+                        displayPrefs.edit().putBoolean("accelerometer_enabled", enabled).apply()
                     },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = currentAccent,
