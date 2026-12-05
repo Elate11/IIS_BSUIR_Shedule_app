@@ -907,6 +907,55 @@ fun BsuirIntroVideoSplash(
     }
 }
 
+private data class AppThemeProfile(
+    val isDarkTheme: Boolean,
+    val customPrimaryColor: Int = -1,
+    val customBackgroundColor: Int = -1,
+    val customParticleColor: Int = -1,
+    val bgMode: String = "Solid",
+    val bgImageUri: String? = null,
+    val bgBlur: Float = 0f,
+    val bgDim: Float = 0f,
+    val styleType: StyleType = StyleType.Minimal
+)
+
+private fun loadThemeProfile(
+    prefs: android.content.SharedPreferences,
+    prefix: String,
+    defaultDark: Boolean
+): AppThemeProfile = AppThemeProfile(
+    isDarkTheme = prefs.getBoolean("${prefix}isDarkTheme", defaultDark),
+    customPrimaryColor = prefs.getInt("${prefix}customPrimaryColor", -1),
+    customBackgroundColor = prefs.getInt("${prefix}customBackgroundColor", -1),
+    customParticleColor = prefs.getInt("${prefix}customParticleColor", -1),
+    bgMode = prefs.getString("${prefix}bgMode", "Solid") ?: "Solid",
+    bgImageUri = prefs.getString("${prefix}bgImageUri", null),
+    bgBlur = prefs.getFloat("${prefix}bgBlur", 0f),
+    bgDim = prefs.getFloat("${prefix}bgDim", 0f),
+    styleType = when (prefs.getString("${prefix}styleType", "Minimal")) {
+        "Techno" -> StyleType.Techno
+        else -> StyleType.Minimal
+    }
+)
+
+private fun saveThemeProfile(
+    prefs: android.content.SharedPreferences,
+    prefix: String,
+    profile: AppThemeProfile
+) {
+    prefs.edit()
+        .putBoolean("${prefix}isDarkTheme", profile.isDarkTheme)
+        .putInt("${prefix}customPrimaryColor", profile.customPrimaryColor)
+        .putInt("${prefix}customBackgroundColor", profile.customBackgroundColor)
+        .putInt("${prefix}customParticleColor", profile.customParticleColor)
+        .putString("${prefix}bgMode", profile.bgMode)
+        .putString("${prefix}bgImageUri", profile.bgImageUri)
+        .putFloat("${prefix}bgBlur", profile.bgBlur)
+        .putFloat("${prefix}bgDim", profile.bgDim)
+        .putString("${prefix}styleType", profile.styleType.name)
+        .apply()
+}
+
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun MinimalistApp() {
@@ -925,9 +974,16 @@ fun MinimalistApp() {
     var selectedSubgroup by remember { mutableStateOf(groupPrefs.getInt("subgroup", 0)) }
 
     var isDarkTheme by remember { mutableStateOf(sharedPreferences.getBoolean("isDarkTheme", true)) }
-    var systemDynamicThemeEnabled by remember {
-        mutableStateOf(sharedPreferences.getBoolean("system_dynamic_theme_enabled", false))
+    var systemSplitThemeEnabled by remember {
+        mutableStateOf(sharedPreferences.getBoolean("system_split_theme_enabled", false))
     }
+    var splitLightProfile by remember {
+        mutableStateOf(loadThemeProfile(sharedPreferences, "sys_light_", defaultDark = false))
+    }
+    var splitDarkProfile by remember {
+        mutableStateOf(loadThemeProfile(sharedPreferences, "sys_dark_", defaultDark = true))
+    }
+    var editingSplitDarkSlot by remember { mutableStateOf<Boolean?>(null) }
 
     var particlesEnabled by remember { mutableStateOf(sharedPreferences.getBoolean("particlesEnabled", true)) }
     var particleSizeMultiplier by remember { mutableStateOf(sharedPreferences.getFloat("particleSizeMultiplier", 1f)) }
@@ -1099,55 +1155,48 @@ fun MinimalistApp() {
     ) }
     androidx.compose.runtime.LaunchedEffect(navMode) { sharedPreferences.edit().putString("navMode", navMode.name).apply() }
 
-    val isTechnoStyle = styleType == StyleType.Techno
     val systemIsDark = androidx.compose.foundation.isSystemInDarkTheme()
-    val effectiveIsDarkTheme = if (systemDynamicThemeEnabled && !isTechnoStyle) systemIsDark else isDarkTheme
-    val activeDynamicColorScheme = if (systemDynamicThemeEnabled && !isTechnoStyle) {
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
-            if (effectiveIsDarkTheme) androidx.compose.material3.dynamicDarkColorScheme(context)
-            else androidx.compose.material3.dynamicLightColorScheme(context)
-        } else {
-            if (effectiveIsDarkTheme) {
-                androidx.compose.material3.darkColorScheme(
-                    primary = Color(0xFFD0BCFF),
-                    secondary = Color(0xFFCCC2DC),
-                    tertiary = Color(0xFFEFB8C8)
-                )
-            } else {
-                androidx.compose.material3.lightColorScheme(
-                    primary = Color(0xFF6650A4),
-                    secondary = Color(0xFF625B71),
-                    tertiary = Color(0xFF7D5260)
-                )
-            }
-        }
+    val activeSplitSlotIsDark = editingSplitDarkSlot ?: systemIsDark
+    val activeProfile = if (systemSplitThemeEnabled) {
+        if (activeSplitSlotIsDark) splitDarkProfile else splitLightProfile
     } else {
         null
     }
 
+    val effectiveIsDarkTheme = activeProfile?.isDarkTheme ?: isDarkTheme
+    val effectivePrimaryColor = if (activeProfile != null) {
+        activeProfile.customPrimaryColor.takeIf { it != -1 }?.let { Color(it) }
+    } else customPrimaryColor
+    val effectiveBackgroundColor = if (activeProfile != null) {
+        activeProfile.customBackgroundColor.takeIf { it != -1 }?.let { Color(it) }
+    } else customBackgroundColor
+    val effectiveParticleColor = if (activeProfile != null) {
+        activeProfile.customParticleColor.takeIf { it != -1 }?.let { Color(it) }
+    } else customParticleColor
+    val effectiveBgMode = activeProfile?.bgMode ?: bgMode
+    val effectiveBgImageUri = if (activeProfile != null) activeProfile.bgImageUri else bgImageUri
+    val effectiveBgBlur = activeProfile?.bgBlur ?: bgBlur
+    val effectiveBgDim = activeProfile?.bgDim ?: bgDim
+    val effectiveStyleType = activeProfile?.styleType ?: styleType
+
+    val isTechnoStyle = effectiveStyleType == StyleType.Techno
+
     val actualBg = if (isTechnoStyle) Color(0xFF000000)
-        else if (activeDynamicColorScheme != null) activeDynamicColorScheme.background
-        else customBackgroundColor ?: if (effectiveIsDarkTheme) AppleTokens.Tile1 else AppleTokens.Parchment
+        else effectiveBackgroundColor ?: if (effectiveIsDarkTheme) AppleTokens.Tile1 else AppleTokens.Parchment
 
     val MinBg = if (isTechnoStyle) Color.Transparent
-        else if (bgMode == "Solid") actualBg else Color.Transparent
+        else if (effectiveBgMode == "Solid") actualBg else Color.Transparent
 
     val MinCardBg = if (isTechnoStyle) Color.Transparent
-        else if (activeDynamicColorScheme != null) {
-            androidx.compose.ui.graphics.lerp(activeDynamicColorScheme.surface, activeDynamicColorScheme.surfaceVariant, 0.55f)
-        }
         else if (effectiveIsDarkTheme) AppleTokens.Tile2 else AppleTokens.CanvasWhite
 
     val MinBorder = if (isTechnoStyle) Color(0xFF00FF41).copy(alpha = 0.25f)
-        else if (activeDynamicColorScheme != null) activeDynamicColorScheme.outlineVariant
         else if (effectiveIsDarkTheme) AppleTokens.HairlineDark else AppleTokens.HairlineLight
 
-    val MinTextPrimary = if (styleType == StyleType.Techno) Color(0xFF00FF41)
-        else if (activeDynamicColorScheme != null) activeDynamicColorScheme.onBackground
-        else customPrimaryColor ?: if (effectiveIsDarkTheme) AppleTokens.BodyOnDark else AppleTokens.Ink
+    val MinTextPrimary = if (isTechnoStyle) Color(0xFF00FF41)
+        else effectivePrimaryColor ?: if (effectiveIsDarkTheme) AppleTokens.BodyOnDark else AppleTokens.Ink
 
-    val MinTextSecondary = if (styleType == StyleType.Techno) Color(0xFF00AA22)
-        else if (activeDynamicColorScheme != null) activeDynamicColorScheme.onSurfaceVariant
+    val MinTextSecondary = if (isTechnoStyle) Color(0xFF00AA22)
         else if (effectiveIsDarkTheme) AppleTokens.BodyMutedDark else AppleTokens.InkSecondary
 
     val view = androidx.compose.ui.platform.LocalView.current
@@ -1173,9 +1222,8 @@ fun MinimalistApp() {
         }
     }
     // Apple signature single interactive blue accent: Action Blue (#0066cc) / Sky Link Blue on dark (#2997ff)
-    val MinAccent = if (styleType == StyleType.Techno) Color(0xFF00FF41)
-        else if (activeDynamicColorScheme != null) activeDynamicColorScheme.primary
-        else customPrimaryColor ?: if (effectiveIsDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue
+    val MinAccent = if (isTechnoStyle) Color(0xFF00FF41)
+        else effectivePrimaryColor ?: if (effectiveIsDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue
 
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val items = listOf("Расписание", "Оценки", "Заметки", "Профиль")
@@ -1274,48 +1322,48 @@ fun MinimalistApp() {
             modifier = rootModifier
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-            if (bgMode == "Gallery" && bgImageUri != null) {
-                val imageModel = remember(bgImageUri) {
-                    val cleanPath = bgImageUri?.substringBefore("?")
+            if (effectiveBgMode == "Gallery" && effectiveBgImageUri != null) {
+                val imageModel = remember(effectiveBgImageUri) {
+                    val cleanPath = effectiveBgImageUri?.substringBefore("?")
                     val targetFile = if (cleanPath != null) java.io.File(cleanPath) else null
-                    if (targetFile != null && targetFile.exists()) targetFile else bgImageUri
+                    if (targetFile != null && targetFile.exists()) targetFile else effectiveBgImageUri
                 }
-                androidx.compose.runtime.key(bgImageUri) {
+                androidx.compose.runtime.key(effectiveBgImageUri) {
                     coil.compose.AsyncImage(
                         model = ImageRequest.Builder(context)
                             .data(imageModel)
-                            .memoryCacheKey(bgImageUri)
-                            .diskCacheKey(bgImageUri)
+                            .memoryCacheKey(effectiveBgImageUri)
+                            .diskCacheKey(effectiveBgImageUri)
                             .crossfade(false)
                             .memoryCachePolicy(coil.request.CachePolicy.DISABLED)
                             .diskCachePolicy(coil.request.CachePolicy.DISABLED)
                             .build(),
                         contentDescription = null,
-                        modifier = Modifier.fillMaxSize().let { if (bgBlur > 0f) it.blur((bgBlur * 50).dp) else it },
+                        modifier = Modifier.fillMaxSize().let { if (effectiveBgBlur > 0f) it.blur((effectiveBgBlur * 50).dp) else it },
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
                             buildBgColorMatrix(bgBrightness, bgContrast, bgSaturation, bgWarmth)
                         )
                     )
                 }
-                if (bgDim > 0f) {
-                    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = bgDim)))
+                if (effectiveBgDim > 0f) {
+                    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = effectiveBgDim)))
                 }
-            } else if (bgMode == "Solid" || (bgMode == "Gallery" && bgImageUri == null)) {
-                Box(modifier = Modifier.fillMaxSize().background(if (styleType == StyleType.Techno) Color.Transparent else actualBg))
+            } else if (effectiveBgMode == "Solid" || (effectiveBgMode == "Gallery" && effectiveBgImageUri == null)) {
+                Box(modifier = Modifier.fillMaxSize().background(if (isTechnoStyle) Color.Transparent else actualBg))
 
-            } else if (bgMode == "Gradient" && styleType != StyleType.Techno) {
+            } else if (effectiveBgMode == "Gradient" && !isTechnoStyle) {
                 DynamicGradientBackground(accentColor = MinAccent, bgColor = if (effectiveIsDarkTheme) Color(0xFF101116) else Color(0xFFFAFAFA), isDarkTheme = effectiveIsDarkTheme)
-                if (bgDim > 0f) {
-                    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = bgDim)))
+                if (effectiveBgDim > 0f) {
+                    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = effectiveBgDim)))
                 }
             }
             // Techno: scanline overlay
-            if (styleType == StyleType.Techno) {
+            if (isTechnoStyle) {
                 ScanlineOverlay()
             }
             }
-            
+
             Scaffold(
                 bottomBar = {
                     if (navMode == NavigationMode.Buttons) {
@@ -1327,7 +1375,7 @@ fun MinimalistApp() {
                             contentAlignment = Alignment.BottomCenter
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                if (styleType == StyleType.Techno) {
+                                if (isTechnoStyle) {
                                     // ASCII terminal nav bar
                                     Row(
                                         modifier = Modifier
@@ -1428,7 +1476,7 @@ fun MinimalistApp() {
                                         }
                                     }
                                 } // end else (Minimal nav bar)
-                                if (styleType == StyleType.Minimal) {
+                                if (!isTechnoStyle) {
                                     Spacer(modifier = Modifier.height(8.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         items.indices.forEach { index ->
@@ -1492,46 +1540,133 @@ fun MinimalistApp() {
                             }
                         }
                     ) {
+                        val updateSplitProfile = { transform: (AppThemeProfile) -> AppThemeProfile ->
+                            if (activeSplitSlotIsDark) {
+                                val next = transform(splitDarkProfile)
+                                splitDarkProfile = next
+                                saveThemeProfile(sharedPreferences, "sys_dark_", next)
+                            } else {
+                                val next = transform(splitLightProfile)
+                                splitLightProfile = next
+                                saveThemeProfile(sharedPreferences, "sys_light_", next)
+                            }
+                        }
                         when (page) {
                             0 -> MinScheduleScreen(MinBg, actualBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, effectiveIsDarkTheme, selectedGroup, { selectedGroup = it }, selectedSubgroup, { selectedSubgroup = it; groupPrefs.edit().putInt("subgroup", it).apply() })
                             1 -> MinMarksScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, effectiveIsDarkTheme, onBack = {})
                             2 -> MinNotesScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, selectedGroup = selectedGroup, isDarkTheme = effectiveIsDarkTheme)
-                            3 -> MinProfileScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, effectiveIsDarkTheme, MinAccent, particlesEnabled, particleSizeMultiplier, transitionsEnabled, transitionType, transitionSpeedMultiplier, fontFamily, textSizeMultiplier, bgMode, bgImageUri, bgBlur, bgDim, bgEmoji, customParticleColor, {
-                                if (systemDynamicThemeEnabled) {
-                                    systemDynamicThemeEnabled = false
-                                    sharedPreferences.edit().putBoolean("system_dynamic_theme_enabled", false).apply()
-                                }
-                                isDarkTheme = !isDarkTheme
-                                customPrimaryColor = null
-                                customBackgroundColor = null
-                                customParticleColor = null
-                                sharedPreferences.edit().remove("customPrimaryColor").remove("customBackgroundColor").remove("customParticleColor").apply()
-                            }, { customPrimaryColor = it }, { particlesEnabled = it }, { particleSizeMultiplier = it }, { transitionsEnabled = it }, { transitionType = it }, { transitionSpeedMultiplier = it }, { fontFamily = it }, { textSizeMultiplier = it }, {
-                                if (it != null && systemDynamicThemeEnabled) {
-                                    systemDynamicThemeEnabled = false
-                                    sharedPreferences.edit().putBoolean("system_dynamic_theme_enabled", false).apply()
-                                }
-                                customPrimaryColor = it
-                            }, {
-                                if (it != null && systemDynamicThemeEnabled) {
-                                    systemDynamicThemeEnabled = false
-                                    sharedPreferences.edit().putBoolean("system_dynamic_theme_enabled", false).apply()
-                                }
-                                customBackgroundColor = it
-                                if (it != null) {
-                                    isDarkTheme = it.luminance() < 0.5f
-                                }
-                            }, { bgMode = it }, { bgImageUri = it }, { bgBlur = it }, { bgDim = it }, { bgEmoji = it }, { customParticleColor = it }, { styleType = it },
-                            navMode = navMode,
-                            onNavModeChange = { navMode = it },
-                            systemDynamicThemeEnabled = systemDynamicThemeEnabled,
-                            onSystemDynamicThemeChange = { enabled ->
-                                systemDynamicThemeEnabled = enabled
-                                sharedPreferences.edit().putBoolean("system_dynamic_theme_enabled", enabled).apply()
-                                if (enabled && styleType == StyleType.Techno) {
-                                    styleType = StyleType.Minimal
-                                }
-                            })
+                            3 -> MinProfileScreen(
+                                MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary,
+                                effectiveIsDarkTheme, MinAccent, particlesEnabled, particleSizeMultiplier,
+                                transitionsEnabled, transitionType, transitionSpeedMultiplier, fontFamily,
+                                textSizeMultiplier, effectiveBgMode, effectiveBgImageUri, effectiveBgBlur,
+                                effectiveBgDim, bgEmoji, effectiveParticleColor,
+                                onThemeToggle = {
+                                    if (systemSplitThemeEnabled) {
+                                        updateSplitProfile { p ->
+                                            p.copy(
+                                                isDarkTheme = !p.isDarkTheme,
+                                                customPrimaryColor = -1,
+                                                customBackgroundColor = -1,
+                                                customParticleColor = -1
+                                            )
+                                        }
+                                    } else {
+                                        isDarkTheme = !isDarkTheme
+                                        customPrimaryColor = null
+                                        customBackgroundColor = null
+                                        customParticleColor = null
+                                        sharedPreferences.edit().remove("customPrimaryColor").remove("customBackgroundColor").remove("customParticleColor").apply()
+                                    }
+                                },
+                                onAccentChange = { c ->
+                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(customPrimaryColor = c.toArgb()) }
+                                    else customPrimaryColor = c
+                                },
+                                onParticlesToggle = { particlesEnabled = it },
+                                onParticleSizeChange = { particleSizeMultiplier = it },
+                                onTransitionsToggle = { transitionsEnabled = it },
+                                onTransitionTypeChange = { transitionType = it },
+                                onTransitionSpeedChange = { transitionSpeedMultiplier = it },
+                                onFontChange = { fontFamily = it },
+                                onTextSizeChange = { textSizeMultiplier = it },
+                                onPrimaryColorChange = { c ->
+                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(customPrimaryColor = c?.toArgb() ?: -1) }
+                                    else customPrimaryColor = c
+                                },
+                                onBackgroundColorChange = { c ->
+                                    if (systemSplitThemeEnabled) {
+                                        updateSplitProfile { p ->
+                                            p.copy(
+                                                customBackgroundColor = c?.toArgb() ?: -1,
+                                                isDarkTheme = if (c != null) c.luminance() < 0.5f else p.isDarkTheme
+                                            )
+                                        }
+                                    } else {
+                                        customBackgroundColor = c
+                                        if (c != null) isDarkTheme = c.luminance() < 0.5f
+                                    }
+                                },
+                                onBgModeChange = { m ->
+                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(bgMode = m) }
+                                    else bgMode = m
+                                },
+                                onBgImageUriChange = { uri ->
+                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(bgImageUri = uri) }
+                                    else bgImageUri = uri
+                                },
+                                onBgBlurChange = { b ->
+                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(bgBlur = b) }
+                                    else bgBlur = b
+                                },
+                                onBgDimChange = { d ->
+                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(bgDim = d) }
+                                    else bgDim = d
+                                },
+                                onBgEmojiChange = { bgEmoji = it },
+                                onParticleColorChange = { c ->
+                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(customParticleColor = c?.toArgb() ?: -1) }
+                                    else customParticleColor = c
+                                },
+                                onStyleChange = { st ->
+                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(styleType = st) }
+                                    else styleType = st
+                                },
+                                navMode = navMode,
+                                onNavModeChange = { navMode = it },
+                                systemSplitThemeEnabled = systemSplitThemeEnabled,
+                                editingSplitDarkSlot = activeSplitSlotIsDark,
+                                systemIsDark = systemIsDark,
+                                onSystemSplitThemeChange = { enabled ->
+                                    if (enabled && !sharedPreferences.getBoolean("sys_split_initialized", false)) {
+                                        val currentSnap = AppThemeProfile(
+                                            isDarkTheme = isDarkTheme,
+                                            customPrimaryColor = customPrimaryColor?.toArgb() ?: -1,
+                                            customBackgroundColor = customBackgroundColor?.toArgb() ?: -1,
+                                            customParticleColor = customParticleColor?.toArgb() ?: -1,
+                                            bgMode = bgMode,
+                                            bgImageUri = bgImageUri,
+                                            bgBlur = bgBlur,
+                                            bgDim = bgDim,
+                                            styleType = styleType
+                                        )
+                                        if (isDarkTheme) {
+                                            splitDarkProfile = currentSnap
+                                            splitLightProfile = AppThemeProfile(isDarkTheme = false)
+                                        } else {
+                                            splitLightProfile = currentSnap
+                                            splitDarkProfile = AppThemeProfile(isDarkTheme = true)
+                                        }
+                                        saveThemeProfile(sharedPreferences, "sys_dark_", splitDarkProfile)
+                                        saveThemeProfile(sharedPreferences, "sys_light_", splitLightProfile)
+                                        sharedPreferences.edit().putBoolean("sys_split_initialized", true).apply()
+                                    }
+                                    systemSplitThemeEnabled = enabled
+                                    sharedPreferences.edit().putBoolean("system_split_theme_enabled", enabled).apply()
+                                    editingSplitDarkSlot = if (enabled) systemIsDark else null
+                                },
+                                onEditingSplitSlotChange = { slot -> editingSplitDarkSlot = slot }
+                            )
                         }
                     }
                 }
@@ -1584,7 +1719,7 @@ fun MinimalistApp() {
 
     val currentDensity = androidx.compose.ui.platform.LocalDensity.current
     val currentTypography = androidx.compose.material3.MaterialTheme.typography
-    val activeFontFamily = if (styleType == StyleType.Techno) vt323FontFamily else fontFamily
+    val activeFontFamily = if (isTechnoStyle) vt323FontFamily else fontFamily
     val appTypography = androidx.compose.material3.Typography(
         displayLarge = currentTypography.displayLarge.copy(fontFamily = activeFontFamily),
         displayMedium = currentTypography.displayMedium.copy(fontFamily = activeFontFamily),
@@ -1604,16 +1739,13 @@ fun MinimalistApp() {
     )
 
     CompositionLocalProvider(
-        LocalStyleType provides styleType,
+        LocalStyleType provides effectiveStyleType,
         androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density = currentDensity.density, fontScale = currentDensity.fontScale * textSizeMultiplier),
         androidx.compose.material3.LocalTextStyle provides androidx.compose.material3.LocalTextStyle.current.copy(fontFamily = activeFontFamily)
     ) {
-        androidx.compose.material3.MaterialTheme(
-            colorScheme = activeDynamicColorScheme ?: androidx.compose.material3.MaterialTheme.colorScheme,
-            typography = appTypography
-        ) {
+        androidx.compose.material3.MaterialTheme(typography = appTypography) {
             Box(modifier = Modifier.fillMaxSize()) {
-                if (styleType == StyleType.Techno) {
+                if (isTechnoStyle) {
                     MatrixRainLayer { appContent() }
                 } else {
                     appContent()
@@ -12283,7 +12415,7 @@ fun MinNotesCalendar(
 }
 
 @Composable
-fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTextSecondary: Color, isDarkTheme: Boolean, currentAccent: Color, particlesEnabled: Boolean, particleSizeMultiplier: Float, transitionsEnabled: Boolean, transitionType: TransitionType, transitionSpeedMultiplier: Float, fontFamily: androidx.compose.ui.text.font.FontFamily, textSizeMultiplier: Float, bgMode: String, bgImageUri: String?, bgBlur: Float, bgDim: Float, bgEmoji: String, customParticleColor: Color?, onThemeToggle: () -> Unit, onAccentChange: (Color) -> Unit, onParticlesToggle: (Boolean) -> Unit, onParticleSizeChange: (Float) -> Unit, onTransitionsToggle: (Boolean) -> Unit, onTransitionTypeChange: (TransitionType) -> Unit, onTransitionSpeedChange: (Float) -> Unit, onFontChange: (androidx.compose.ui.text.font.FontFamily) -> Unit, onTextSizeChange: (Float) -> Unit, onPrimaryColorChange: (Color?) -> Unit, onBackgroundColorChange: (Color?) -> Unit, onBgModeChange: (String) -> Unit, onBgImageUriChange: (String?) -> Unit, onBgBlurChange: (Float) -> Unit, onBgDimChange: (Float) -> Unit, onBgEmojiChange: (String) -> Unit, onParticleColorChange: (Color?) -> Unit, onStyleChange: (StyleType) -> Unit, navMode: NavigationMode = NavigationMode.Hold, onNavModeChange: (NavigationMode) -> Unit = {}, systemDynamicThemeEnabled: Boolean = false, onSystemDynamicThemeChange: (Boolean) -> Unit = {}) {
+fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTextSecondary: Color, isDarkTheme: Boolean, currentAccent: Color, particlesEnabled: Boolean, particleSizeMultiplier: Float, transitionsEnabled: Boolean, transitionType: TransitionType, transitionSpeedMultiplier: Float, fontFamily: androidx.compose.ui.text.font.FontFamily, textSizeMultiplier: Float, bgMode: String, bgImageUri: String?, bgBlur: Float, bgDim: Float, bgEmoji: String, customParticleColor: Color?, onThemeToggle: () -> Unit, onAccentChange: (Color) -> Unit, onParticlesToggle: (Boolean) -> Unit, onParticleSizeChange: (Float) -> Unit, onTransitionsToggle: (Boolean) -> Unit, onTransitionTypeChange: (TransitionType) -> Unit, onTransitionSpeedChange: (Float) -> Unit, onFontChange: (androidx.compose.ui.text.font.FontFamily) -> Unit, onTextSizeChange: (Float) -> Unit, onPrimaryColorChange: (Color?) -> Unit, onBackgroundColorChange: (Color?) -> Unit, onBgModeChange: (String) -> Unit, onBgImageUriChange: (String?) -> Unit, onBgBlurChange: (Float) -> Unit, onBgDimChange: (Float) -> Unit, onBgEmojiChange: (String) -> Unit, onParticleColorChange: (Color?) -> Unit, onStyleChange: (StyleType) -> Unit, navMode: NavigationMode = NavigationMode.Hold, onNavModeChange: (NavigationMode) -> Unit = {}, systemSplitThemeEnabled: Boolean = false, editingSplitDarkSlot: Boolean = false, systemIsDark: Boolean = false, onSystemSplitThemeChange: (Boolean) -> Unit = {}, onEditingSplitSlotChange: (Boolean?) -> Unit = {}) {
     var showCustomization by remember { mutableStateOf(false) }
     var showGradebook by remember { mutableStateOf(false) }
     var showMarks by remember { mutableStateOf(false) }
@@ -12621,8 +12753,12 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
     }
 
     if (showCustomization) {
-        androidx.activity.compose.BackHandler(onBack = { showCustomization = false })
-        MinCustomizationView(MinBg, MinBorder, MinTextPrimary, MinTextSecondary, isDarkTheme, currentAccent, particlesEnabled, particleSizeMultiplier, transitionsEnabled, transitionType, transitionSpeedMultiplier, fontFamily, textSizeMultiplier, bgMode, bgImageUri, bgBlur, bgDim, bgEmoji, customParticleColor, onThemeToggle, onAccentChange, onParticlesToggle, onParticleSizeChange, onTransitionsToggle, onTransitionTypeChange, onTransitionSpeedChange, onFontChange, onTextSizeChange, onPrimaryColorChange, onBackgroundColorChange, onBgModeChange, onBgImageUriChange, onBgBlurChange, onBgDimChange, onBgEmojiChange, onParticleColorChange, onStyleChange, navMode = navMode, onNavModeChange = onNavModeChange, systemDynamicThemeEnabled = systemDynamicThemeEnabled, onSystemDynamicThemeChange = onSystemDynamicThemeChange) {
+        androidx.activity.compose.BackHandler(onBack = {
+            onEditingSplitSlotChange(null)
+            showCustomization = false
+        })
+        MinCustomizationView(MinBg, MinBorder, MinTextPrimary, MinTextSecondary, isDarkTheme, currentAccent, particlesEnabled, particleSizeMultiplier, transitionsEnabled, transitionType, transitionSpeedMultiplier, fontFamily, textSizeMultiplier, bgMode, bgImageUri, bgBlur, bgDim, bgEmoji, customParticleColor, onThemeToggle, onAccentChange, onParticlesToggle, onParticleSizeChange, onTransitionsToggle, onTransitionTypeChange, onTransitionSpeedChange, onFontChange, onTextSizeChange, onPrimaryColorChange, onBackgroundColorChange, onBgModeChange, onBgImageUriChange, onBgBlurChange, onBgDimChange, onBgEmojiChange, onParticleColorChange, onStyleChange, navMode = navMode, onNavModeChange = onNavModeChange, systemSplitThemeEnabled = systemSplitThemeEnabled, editingSplitDarkSlot = editingSplitDarkSlot, systemIsDark = systemIsDark, onSystemSplitThemeChange = onSystemSplitThemeChange, onEditingSplitSlotChange = onEditingSplitSlotChange) {
+            onEditingSplitSlotChange(null)
             showCustomization = false
         }
     } else if (showGradebook) {
@@ -13756,8 +13892,11 @@ fun InfoDialog(
 
 @Composable
 fun MinCustomizationView(
-    MinBg: androidx.compose.ui.graphics.Color, MinBorder: androidx.compose.ui.graphics.Color, MinTextPrimary: androidx.compose.ui.graphics.Color, MinTextSecondary: androidx.compose.ui.graphics.Color, isDarkTheme: Boolean, currentAccent: androidx.compose.ui.graphics.Color, particlesEnabled: Boolean, particleSizeMultiplier: Float, transitionsEnabled: Boolean, transitionType: TransitionType, transitionSpeedMultiplier: Float, fontFamily: androidx.compose.ui.text.font.FontFamily, textSizeMultiplier: Float, bgMode: String, bgImageUri: String?, bgBlur: Float, bgDim: Float, bgEmoji: String, customParticleColor: androidx.compose.ui.graphics.Color?, onThemeToggle: () -> Unit, onAccentChange: (androidx.compose.ui.graphics.Color) -> Unit, onParticlesToggle: (Boolean) -> Unit, onParticleSizeChange: (Float) -> Unit, onTransitionsToggle: (Boolean) -> Unit, onTransitionTypeChange: (TransitionType) -> Unit, onTransitionSpeedChange: (Float) -> Unit, onFontChange: (androidx.compose.ui.text.font.FontFamily) -> Unit, onTextSizeChange: (Float) -> Unit, onPrimaryColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onBackgroundColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onBgModeChange: (String) -> Unit, onBgImageUriChange: (String?) -> Unit, onBgBlurChange: (Float) -> Unit, onBgDimChange: (Float) -> Unit, onBgEmojiChange: (String) -> Unit, onParticleColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onStyleChange: (StyleType) -> Unit, navMode: NavigationMode = NavigationMode.Hold, onNavModeChange: (NavigationMode) -> Unit = {}, systemDynamicThemeEnabled: Boolean = false, onSystemDynamicThemeChange: (Boolean) -> Unit = {}, onBack: () -> Unit
+    MinBg: androidx.compose.ui.graphics.Color, MinBorder: androidx.compose.ui.graphics.Color, MinTextPrimary: androidx.compose.ui.graphics.Color, MinTextSecondary: androidx.compose.ui.graphics.Color, isDarkTheme: Boolean, currentAccent: androidx.compose.ui.graphics.Color, particlesEnabled: Boolean, particleSizeMultiplier: Float, transitionsEnabled: Boolean, transitionType: TransitionType, transitionSpeedMultiplier: Float, fontFamily: androidx.compose.ui.text.font.FontFamily, textSizeMultiplier: Float, bgMode: String, bgImageUri: String?, bgBlur: Float, bgDim: Float, bgEmoji: String, customParticleColor: androidx.compose.ui.graphics.Color?, onThemeToggle: () -> Unit, onAccentChange: (androidx.compose.ui.graphics.Color) -> Unit, onParticlesToggle: (Boolean) -> Unit, onParticleSizeChange: (Float) -> Unit, onTransitionsToggle: (Boolean) -> Unit, onTransitionTypeChange: (TransitionType) -> Unit, onTransitionSpeedChange: (Float) -> Unit, onFontChange: (androidx.compose.ui.text.font.FontFamily) -> Unit, onTextSizeChange: (Float) -> Unit, onPrimaryColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onBackgroundColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onBgModeChange: (String) -> Unit, onBgImageUriChange: (String?) -> Unit, onBgBlurChange: (Float) -> Unit, onBgDimChange: (Float) -> Unit, onBgEmojiChange: (String) -> Unit, onParticleColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onStyleChange: (StyleType) -> Unit, navMode: NavigationMode = NavigationMode.Hold, onNavModeChange: (NavigationMode) -> Unit = {}, systemSplitThemeEnabled: Boolean = false, editingSplitDarkSlot: Boolean = false, systemIsDark: Boolean = false, onSystemSplitThemeChange: (Boolean) -> Unit = {}, onEditingSplitSlotChange: (Boolean?) -> Unit = {}, onBack: () -> Unit
 ) {
+    DisposableEffect(Unit) {
+        onDispose { onEditingSplitSlotChange(null) }
+    }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val context = androidx.compose.ui.platform.LocalContext.current
     var showPrimaryStrip by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -13813,7 +13952,7 @@ fun MinCustomizationView(
                         onThemeToggle()
                     })
                     androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(8.dp))
-                    AutoResizedText(if (systemDynamicThemeEnabled) "Авто" else if (isDarkTheme) "Темная" else "Светлая", fontSize = 17.sp, minFontSize = 10.sp, color = MinTextSecondary, maxLines = 1)
+                    AutoResizedText(if (isDarkTheme) "Темная" else "Светлая", fontSize = 17.sp, minFontSize = 10.sp, color = MinTextSecondary, maxLines = 1)
                 }
 
                 androidx.compose.foundation.layout.Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, modifier = androidx.compose.ui.Modifier.weight(1f)) {
@@ -13854,22 +13993,22 @@ fun MinCustomizationView(
             ) {
                 androidx.compose.foundation.layout.Column(modifier = androidx.compose.ui.Modifier.weight(1f).padding(end = 12.dp)) {
                     androidx.compose.material3.Text(
-                        "Тема и цвета Android",
+                        "Отдельная тема под систему",
                         fontSize = 17.sp,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                         color = MinTextPrimary
                     )
                     androidx.compose.material3.Text(
-                        if (systemDynamicThemeEnabled) "Системная тема и динамическая палитра устройства" else "Повторять тему и палитру устройства",
+                        if (systemSplitThemeEnabled) "Свои темы для светлой и тёмной темы Android" else "Настроить разные темы для светлой и тёмной ОС",
                         fontSize = 13.sp,
                         color = MinTextSecondary
                     )
                 }
                 androidx.compose.material3.Switch(
-                    checked = systemDynamicThemeEnabled,
+                    checked = systemSplitThemeEnabled,
                     onCheckedChange = { enabled ->
                         AppHapticManager.playClick()
-                        onSystemDynamicThemeChange(enabled)
+                        onSystemSplitThemeChange(enabled)
                     },
                     colors = androidx.compose.material3.SwitchDefaults.colors(
                         checkedThumbColor = currentAccent,
@@ -13880,6 +14019,27 @@ fun MinCustomizationView(
                         uncheckedBorderColor = MinBorder
                     )
                 )
+            }
+            androidx.compose.animation.AnimatedVisibility(visible = systemSplitThemeEnabled) {
+                androidx.compose.foundation.layout.Column(
+                    modifier = androidx.compose.ui.Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AppleSegmentedControl(
+                        items = listOf("Светлая тема ОС", "Тёмная тема ОС"),
+                        selectedIndex = if (editingSplitDarkSlot) 1 else 0,
+                        onSelectIndex = { idx -> onEditingSplitSlotChange(idx == 1) },
+                        isDarkTheme = isDarkTheme,
+                        accentColor = currentAccent
+                    )
+                    androidx.compose.material3.Text(
+                        text = "Сейчас в Android: ${if (systemIsDark) "Тёмная" else "Светлая"} • Выберите вкладку, чтобы настроить её оформление",
+                        fontSize = 12.sp,
+                        color = MinTextSecondary
+                    )
+                }
             }
             androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(20.dp))
             androidx.compose.material3.HorizontalDivider(color = MinBorder, thickness = 1.dp)
@@ -14019,11 +14179,22 @@ fun MinCustomizationView(
                             .apply()
                     }
 
+                    val origFileName = if (systemSplitThemeEnabled) {
+                        if (editingSplitDarkSlot) "custom_background_orig_dark.png" else "custom_background_orig_light.png"
+                    } else {
+                        "custom_background_orig.png"
+                    }
+                    val outFileName = if (systemSplitThemeEnabled) {
+                        if (editingSplitDarkSlot) "custom_background_dark.png" else "custom_background_light.png"
+                    } else {
+                        "custom_background.png"
+                    }
+
                     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
                         if (uri != null) {
                             scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                                 try {
-                                    val origFile = java.io.File(context.filesDir, "custom_background_orig.png")
+                                    val origFile = java.io.File(context.filesDir, origFileName)
                                     context.contentResolver.openInputStream(uri)?.use { input ->
                                         origFile.outputStream().use { output ->
                                             input.copyTo(output)
@@ -14061,7 +14232,7 @@ fun MinCustomizationView(
                             OutlinedButton(
                                 onClick = {
                                     AppHapticManager.playClick()
-                                    val origFile = java.io.File(context.filesDir, "custom_background_orig.png")
+                                    val origFile = java.io.File(context.filesDir, origFileName)
                                     editorSourcePath = if (origFile.exists()) origFile.absolutePath else bgImageUri
                                 },
                                 border = androidx.compose.foundation.BorderStroke(1.5.dp, currentAccent),
@@ -14084,6 +14255,7 @@ fun MinCustomizationView(
                             MinTextPrimary = MinTextPrimary,
                             MinTextSecondary = MinTextSecondary,
                             MinAccent = currentAccent,
+                            outputFileName = outFileName,
                             onDismiss = { editorSourcePath = null },
                             onApply = { savedPath, b, c, s, w ->
                                 saveColorGrade(b, c, s, w)
