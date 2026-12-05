@@ -925,6 +925,9 @@ fun MinimalistApp() {
     var selectedSubgroup by remember { mutableStateOf(groupPrefs.getInt("subgroup", 0)) }
 
     var isDarkTheme by remember { mutableStateOf(sharedPreferences.getBoolean("isDarkTheme", true)) }
+    var systemDynamicThemeEnabled by remember {
+        mutableStateOf(sharedPreferences.getBoolean("system_dynamic_theme_enabled", false))
+    }
 
     var particlesEnabled by remember { mutableStateOf(sharedPreferences.getBoolean("particlesEnabled", true)) }
     var particleSizeMultiplier by remember { mutableStateOf(sharedPreferences.getFloat("particleSizeMultiplier", 1f)) }
@@ -1097,25 +1100,56 @@ fun MinimalistApp() {
     androidx.compose.runtime.LaunchedEffect(navMode) { sharedPreferences.edit().putString("navMode", navMode.name).apply() }
 
     val isTechnoStyle = styleType == StyleType.Techno
+    val systemIsDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val effectiveIsDarkTheme = if (systemDynamicThemeEnabled && !isTechnoStyle) systemIsDark else isDarkTheme
+    val activeDynamicColorScheme = if (systemDynamicThemeEnabled && !isTechnoStyle) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            if (effectiveIsDarkTheme) androidx.compose.material3.dynamicDarkColorScheme(context)
+            else androidx.compose.material3.dynamicLightColorScheme(context)
+        } else {
+            if (effectiveIsDarkTheme) {
+                androidx.compose.material3.darkColorScheme(
+                    primary = Color(0xFFD0BCFF),
+                    secondary = Color(0xFFCCC2DC),
+                    tertiary = Color(0xFFEFB8C8)
+                )
+            } else {
+                androidx.compose.material3.lightColorScheme(
+                    primary = Color(0xFF6650A4),
+                    secondary = Color(0xFF625B71),
+                    tertiary = Color(0xFF7D5260)
+                )
+            }
+        }
+    } else {
+        null
+    }
 
     val actualBg = if (isTechnoStyle) Color(0xFF000000)
-        else customBackgroundColor ?: if (isDarkTheme) AppleTokens.Tile1 else AppleTokens.Parchment
+        else if (activeDynamicColorScheme != null) activeDynamicColorScheme.background
+        else customBackgroundColor ?: if (effectiveIsDarkTheme) AppleTokens.Tile1 else AppleTokens.Parchment
 
     val MinBg = if (isTechnoStyle) Color.Transparent
         else if (bgMode == "Solid") actualBg else Color.Transparent
 
-    val MinCardBg = if (isTechnoStyle) Color.Transparent 
-        else if (isDarkTheme) AppleTokens.Tile2 else AppleTokens.CanvasWhite
+    val MinCardBg = if (isTechnoStyle) Color.Transparent
+        else if (activeDynamicColorScheme != null) {
+            androidx.compose.ui.graphics.lerp(activeDynamicColorScheme.surface, activeDynamicColorScheme.surfaceVariant, 0.55f)
+        }
+        else if (effectiveIsDarkTheme) AppleTokens.Tile2 else AppleTokens.CanvasWhite
 
-    val MinBorder = if (isTechnoStyle) Color(0xFF00FF41).copy(alpha = 0.25f) 
-        else if (isDarkTheme) AppleTokens.HairlineDark else AppleTokens.HairlineLight
+    val MinBorder = if (isTechnoStyle) Color(0xFF00FF41).copy(alpha = 0.25f)
+        else if (activeDynamicColorScheme != null) activeDynamicColorScheme.outlineVariant
+        else if (effectiveIsDarkTheme) AppleTokens.HairlineDark else AppleTokens.HairlineLight
 
     val MinTextPrimary = if (styleType == StyleType.Techno) Color(0xFF00FF41)
-        else customPrimaryColor ?: if (isDarkTheme) AppleTokens.BodyOnDark else AppleTokens.Ink
+        else if (activeDynamicColorScheme != null) activeDynamicColorScheme.onBackground
+        else customPrimaryColor ?: if (effectiveIsDarkTheme) AppleTokens.BodyOnDark else AppleTokens.Ink
 
     val MinTextSecondary = if (styleType == StyleType.Techno) Color(0xFF00AA22)
-        else if (isDarkTheme) AppleTokens.BodyMutedDark else AppleTokens.InkSecondary
-    
+        else if (activeDynamicColorScheme != null) activeDynamicColorScheme.onSurfaceVariant
+        else if (effectiveIsDarkTheme) AppleTokens.BodyMutedDark else AppleTokens.InkSecondary
+
     val view = androidx.compose.ui.platform.LocalView.current
     if (!view.isInEditMode) {
         androidx.compose.runtime.SideEffect {
@@ -1129,9 +1163,9 @@ fun MinimalistApp() {
                 androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
                 window.statusBarColor = android.graphics.Color.TRANSPARENT
                 window.navigationBarColor = android.graphics.Color.TRANSPARENT
-                androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !isDarkTheme
-                androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !isDarkTheme
-                
+                androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !effectiveIsDarkTheme
+                androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !effectiveIsDarkTheme
+
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
                     window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                 }
@@ -1140,7 +1174,8 @@ fun MinimalistApp() {
     }
     // Apple signature single interactive blue accent: Action Blue (#0066cc) / Sky Link Blue on dark (#2997ff)
     val MinAccent = if (styleType == StyleType.Techno) Color(0xFF00FF41)
-        else customPrimaryColor ?: if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue
+        else if (activeDynamicColorScheme != null) activeDynamicColorScheme.primary
+        else customPrimaryColor ?: if (effectiveIsDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue
 
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val items = listOf("Расписание", "Оценки", "Заметки", "Профиль")
@@ -1270,7 +1305,7 @@ fun MinimalistApp() {
                 Box(modifier = Modifier.fillMaxSize().background(if (styleType == StyleType.Techno) Color.Transparent else actualBg))
 
             } else if (bgMode == "Gradient" && styleType != StyleType.Techno) {
-                DynamicGradientBackground(accentColor = MinAccent, bgColor = if (isDarkTheme) Color(0xFF101116) else Color(0xFFFAFAFA), isDarkTheme = isDarkTheme)
+                DynamicGradientBackground(accentColor = MinAccent, bgColor = if (effectiveIsDarkTheme) Color(0xFF101116) else Color(0xFFFAFAFA), isDarkTheme = effectiveIsDarkTheme)
                 if (bgDim > 0f) {
                     Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = bgDim)))
                 }
@@ -1458,17 +1493,45 @@ fun MinimalistApp() {
                         }
                     ) {
                         when (page) {
-                            0 -> MinScheduleScreen(MinBg, actualBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, isDarkTheme, selectedGroup, { selectedGroup = it }, selectedSubgroup, { selectedSubgroup = it; groupPrefs.edit().putInt("subgroup", it).apply() })
-                            1 -> MinMarksScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, isDarkTheme, onBack = {})
-                            2 -> MinNotesScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, selectedGroup = selectedGroup)
-                            3 -> MinProfileScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, isDarkTheme, MinAccent, particlesEnabled, particleSizeMultiplier, transitionsEnabled, transitionType, transitionSpeedMultiplier, fontFamily, textSizeMultiplier, bgMode, bgImageUri, bgBlur, bgDim, bgEmoji, customParticleColor, { isDarkTheme = !isDarkTheme; customPrimaryColor = null; customBackgroundColor = null; customParticleColor = null; sharedPreferences.edit().remove("customPrimaryColor").remove("customBackgroundColor").remove("customParticleColor").apply() }, { customPrimaryColor = it }, { particlesEnabled = it }, { particleSizeMultiplier = it }, { transitionsEnabled = it }, { transitionType = it }, { transitionSpeedMultiplier = it }, { fontFamily = it }, { textSizeMultiplier = it }, { customPrimaryColor = it }, { 
+                            0 -> MinScheduleScreen(MinBg, actualBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, effectiveIsDarkTheme, selectedGroup, { selectedGroup = it }, selectedSubgroup, { selectedSubgroup = it; groupPrefs.edit().putInt("subgroup", it).apply() })
+                            1 -> MinMarksScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, effectiveIsDarkTheme, onBack = {})
+                            2 -> MinNotesScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, selectedGroup = selectedGroup, isDarkTheme = effectiveIsDarkTheme)
+                            3 -> MinProfileScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, effectiveIsDarkTheme, MinAccent, particlesEnabled, particleSizeMultiplier, transitionsEnabled, transitionType, transitionSpeedMultiplier, fontFamily, textSizeMultiplier, bgMode, bgImageUri, bgBlur, bgDim, bgEmoji, customParticleColor, {
+                                if (systemDynamicThemeEnabled) {
+                                    systemDynamicThemeEnabled = false
+                                    sharedPreferences.edit().putBoolean("system_dynamic_theme_enabled", false).apply()
+                                }
+                                isDarkTheme = !isDarkTheme
+                                customPrimaryColor = null
+                                customBackgroundColor = null
+                                customParticleColor = null
+                                sharedPreferences.edit().remove("customPrimaryColor").remove("customBackgroundColor").remove("customParticleColor").apply()
+                            }, { customPrimaryColor = it }, { particlesEnabled = it }, { particleSizeMultiplier = it }, { transitionsEnabled = it }, { transitionType = it }, { transitionSpeedMultiplier = it }, { fontFamily = it }, { textSizeMultiplier = it }, {
+                                if (it != null && systemDynamicThemeEnabled) {
+                                    systemDynamicThemeEnabled = false
+                                    sharedPreferences.edit().putBoolean("system_dynamic_theme_enabled", false).apply()
+                                }
+                                customPrimaryColor = it
+                            }, {
+                                if (it != null && systemDynamicThemeEnabled) {
+                                    systemDynamicThemeEnabled = false
+                                    sharedPreferences.edit().putBoolean("system_dynamic_theme_enabled", false).apply()
+                                }
                                 customBackgroundColor = it
                                 if (it != null) {
                                     isDarkTheme = it.luminance() < 0.5f
                                 }
                             }, { bgMode = it }, { bgImageUri = it }, { bgBlur = it }, { bgDim = it }, { bgEmoji = it }, { customParticleColor = it }, { styleType = it },
                             navMode = navMode,
-                            onNavModeChange = { navMode = it })
+                            onNavModeChange = { navMode = it },
+                            systemDynamicThemeEnabled = systemDynamicThemeEnabled,
+                            onSystemDynamicThemeChange = { enabled ->
+                                systemDynamicThemeEnabled = enabled
+                                sharedPreferences.edit().putBoolean("system_dynamic_theme_enabled", enabled).apply()
+                                if (enabled && styleType == StyleType.Techno) {
+                                    styleType = StyleType.Minimal
+                                }
+                            })
                         }
                     }
                 }
@@ -1479,7 +1542,7 @@ fun MinimalistApp() {
             AppleTouchChargingAura(
                 touchOffset = touchChargeOffset,
                 progress = touchChargeAnim.value,
-                isDarkTheme = isDarkTheme,
+                isDarkTheme = effectiveIsDarkTheme,
                 accentColor = MinAccent
             )
 
@@ -1511,7 +1574,7 @@ fun MinimalistApp() {
                         }
                     }
                 },
-                isDarkTheme = isDarkTheme,
+                isDarkTheme = effectiveIsDarkTheme,
                 accentColor = MinAccent,
                 touchPosition = radialTouchPosition
             )
@@ -1545,7 +1608,10 @@ fun MinimalistApp() {
         androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density = currentDensity.density, fontScale = currentDensity.fontScale * textSizeMultiplier),
         androidx.compose.material3.LocalTextStyle provides androidx.compose.material3.LocalTextStyle.current.copy(fontFamily = activeFontFamily)
     ) {
-        androidx.compose.material3.MaterialTheme(typography = appTypography) {
+        androidx.compose.material3.MaterialTheme(
+            colorScheme = activeDynamicColorScheme ?: androidx.compose.material3.MaterialTheme.colorScheme,
+            typography = appTypography
+        ) {
             Box(modifier = Modifier.fillMaxSize()) {
                 if (styleType == StyleType.Techno) {
                     MatrixRainLayer { appContent() }
@@ -10034,6 +10100,117 @@ object GoogleCalendarSync {
     }
 }
 
+@Composable
+private fun NoteReminderModePanel(
+    visible: Boolean,
+    isCustomMode: Boolean,
+    customDay: Int,
+    customMonth0: Int,
+    customYear: Int,
+    customHour: Int,
+    customMinute: Int,
+    chipBg: Color,
+    textC: Color,
+    secC: Color,
+    eventColor: Color,
+    accentColor: Color,
+    onSelectSettings: () -> Unit,
+    onSelectCustom: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    AnimatedVisibility(visible = visible) {
+        val appPrefs = remember { context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
+        val savedTiming = appPrefs.getString("event_reminder_timing", "15_min_before") ?: "15_min_before"
+        val savedCustomHrs = appPrefs.getInt("custom_reminder_hours", 3)
+        val settingsTimingLabel = when (savedTiming) {
+            "15_min_before" -> "За 15 мин до события"
+            "1_hour_before" -> "За 1 час до события"
+            "2_hours_before" -> "За 2 часа до события"
+            "1_day_before_18" -> "За 1 день (18:00)"
+            "1_day_before_21" -> "За 1 день (21:00)"
+            "same_day_08" -> "В день события (08:00)"
+            "same_day_09" -> "В день события (09:00)"
+            "custom_hours" -> "За $savedCustomHrs ч. до события"
+            else -> "По настройкам приложения"
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(chipBg)
+                .padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (!isCustomMode) eventColor.copy(alpha = 0.16f) else Color.Transparent)
+                    .clickable {
+                        AppHapticManager.playClick()
+                        onSelectSettings()
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Согласно настройкам",
+                        color = if (!isCustomMode) eventColor else textC,
+                        fontWeight = if (!isCustomMode) FontWeight.SemiBold else FontWeight.Medium,
+                        fontSize = 14.sp
+                    )
+                    Text(
+                        settingsTimingLabel,
+                        color = secC,
+                        fontSize = 12.sp
+                    )
+                }
+                if (!isCustomMode) {
+                    Icon(Icons.Outlined.Check, contentDescription = null, tint = eventColor, modifier = Modifier.size(18.dp))
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (isCustomMode) accentColor.copy(alpha = 0.16f) else Color.Transparent)
+                    .clickable {
+                        AppHapticManager.playClick()
+                        onSelectCustom()
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "В определённую дату и время",
+                        color = if (isCustomMode) accentColor else textC,
+                        fontWeight = if (isCustomMode) FontWeight.SemiBold else FontWeight.Medium,
+                        fontSize = 14.sp
+                    )
+                    Text(
+                        if (isCustomMode) {
+                            "%02d.%02d.%04d в %02d:%02d".format(customDay, customMonth0 + 1, customYear, customHour, customMinute)
+                        } else {
+                            "Выбрать точную дату и время"
+                        },
+                        color = secC,
+                        fontSize = 12.sp
+                    )
+                }
+                if (isCustomMode) {
+                    Icon(Icons.Outlined.Check, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
+                } else {
+                    Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = null, tint = secC, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+}
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTextSecondary: Color, MinAccent: Color, selectedGroup: String = "310101", isDarkTheme: Boolean = true) {
@@ -10139,7 +10316,7 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
     }
 
     var scaleLevel by remember { mutableFloatStateOf(1.0f) }
-    var isGridMode by remember { mutableStateOf(false) }
+    var isGridMode by remember { mutableStateOf(prefs.getBoolean("notes_grid_mode", false)) }
     var searchQuery by remember { mutableStateOf("") }
     var showNewNoteDialog by remember { mutableStateOf(false) }
 
@@ -10380,6 +10557,34 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
         var editHour by remember(noteToEdit) { mutableStateOf(noteToEdit!!.time?.split(":")?.getOrNull(0)?.toIntOrNull() ?: 12) }
         var editMinute by remember(noteToEdit) { mutableStateOf(noteToEdit!!.time?.split(":")?.getOrNull(1)?.toIntOrNull() ?: 0) }
         var showEditTimePicker by remember { mutableStateOf(false) }
+        var editReminderCustomMode by remember(noteToEdit) {
+            mutableStateOf(noteToEdit!!.isEvent && noteToEdit!!.reminderAtMillis != null)
+        }
+        var showEditReminderModeOptions by remember(noteToEdit) { mutableStateOf(false) }
+        var showEditCustomReminderDatePicker by remember { mutableStateOf(false) }
+        var showEditCustomReminderTimePicker by remember { mutableStateOf(false) }
+        val initCustomRemCal = remember(noteToEdit) {
+            java.util.Calendar.getInstance().apply {
+                val remMs = noteToEdit!!.reminderAtMillis
+                if (remMs != null && remMs > 0L) {
+                    timeInMillis = remMs
+                } else {
+                    set(
+                        initDateParts.getOrNull(2)?.toIntOrNull() ?: selectedYear,
+                        (initDateParts.getOrNull(1)?.toIntOrNull()?.minus(1)) ?: selectedMonth,
+                        initDateParts.getOrNull(0)?.toIntOrNull() ?: selectedDay,
+                        noteToEdit!!.time?.split(":")?.getOrNull(0)?.toIntOrNull() ?: 12,
+                        noteToEdit!!.time?.split(":")?.getOrNull(1)?.toIntOrNull() ?: 0,
+                        0
+                    )
+                }
+            }
+        }
+        var editCustomReminderDay by remember(noteToEdit) { mutableIntStateOf(initCustomRemCal.get(java.util.Calendar.DAY_OF_MONTH)) }
+        var editCustomReminderMonth by remember(noteToEdit) { mutableIntStateOf(initCustomRemCal.get(java.util.Calendar.MONTH)) }
+        var editCustomReminderYear by remember(noteToEdit) { mutableIntStateOf(initCustomRemCal.get(java.util.Calendar.YEAR)) }
+        var editCustomReminderHour by remember(noteToEdit) { mutableIntStateOf(initCustomRemCal.get(java.util.Calendar.HOUR_OF_DAY)) }
+        var editCustomReminderMinute by remember(noteToEdit) { mutableIntStateOf(initCustomRemCal.get(java.util.Calendar.MINUTE)) }
 
         val editFilePickerLauncher = rememberLauncherForActivityResult(
             contract = androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
@@ -10652,22 +10857,23 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                     }
 
                     // Toggles Row
-                    Row(
+                    androidx.compose.foundation.layout.FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         // Pin Toggle Button
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
+                                .height(42.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(if (editIsPinned) Color(0xFFFF9500).copy(alpha = if (isDarkTheme) 0.18f else 0.14f) else editSubBg)
                                 .border(1.dp, if (editIsPinned) Color(0xFFFF9500).copy(alpha = 0.45f) else editBorder, RoundedCornerShape(12.dp))
-                                .clickable { 
+                                .clickable {
                                     AppHapticManager.playClick()
-                                    editIsPinned = !editIsPinned 
-                                },
+                                    editIsPinned = !editIsPinned
+                                }
+                                .padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -10686,18 +10892,20 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                             }
                         }
 
-                        // Event Toggle Button
+                        // Event / Reminder Toggle Button
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
+                                .height(42.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(if (editIsEvent) Color(0xFFFFB800).copy(alpha = if (isDarkTheme) 0.18f else 0.14f) else editSubBg)
                                 .border(1.dp, if (editIsEvent) Color(0xFFFFB800).copy(alpha = 0.45f) else editBorder, RoundedCornerShape(12.dp))
-                                .clickable { 
+                                .clickable {
                                     AppHapticManager.playClick()
-                                    editIsEvent = !editIsEvent 
-                                },
+                                    editIsEvent = !editIsEvent
+                                    editReminderCustomMode = false
+                                    showEditReminderModeOptions = false
+                                }
+                                .padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -10708,14 +10916,81 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    "Событие",
+                                    "Напомнить",
                                     color = if (editIsEvent) Color(0xFFFFB800) else editTextColor,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp
                                 )
                             }
                         }
+
+                        if (editIsEvent) {
+                            val editRemColor = if (editReminderCustomMode) MinAccent else Color(0xFFFFB800)
+                            val editRemLabel = if (editReminderCustomMode) {
+                                "%02d.%02d %02d:%02d".format(editCustomReminderDay, editCustomReminderMonth + 1, editCustomReminderHour, editCustomReminderMinute)
+                            } else {
+                                "По настройкам"
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .height(42.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(editRemColor.copy(alpha = if (isDarkTheme) 0.18f else 0.14f))
+                                    .border(1.dp, editRemColor.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        AppHapticManager.playClick()
+                                        showEditReminderModeOptions = !showEditReminderModeOptions
+                                    }
+                                    .padding(horizontal = 14.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        if (showEditReminderModeOptions) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.Schedule,
+                                        contentDescription = null,
+                                        tint = editRemColor,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                    Text(
+                                        editRemLabel,
+                                        color = editRemColor,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            }
+                        }
                     }
+
+                    NoteReminderModePanel(
+                        visible = editIsEvent && showEditReminderModeOptions,
+                        isCustomMode = editReminderCustomMode,
+                        customDay = editCustomReminderDay,
+                        customMonth0 = editCustomReminderMonth,
+                        customYear = editCustomReminderYear,
+                        customHour = editCustomReminderHour,
+                        customMinute = editCustomReminderMinute,
+                        chipBg = editSubBg,
+                        textC = editTextColor,
+                        secC = editSecTextColor,
+                        eventColor = Color(0xFFFFB800),
+                        accentColor = MinAccent,
+                        onSelectSettings = {
+                            editReminderCustomMode = false
+                            showEditReminderModeOptions = false
+                        },
+                        onSelectCustom = {
+                            if (!editReminderCustomMode) {
+                                editCustomReminderDay = editDay
+                                editCustomReminderMonth = editMonth
+                                editCustomReminderYear = editYear
+                                editCustomReminderHour = editHour
+                                editCustomReminderMinute = editMinute
+                            }
+                            showEditReminderModeOptions = false
+                            showEditCustomReminderDatePicker = true
+                        }
+                    )
 
                     // Action Buttons Row (Delete & Save styled as matching pill)
                     Row(
@@ -10769,6 +11044,14 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                                             newCalEventId = null
                                         }
 
+                                        val editCustomTriggerMillis = if (editIsEvent && editReminderCustomMode) {
+                                            java.util.Calendar.getInstance().apply {
+                                                set(editCustomReminderYear, editCustomReminderMonth, editCustomReminderDay, editCustomReminderHour, editCustomReminderMinute, 0)
+                                                set(java.util.Calendar.MILLISECOND, 0)
+                                            }.timeInMillis
+                                        } else {
+                                            null
+                                        }
                                         val updated = noteToEdit!!.copy(
                                             text = editText,
                                             subject = editSubject,
@@ -10778,11 +11061,21 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                                             lessonType = editLessonType,
                                             time = "%02d:%02d".format(editHour, editMinute),
                                             attachments = editAttachments,
-                                            calendarEventId = newCalEventId
+                                            calendarEventId = newCalEventId,
+                                            reminderAtMillis = editCustomTriggerMillis
                                         )
                                         saveNotes(notes.map { if (it.id == updated.id) updated else it })
                                         if (editIsEvent) {
-                                            scheduleAlarm(context, updated, day, month, year, editHour, editMinute)
+                                            scheduleAlarm(
+                                                context = context,
+                                                note = updated,
+                                                d = day,
+                                                m = month,
+                                                y = year,
+                                                hour = editHour,
+                                                minute = editMinute,
+                                                exactTriggerTimeMillis = editCustomTriggerMillis
+                                            )
                                         }
                                         noteToEdit = null
                                     }
@@ -10824,6 +11117,45 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                 onTimeSelected = { h, m ->
                     editHour = h
                     editMinute = m
+                },
+                MinTextPrimary = MinTextPrimary,
+                MinTextSecondary = MinTextSecondary,
+                MinCardBg = MinCardBg,
+                MinAccent = MinAccent
+            )
+        }
+
+        if (showEditCustomReminderDatePicker) {
+            IosDatePickerDialog(
+                initialDay = editCustomReminderDay,
+                initialMonth = editCustomReminderMonth + 1,
+                initialYear = editCustomReminderYear,
+                highlightedDates = highlightedDates,
+                onDismiss = { showEditCustomReminderDatePicker = false },
+                onDateSelected = { d, m, y ->
+                    editCustomReminderDay = d
+                    editCustomReminderMonth = m - 1
+                    editCustomReminderYear = y
+                    editReminderCustomMode = true
+                    showEditCustomReminderTimePicker = true
+                },
+                MinTextPrimary = MinTextPrimary,
+                MinTextSecondary = MinTextSecondary,
+                MinCardBg = MinCardBg,
+                MinAccent = MinAccent,
+                MinBg = MinBg
+            )
+        }
+
+        if (showEditCustomReminderTimePicker) {
+            IosTimePickerDialog(
+                initialHour = editCustomReminderHour,
+                initialMinute = editCustomReminderMinute,
+                onDismiss = { showEditCustomReminderTimePicker = false },
+                onTimeSelected = { h, m ->
+                    editCustomReminderHour = h
+                    editCustomReminderMinute = m
+                    editReminderCustomMode = true
                 },
                 MinTextPrimary = MinTextPrimary,
                 MinTextSecondary = MinTextSecondary,
@@ -11009,9 +11341,11 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                             .clip(CircleShape)
                             .background(MinCardBg)
                             .border(1.dp, MinBorder, CircleShape)
-                            .clickable { 
+                            .clickable {
                                 AppHapticManager.playClick()
-                                isGridMode = !isGridMode 
+                                val nextGrid = !isGridMode
+                                isGridMode = nextGrid
+                                prefs.edit().putBoolean("notes_grid_mode", nextGrid).apply()
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -11645,106 +11979,35 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                         }
                     }
 
-                    AnimatedVisibility(visible = newNoteIsEvent && showReminderModeOptions) {
-                        val appPrefs = remember { context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
-                        val savedTiming = appPrefs.getString("event_reminder_timing", "15_min_before") ?: "15_min_before"
-                        val savedCustomHrs = appPrefs.getInt("custom_reminder_hours", 3)
-                        val settingsTimingLabel = when {
-                            savedTiming == "15_min_before" -> "За 15 мин до события"
-                            savedTiming == "1_hour_before" -> "За 1 час до события"
-                            savedTiming == "2_hours_before" -> "За 2 часа до события"
-                            savedTiming == "1_day_before_18" -> "За 1 день (18:00)"
-                            savedTiming == "1_day_before_21" -> "За 1 день (21:00)"
-                            savedTiming == "same_day_08" -> "В день события (08:00)"
-                            savedTiming == "same_day_09" -> "В день события (09:00)"
-                            savedTiming == "custom_hours" -> "За $savedCustomHrs ч. до события"
-                            else -> "По настройкам приложения"
-                        }
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .background(chipBg)
-                                .padding(6.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (!newReminderCustomMode) eventColor.copy(alpha = 0.16f) else Color.Transparent)
-                                    .clickable {
-                                        AppHapticManager.playClick()
-                                        newReminderCustomMode = false
-                                        showReminderModeOptions = false
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        "Согласно настройкам",
-                                        color = if (!newReminderCustomMode) eventColor else textC,
-                                        fontWeight = if (!newReminderCustomMode) FontWeight.SemiBold else FontWeight.Medium,
-                                        fontSize = 14.sp
-                                    )
-                                    Text(
-                                        settingsTimingLabel,
-                                        color = secC,
-                                        fontSize = 12.sp
-                                    )
-                                }
-                                if (!newReminderCustomMode) {
-                                    Icon(Icons.Outlined.Check, contentDescription = null, tint = eventColor, modifier = Modifier.size(18.dp))
-                                }
+                    NoteReminderModePanel(
+                        visible = newNoteIsEvent && showReminderModeOptions,
+                        isCustomMode = newReminderCustomMode,
+                        customDay = customReminderDay,
+                        customMonth0 = customReminderMonth,
+                        customYear = customReminderYear,
+                        customHour = customReminderHour,
+                        customMinute = customReminderMinute,
+                        chipBg = chipBg,
+                        textC = textC,
+                        secC = secC,
+                        eventColor = eventColor,
+                        accentColor = MinAccent,
+                        onSelectSettings = {
+                            newReminderCustomMode = false
+                            showReminderModeOptions = false
+                        },
+                        onSelectCustom = {
+                            if (!newReminderCustomMode) {
+                                customReminderDay = selectedDay
+                                customReminderMonth = selectedMonth
+                                customReminderYear = selectedYear
+                                customReminderHour = selectedHour
+                                customReminderMinute = selectedMinute
                             }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(if (newReminderCustomMode) MinAccent.copy(alpha = 0.16f) else Color.Transparent)
-                                    .clickable {
-                                        AppHapticManager.playClick()
-                                        if (!newReminderCustomMode) {
-                                            customReminderDay = selectedDay
-                                            customReminderMonth = selectedMonth
-                                            customReminderYear = selectedYear
-                                            customReminderHour = selectedHour
-                                            customReminderMinute = selectedMinute
-                                        }
-                                        showReminderModeOptions = false
-                                        showCustomReminderDatePicker = true
-                                    }
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        "В определённую дату и время",
-                                        color = if (newReminderCustomMode) MinAccent else textC,
-                                        fontWeight = if (newReminderCustomMode) FontWeight.SemiBold else FontWeight.Medium,
-                                        fontSize = 14.sp
-                                    )
-                                    Text(
-                                        if (newReminderCustomMode) {
-                                            "%02d.%02d.%04d в %02d:%02d".format(customReminderDay, customReminderMonth + 1, customReminderYear, customReminderHour, customReminderMinute)
-                                        } else {
-                                            "Выбрать точную дату и время"
-                                        },
-                                        color = secC,
-                                        fontSize = 12.sp
-                                    )
-                                }
-                                if (newReminderCustomMode) {
-                                    Icon(Icons.Outlined.Check, contentDescription = null, tint = MinAccent, modifier = Modifier.size(18.dp))
-                                } else {
-                                    Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = null, tint = secC, modifier = Modifier.size(18.dp))
-                                }
-                            }
+                            showReminderModeOptions = false
+                            showCustomReminderDatePicker = true
                         }
-                    }
+                    )
 
                     if (pendingAttachments.isNotEmpty()) {
                         androidx.compose.foundation.layout.FlowRow(
@@ -12020,7 +12283,7 @@ fun MinNotesCalendar(
 }
 
 @Composable
-fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTextSecondary: Color, isDarkTheme: Boolean, currentAccent: Color, particlesEnabled: Boolean, particleSizeMultiplier: Float, transitionsEnabled: Boolean, transitionType: TransitionType, transitionSpeedMultiplier: Float, fontFamily: androidx.compose.ui.text.font.FontFamily, textSizeMultiplier: Float, bgMode: String, bgImageUri: String?, bgBlur: Float, bgDim: Float, bgEmoji: String, customParticleColor: Color?, onThemeToggle: () -> Unit, onAccentChange: (Color) -> Unit, onParticlesToggle: (Boolean) -> Unit, onParticleSizeChange: (Float) -> Unit, onTransitionsToggle: (Boolean) -> Unit, onTransitionTypeChange: (TransitionType) -> Unit, onTransitionSpeedChange: (Float) -> Unit, onFontChange: (androidx.compose.ui.text.font.FontFamily) -> Unit, onTextSizeChange: (Float) -> Unit, onPrimaryColorChange: (Color?) -> Unit, onBackgroundColorChange: (Color?) -> Unit, onBgModeChange: (String) -> Unit, onBgImageUriChange: (String?) -> Unit, onBgBlurChange: (Float) -> Unit, onBgDimChange: (Float) -> Unit, onBgEmojiChange: (String) -> Unit, onParticleColorChange: (Color?) -> Unit, onStyleChange: (StyleType) -> Unit, navMode: NavigationMode = NavigationMode.Hold, onNavModeChange: (NavigationMode) -> Unit = {}) {
+fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTextSecondary: Color, isDarkTheme: Boolean, currentAccent: Color, particlesEnabled: Boolean, particleSizeMultiplier: Float, transitionsEnabled: Boolean, transitionType: TransitionType, transitionSpeedMultiplier: Float, fontFamily: androidx.compose.ui.text.font.FontFamily, textSizeMultiplier: Float, bgMode: String, bgImageUri: String?, bgBlur: Float, bgDim: Float, bgEmoji: String, customParticleColor: Color?, onThemeToggle: () -> Unit, onAccentChange: (Color) -> Unit, onParticlesToggle: (Boolean) -> Unit, onParticleSizeChange: (Float) -> Unit, onTransitionsToggle: (Boolean) -> Unit, onTransitionTypeChange: (TransitionType) -> Unit, onTransitionSpeedChange: (Float) -> Unit, onFontChange: (androidx.compose.ui.text.font.FontFamily) -> Unit, onTextSizeChange: (Float) -> Unit, onPrimaryColorChange: (Color?) -> Unit, onBackgroundColorChange: (Color?) -> Unit, onBgModeChange: (String) -> Unit, onBgImageUriChange: (String?) -> Unit, onBgBlurChange: (Float) -> Unit, onBgDimChange: (Float) -> Unit, onBgEmojiChange: (String) -> Unit, onParticleColorChange: (Color?) -> Unit, onStyleChange: (StyleType) -> Unit, navMode: NavigationMode = NavigationMode.Hold, onNavModeChange: (NavigationMode) -> Unit = {}, systemDynamicThemeEnabled: Boolean = false, onSystemDynamicThemeChange: (Boolean) -> Unit = {}) {
     var showCustomization by remember { mutableStateOf(false) }
     var showGradebook by remember { mutableStateOf(false) }
     var showMarks by remember { mutableStateOf(false) }
@@ -12359,7 +12622,7 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
 
     if (showCustomization) {
         androidx.activity.compose.BackHandler(onBack = { showCustomization = false })
-        MinCustomizationView(MinBg, MinBorder, MinTextPrimary, MinTextSecondary, isDarkTheme, currentAccent, particlesEnabled, particleSizeMultiplier, transitionsEnabled, transitionType, transitionSpeedMultiplier, fontFamily, textSizeMultiplier, bgMode, bgImageUri, bgBlur, bgDim, bgEmoji, customParticleColor, onThemeToggle, onAccentChange, onParticlesToggle, onParticleSizeChange, onTransitionsToggle, onTransitionTypeChange, onTransitionSpeedChange, onFontChange, onTextSizeChange, onPrimaryColorChange, onBackgroundColorChange, onBgModeChange, onBgImageUriChange, onBgBlurChange, onBgDimChange, onBgEmojiChange, onParticleColorChange, onStyleChange, navMode = navMode, onNavModeChange = onNavModeChange) {
+        MinCustomizationView(MinBg, MinBorder, MinTextPrimary, MinTextSecondary, isDarkTheme, currentAccent, particlesEnabled, particleSizeMultiplier, transitionsEnabled, transitionType, transitionSpeedMultiplier, fontFamily, textSizeMultiplier, bgMode, bgImageUri, bgBlur, bgDim, bgEmoji, customParticleColor, onThemeToggle, onAccentChange, onParticlesToggle, onParticleSizeChange, onTransitionsToggle, onTransitionTypeChange, onTransitionSpeedChange, onFontChange, onTextSizeChange, onPrimaryColorChange, onBackgroundColorChange, onBgModeChange, onBgImageUriChange, onBgBlurChange, onBgDimChange, onBgEmojiChange, onParticleColorChange, onStyleChange, navMode = navMode, onNavModeChange = onNavModeChange, systemDynamicThemeEnabled = systemDynamicThemeEnabled, onSystemDynamicThemeChange = onSystemDynamicThemeChange) {
             showCustomization = false
         }
     } else if (showGradebook) {
@@ -13493,7 +13756,7 @@ fun InfoDialog(
 
 @Composable
 fun MinCustomizationView(
-    MinBg: androidx.compose.ui.graphics.Color, MinBorder: androidx.compose.ui.graphics.Color, MinTextPrimary: androidx.compose.ui.graphics.Color, MinTextSecondary: androidx.compose.ui.graphics.Color, isDarkTheme: Boolean, currentAccent: androidx.compose.ui.graphics.Color, particlesEnabled: Boolean, particleSizeMultiplier: Float, transitionsEnabled: Boolean, transitionType: TransitionType, transitionSpeedMultiplier: Float, fontFamily: androidx.compose.ui.text.font.FontFamily, textSizeMultiplier: Float, bgMode: String, bgImageUri: String?, bgBlur: Float, bgDim: Float, bgEmoji: String, customParticleColor: androidx.compose.ui.graphics.Color?, onThemeToggle: () -> Unit, onAccentChange: (androidx.compose.ui.graphics.Color) -> Unit, onParticlesToggle: (Boolean) -> Unit, onParticleSizeChange: (Float) -> Unit, onTransitionsToggle: (Boolean) -> Unit, onTransitionTypeChange: (TransitionType) -> Unit, onTransitionSpeedChange: (Float) -> Unit, onFontChange: (androidx.compose.ui.text.font.FontFamily) -> Unit, onTextSizeChange: (Float) -> Unit, onPrimaryColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onBackgroundColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onBgModeChange: (String) -> Unit, onBgImageUriChange: (String?) -> Unit, onBgBlurChange: (Float) -> Unit, onBgDimChange: (Float) -> Unit, onBgEmojiChange: (String) -> Unit, onParticleColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onStyleChange: (StyleType) -> Unit, navMode: NavigationMode = NavigationMode.Hold, onNavModeChange: (NavigationMode) -> Unit = {}, onBack: () -> Unit
+    MinBg: androidx.compose.ui.graphics.Color, MinBorder: androidx.compose.ui.graphics.Color, MinTextPrimary: androidx.compose.ui.graphics.Color, MinTextSecondary: androidx.compose.ui.graphics.Color, isDarkTheme: Boolean, currentAccent: androidx.compose.ui.graphics.Color, particlesEnabled: Boolean, particleSizeMultiplier: Float, transitionsEnabled: Boolean, transitionType: TransitionType, transitionSpeedMultiplier: Float, fontFamily: androidx.compose.ui.text.font.FontFamily, textSizeMultiplier: Float, bgMode: String, bgImageUri: String?, bgBlur: Float, bgDim: Float, bgEmoji: String, customParticleColor: androidx.compose.ui.graphics.Color?, onThemeToggle: () -> Unit, onAccentChange: (androidx.compose.ui.graphics.Color) -> Unit, onParticlesToggle: (Boolean) -> Unit, onParticleSizeChange: (Float) -> Unit, onTransitionsToggle: (Boolean) -> Unit, onTransitionTypeChange: (TransitionType) -> Unit, onTransitionSpeedChange: (Float) -> Unit, onFontChange: (androidx.compose.ui.text.font.FontFamily) -> Unit, onTextSizeChange: (Float) -> Unit, onPrimaryColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onBackgroundColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onBgModeChange: (String) -> Unit, onBgImageUriChange: (String?) -> Unit, onBgBlurChange: (Float) -> Unit, onBgDimChange: (Float) -> Unit, onBgEmojiChange: (String) -> Unit, onParticleColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onStyleChange: (StyleType) -> Unit, navMode: NavigationMode = NavigationMode.Hold, onNavModeChange: (NavigationMode) -> Unit = {}, systemDynamicThemeEnabled: Boolean = false, onSystemDynamicThemeChange: (Boolean) -> Unit = {}, onBack: () -> Unit
 ) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -13550,7 +13813,7 @@ fun MinCustomizationView(
                         onThemeToggle()
                     })
                     androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(8.dp))
-                    AutoResizedText(if (isDarkTheme) "Темная" else "Светлая", fontSize = 17.sp, minFontSize = 10.sp, color = MinTextSecondary, maxLines = 1)
+                    AutoResizedText(if (systemDynamicThemeEnabled) "Авто" else if (isDarkTheme) "Темная" else "Светлая", fontSize = 17.sp, minFontSize = 10.sp, color = MinTextSecondary, maxLines = 1)
                 }
 
                 androidx.compose.foundation.layout.Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, modifier = androidx.compose.ui.Modifier.weight(1f)) {
@@ -13581,7 +13844,44 @@ fun MinCustomizationView(
                     })
                 }
             }
-            androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(24.dp))
+            androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(18.dp))
+            androidx.compose.foundation.layout.Row(
+                modifier = androidx.compose.ui.Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                androidx.compose.foundation.layout.Column(modifier = androidx.compose.ui.Modifier.weight(1f).padding(end = 12.dp)) {
+                    androidx.compose.material3.Text(
+                        "Тема и цвета Android",
+                        fontSize = 17.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        color = MinTextPrimary
+                    )
+                    androidx.compose.material3.Text(
+                        if (systemDynamicThemeEnabled) "Системная тема и динамическая палитра устройства" else "Повторять тему и палитру устройства",
+                        fontSize = 13.sp,
+                        color = MinTextSecondary
+                    )
+                }
+                androidx.compose.material3.Switch(
+                    checked = systemDynamicThemeEnabled,
+                    onCheckedChange = { enabled ->
+                        AppHapticManager.playClick()
+                        onSystemDynamicThemeChange(enabled)
+                    },
+                    colors = androidx.compose.material3.SwitchDefaults.colors(
+                        checkedThumbColor = currentAccent,
+                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                        checkedBorderColor = currentAccent,
+                        uncheckedThumbColor = MinTextSecondary,
+                        uncheckedTrackColor = MinBg,
+                        uncheckedBorderColor = MinBorder
+                    )
+                )
+            }
+            androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(20.dp))
             androidx.compose.material3.HorizontalDivider(color = MinBorder, thickness = 1.dp)
             androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(24.dp))
         }
@@ -14458,7 +14758,7 @@ fun MinCustomizationView(
                         style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
                     )
                     Text(
-                        if (fullWeeklyScheduleEnabled) "Все 4 недели подряд с 1-й недели (как в My-IIS)" else "Показывать полное расписание на 4 недели",
+                        if (fullWeeklyScheduleEnabled) "Все 4 недели подряд с 1-й недели" else "Показывать полное расписание на 4 недели",
                         fontSize = 13.sp,
                         color = MinTextSecondary
                     )
