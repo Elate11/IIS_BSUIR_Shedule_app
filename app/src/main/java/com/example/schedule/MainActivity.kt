@@ -8201,118 +8201,416 @@ fun MinStudyScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: android
     )
 }
 
+private data class GradebookSubjectItem(
+    val subject: String,
+    val fullSubject: String,
+    val mark: String,
+    val displayMark: String,
+    val formOfControl: String,
+    val date: String,
+    val teacher: String,
+    val hours: String,
+    val credits: Int,
+    val retakesCount: Int,
+    val commonMark: Double?,
+    val commonRetakes: Double?
+)
+
+private data class GradebookSemesterItem(
+    val title: String,
+    val subjects: List<GradebookSubjectItem>
+)
+
+private fun gradebookMarkColor(
+    mark: String,
+    minTextSecondary: Color,
+    isDarkTheme: Boolean
+): Color = when {
+    mark.isBlank() || mark.startsWith("—") -> minTextSecondary
+    mark.lowercase() in listOf("9", "10", "зачет", "зачёт", "зач", "зач.") ->
+        if (isDarkTheme) Color(0xFF4CC38A) else Color(0xFF2E7D32)
+    mark in listOf("7", "8") ->
+        if (isDarkTheme) Color(0xFF2196F3) else Color(0xFF1565C0)
+    mark in listOf("4", "5", "6") ->
+        if (isDarkTheme) Color(0xFFFF9800) else Color(0xFFE65100)
+    else ->
+        if (isDarkTheme) Color(0xFFF44336) else Color(0xFFB71C1C)
+}
+
+private fun parseGradebookBody(bodyStr: String): List<GradebookSemesterItem> {
+    fun JSONObject.optCleanString(key: String): String {
+        if (isNull(key)) return ""
+        val value = optString(key, "").trim()
+        return if (value.equals("null", ignoreCase = true)) "" else value
+    }
+
+    fun JSONObject.optNullableDouble(key: String): Double? {
+        if (isNull(key)) return null
+        val value = optDouble(key, Double.NaN)
+        return if (value.isNaN()) null else value
+    }
+
+    fun parseMarksArray(marksArray: org.json.JSONArray): List<GradebookSubjectItem> {
+        val subjects = mutableListOf<GradebookSubjectItem>()
+        for (i in 0 until marksArray.length()) {
+            val markObj = marksArray.optJSONObject(i) ?: continue
+            val fullSubject = markObj.optCleanString("fullSubject")
+            val subject = markObj.optCleanString("subject").ifBlank { fullSubject }.ifBlank { "Неизвестно" }
+            val rawMark = markObj.optCleanString("mark")
+            val formOfControl = markObj.optCleanString("formOfControl")
+            val displayMark = if (rawMark.isBlank()) {
+                if (formOfControl.isNotBlank()) "— ($formOfControl)" else "—"
+            } else {
+                rawMark
+            }
+            subjects.add(
+                GradebookSubjectItem(
+                    subject = subject,
+                    fullSubject = fullSubject,
+                    mark = rawMark,
+                    displayMark = displayMark,
+                    formOfControl = formOfControl,
+                    date = markObj.optCleanString("date"),
+                    teacher = markObj.optCleanString("teacher"),
+                    hours = markObj.optCleanString("hours"),
+                    credits = if (markObj.isNull("credits")) 0 else markObj.optInt("credits", 0),
+                    retakesCount = if (markObj.isNull("retakesCount")) 0 else markObj.optInt("retakesCount", 0),
+                    commonMark = markObj.optNullableDouble("commonMark"),
+                    commonRetakes = markObj.optNullableDouble("commonRetakes")
+                )
+            )
+        }
+        return subjects
+    }
+
+    val jsonObj = JSONObject(bodyStr)
+    val parsedSemesters = mutableListOf<Pair<Int, GradebookSemesterItem>>()
+    val markPagesObj = jsonObj.optJSONObject("markPages")
+    val markPagesArr = jsonObj.optJSONArray("markPages")
+    if (markPagesObj != null) {
+        val keys = markPagesObj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val page = markPagesObj.optJSONObject(key) ?: continue
+            val marksArray = page.optJSONArray("marks") ?: org.json.JSONArray()
+            val semNum = key.toIntOrNull() ?: page.optInt("semester", 1)
+            parsedSemesters.add(semNum to GradebookSemesterItem("Семестр $semNum", parseMarksArray(marksArray)))
+        }
+    } else if (markPagesArr != null) {
+        for (i in 0 until markPagesArr.length()) {
+            val page = markPagesArr.optJSONObject(i) ?: continue
+            val semNum = page.optInt("semester", i + 1)
+            val marksArray = page.optJSONArray("marks") ?: org.json.JSONArray()
+            parsedSemesters.add(semNum to GradebookSemesterItem("Семестр $semNum", parseMarksArray(marksArray)))
+        }
+    }
+    parsedSemesters.sortBy { it.first }
+    return parsedSemesters.map { it.second }
+}
+
+@Composable
+private fun GradebookDetailRow(
+    label: String,
+    value: String,
+    minTextPrimary: Color,
+    minTextSecondary: Color
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            color = minTextSecondary,
+            modifier = Modifier.padding(end = 12.dp)
+        )
+        Text(
+            text = value,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = minTextPrimary,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun GradebookSubjectDetailDialog(
+    item: GradebookSubjectItem,
+    minCardBg: Color,
+    minBorder: Color,
+    minTextPrimary: Color,
+    minTextSecondary: Color,
+    isDarkTheme: Boolean,
+    onDismiss: () -> Unit
+) {
+    val popupBg = if (minCardBg.alpha < 0.9f) {
+        if (isDarkTheme) AppleTokens.Tile2 else AppleTokens.CanvasWhite
+    } else {
+        minCardBg
+    }
+    val markTint = gradebookMarkColor(item.mark.ifBlank { item.displayMark }, minTextSecondary, isDarkTheme)
+    val errorColor = if (isDarkTheme) Color(0xFFF44336) else Color(0xFFB71C1C)
+    val hasExtraDetails = item.date.isNotBlank() ||
+        item.teacher.isNotBlank() ||
+        item.hours.isNotBlank() ||
+        item.credits != 0 ||
+        (item.commonMark != null && item.commonMark > 0.0) ||
+        item.commonRetakes != null ||
+        item.retakesCount > 0
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(elevation = if (isDarkTheme) 24.dp else 12.dp, shape = RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(24.dp))
+                .background(popupBg)
+                .border(1.dp, minBorder, RoundedCornerShape(24.dp))
+                .padding(22.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Text(
+                    text = item.fullSubject.ifBlank { item.subject },
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = minTextPrimary,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.Close,
+                        contentDescription = "Закрыть",
+                        tint = minTextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(markTint.copy(alpha = 0.14f))
+                        .border(1.dp, markTint.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = item.mark.ifBlank { "—" },
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = markTint
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (item.formOfControl.isNotBlank()) {
+                        Text(
+                            text = item.formOfControl,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = minTextPrimary
+                        )
+                    }
+                    if (item.retakesCount > 0) {
+                        Text(
+                            text = "Пересдач: ${item.retakesCount}",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = errorColor
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = minBorder.copy(alpha = 0.6f), thickness = 1.dp)
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (item.date.isNotBlank()) {
+                    GradebookDetailRow("Дата", item.date, minTextPrimary, minTextSecondary)
+                }
+                if (item.teacher.isNotBlank()) {
+                    GradebookDetailRow("Преподаватель", item.teacher, minTextPrimary, minTextSecondary)
+                }
+                if (item.hours.isNotBlank()) {
+                    GradebookDetailRow("Часов", item.hours, minTextPrimary, minTextSecondary)
+                }
+                if (item.credits != 0) {
+                    GradebookDetailRow("Зач. единиц", item.credits.toString(), minTextPrimary, minTextSecondary)
+                }
+                item.commonMark?.takeIf { it > 0.0 }?.let { avg ->
+                    GradebookDetailRow("Средний балл", String.format("%.2f", avg), minTextPrimary, minTextSecondary)
+                }
+                item.commonRetakes?.let { retakesProb ->
+                    val percent = kotlin.math.round(retakesProb * 10000.0) / 100.0
+                    GradebookDetailRow("Шанс пересдачи", "$percent%", minTextPrimary, minTextSecondary)
+                }
+                if (!hasExtraDetails) {
+                    Text(
+                        text = "Дополнительная информация отсутствует",
+                        fontSize = 14.sp,
+                        color = minTextSecondary
+                    )
+                }
+            }
+        }
+    }
+}
+
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun MinGradebookScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: androidx.compose.ui.graphics.Color, MinBorder: androidx.compose.ui.graphics.Color, MinTextPrimary: androidx.compose.ui.graphics.Color, MinTextSecondary: androidx.compose.ui.graphics.Color, isDarkTheme: Boolean = true, onBack: () -> Unit) {
-    var semesters by remember { mutableStateOf<List<Pair<String, List<Pair<String, String>>>>>(emptyList()) }
+fun MinGradebookScreen(
+    MinBg: androidx.compose.ui.graphics.Color,
+    MinCardBg: androidx.compose.ui.graphics.Color,
+    MinBorder: androidx.compose.ui.graphics.Color,
+    MinTextPrimary: androidx.compose.ui.graphics.Color,
+    MinTextSecondary: androidx.compose.ui.graphics.Color,
+    isDarkTheme: Boolean = true,
+    currentAccent: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color(0xFF0A84FF),
+    onBack: () -> Unit
+) {
+    var semesters by remember { mutableStateOf<List<GradebookSemesterItem>>(emptyList()) }
     var isLoading by remember { mutableStateOf(true) }
+    var isRefreshing by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var selectedSubject by remember { mutableStateOf<GradebookSubjectItem?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
 
-    LaunchedEffect(Unit) {
+    suspend fun loadGradebook(isUserRefresh: Boolean) {
+        withContext(Dispatchers.Main) {
+            if (isUserRefresh) {
+                isRefreshing = true
+            } else if (semesters.isEmpty()) {
+                isLoading = true
+            }
+        }
+
         withContext(Dispatchers.IO) {
+            var hasCachedData = semesters.isNotEmpty()
             try {
                 val prefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
                 val token = prefs.getString("auth_token", null)
-                if (token == null) {
-                    errorMessage = "Необходима авторизация"
-                    isLoading = false
+
+                val cachedBody = prefs.getString("cached_gradebook", null)
+                    ?: prefs.getString("cached_profile", null)?.takeIf { it.contains("markPages") }
+                if (!cachedBody.isNullOrBlank()) {
+                    try {
+                        val cachedSemesters = parseGradebookBody(cachedBody)
+                        hasCachedData = true
+                        withContext(Dispatchers.Main) {
+                            semesters = cachedSemesters
+                            errorMessage = null
+                            isLoading = false
+                        }
+                    } catch (_: Exception) {}
+                }
+
+                if (token.isNullOrBlank()) {
+                    withContext(Dispatchers.Main) {
+                        if (!hasCachedData) {
+                            errorMessage = "Необходима авторизация"
+                        }
+                        isLoading = false
+                        isRefreshing = false
+                    }
                     return@withContext
                 }
 
-                val parseBody = { bodyStr: String ->
-                    val jsonObj = org.json.JSONObject(bodyStr)
-                    val parsedSemesters = mutableListOf<Pair<Int, Pair<String, List<Pair<String, String>>>>>()
-                    fun parseMarksArray(marksArray: org.json.JSONArray): List<Pair<String, String>> {
-                        val subjects = mutableListOf<Pair<String, String>>()
-                        for (i in 0 until marksArray.length()) {
-                            val markObj = marksArray.optJSONObject(i) ?: continue
-                            val subject = markObj.optString("subject", markObj.optString("fullSubject", "Неизвестно"))
-                                .takeIf { it.isNotBlank() && it != "null" } ?: "Неизвестно"
-                            val rawMark = markObj.optString("mark", markObj.optString("commonMark", ""))
-                                .takeIf { it.isNotBlank() && it != "null" } ?: ""
-                            val formOfControl = markObj.optString("formOfControl", "")
-                                .takeIf { it.isNotBlank() && it != "null" } ?: ""
-                            val mark = if (rawMark.isBlank()) {
-                                if (formOfControl.isNotBlank()) "— ($formOfControl)" else "—"
-                            } else {
-                                rawMark
-                            }
-                            subjects.add(subject to mark)
-                        }
-                        return subjects
-                    }
-
-                    val markPagesObj = jsonObj.optJSONObject("markPages")
-                    val markPagesArr = jsonObj.optJSONArray("markPages")
-                    if (markPagesObj != null) {
-                        val keys = markPagesObj.keys()
-                        while (keys.hasNext()) {
-                            val key = keys.next()
-                            val page = markPagesObj.optJSONObject(key) ?: continue
-                            val marksArray = page.optJSONArray("marks") ?: org.json.JSONArray()
-                            val semNum = key.toIntOrNull() ?: page.optInt("semester", 1)
-                            parsedSemesters.add(semNum to ("Семестр $semNum" to parseMarksArray(marksArray)))
-                        }
-                    } else if (markPagesArr != null) {
-                        for (i in 0 until markPagesArr.length()) {
-                            val page = markPagesArr.optJSONObject(i) ?: continue
-                            val semNum = page.optInt("semester", i + 1)
-                            val marksArray = page.optJSONArray("marks") ?: org.json.JSONArray()
-                            parsedSemesters.add(semNum to ("Семестр $semNum" to parseMarksArray(marksArray)))
-                        }
-                    }
-                    parsedSemesters.sortBy { it.first }
-                    parsedSemesters.map { it.second }
-                }
-
-                val cachedBody = prefs.getString("cached_gradebook", null)
-                if (cachedBody != null) {
-                    withContext(Dispatchers.Main) {
-                        try {
-                            semesters = parseBody(cachedBody)
-                            errorMessage = null
-                            isLoading = false
-                        } catch (e: Exception) {}
-                    }
+                withContext(Dispatchers.Main) {
+                    isRefreshing = true
                 }
 
                 val request = com.example.schedule.NetworkClient.buildGetRequest("https://iis.bsuir.by/api/v1/markbook", token)
-
                 com.example.schedule.NetworkClient.executeWithAuth(request, context).use { response ->
                     val body = response.body?.string() ?: ""
-                    withContext(Dispatchers.Main) {
-                        if (response.isSuccessful && body.isNotBlank()) {
+                    if (response.isSuccessful && body.isNotBlank()) {
+                        try {
+                            val parsedSemesters = parseGradebookBody(body)
                             prefs.edit().putString("cached_gradebook", body).apply()
-                            try {
-                                semesters = parseBody(body)
+                            withContext(Dispatchers.Main) {
+                                semesters = parsedSemesters
                                 errorMessage = null
                                 isLoading = false
-                            } catch (e: Exception) {
-                                if (cachedBody == null) {
+                                isRefreshing = false
+                            }
+                        } catch (e: Exception) {
+                            withContext(Dispatchers.Main) {
+                                if (!hasCachedData) {
                                     errorMessage = "Ошибка парсинга данных: ${e.message}"
+                                } else if (isUserRefresh) {
+                                    android.widget.Toast.makeText(context, "Ошибка обновления данных", android.widget.Toast.LENGTH_SHORT).show()
                                 }
                                 isLoading = false
+                                isRefreshing = false
                             }
+                        }
+                    } else {
+                        val errMsg = if (response.code in listOf(401, 403)) {
+                            "Сессия ИИС БГУИР устарела. Перезайдите в профиле."
                         } else {
-                            if (cachedBody == null) {
-                                errorMessage = if (response.code in listOf(401, 403)) {
-                                    "Сессия ИИС БГУИР устарела. Перезайдите в профиле."
-                                } else {
-                                    "Не удалось загрузить зачётку (код ${response.code})"
-                                }
+                            "Не удалось загрузить зачётку (код ${response.code})"
+                        }
+                        withContext(Dispatchers.Main) {
+                            if (!hasCachedData) {
+                                errorMessage = errMsg
+                            } else if (isUserRefresh) {
+                                android.widget.Toast.makeText(context, errMsg, android.widget.Toast.LENGTH_SHORT).show()
                             }
                             isLoading = false
+                            isRefreshing = false
                         }
                     }
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    errorMessage = "Ошибка сети: ${e.message}"
+                    if (!hasCachedData) {
+                        errorMessage = "Нет подключения к интернету"
+                    } else if (isUserRefresh) {
+                        android.widget.Toast.makeText(context, "Нет подключения к интернету", android.widget.Toast.LENGTH_SHORT).show()
+                    }
                     isLoading = false
+                    isRefreshing = false
                 }
             }
         }
+    }
+
+    LaunchedEffect(Unit) {
+        loadGradebook(isUserRefresh = false)
+    }
+
+    val refreshRotation = if (isRefreshing) {
+        val infiniteTransition = rememberInfiniteTransition(label = "gradebookRefresh")
+        val angle by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(850, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "gradebookRefreshAngle"
+        )
+        angle
+    } else {
+        0f
     }
 
     androidx.compose.foundation.lazy.LazyColumn(
@@ -8323,10 +8621,42 @@ fun MinGradebookScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: and
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(24.dp)
     ) {
         item {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Icon(Icons.Outlined.KeyboardArrowLeft, contentDescription = "Назад", tint = MinTextPrimary, modifier = Modifier.size(32.dp).clickable { onBack() })
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Outlined.KeyboardArrowLeft,
+                    contentDescription = "Назад",
+                    tint = MinTextPrimary,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onBack() }
+                )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Зачетка", fontSize = 33.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MinTextPrimary)
+                Text(
+                    "Зачетка",
+                    fontSize = 33.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    color = MinTextPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    Icons.Outlined.Refresh,
+                    contentDescription = "Обновить",
+                    tint = if (isRefreshing) currentAccent else MinTextSecondary,
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .rotate(refreshRotation)
+                        .clickable {
+                            if (!isRefreshing) {
+                                AppHapticManager.playClick()
+                                scope.launch { loadGradebook(isUserRefresh = true) }
+                            }
+                        }
+                )
             }
             Spacer(modifier = Modifier.height(16.dp))
         }
@@ -8337,10 +8667,15 @@ fun MinGradebookScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: and
                     androidx.compose.material3.CircularProgressIndicator(color = MinTextPrimary)
                 }
             }
-        } else if (errorMessage != null) {
+        } else if (errorMessage != null && semesters.isEmpty()) {
             item {
                 Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                    Text(errorMessage ?: "", color = androidx.compose.ui.graphics.Color(0xFFF44336), fontSize = 18.sp)
+                    Text(
+                        errorMessage ?: "",
+                        color = androidx.compose.ui.graphics.Color(0xFFF44336),
+                        fontSize = 18.sp,
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
         } else if (semesters.isEmpty()) {
@@ -8350,58 +8685,59 @@ fun MinGradebookScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: and
                 }
             }
         } else {
-            semesters.forEach { (semesterName, subjects) ->
+            semesters.forEach { semester ->
                 item {
-                    Text(semesterName, fontSize = 24.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MinTextPrimary)
+                    Text(semester.title, fontSize = 24.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MinTextPrimary)
                     Spacer(modifier = Modifier.height(12.dp))
-                    
+
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)
                     ) {
-                        subjects.forEachIndexed { index, (subject, mark) ->
+                        semester.subjects.forEachIndexed { index, item ->
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        AppHapticManager.playClick()
+                                        selectedSubject = item
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 8.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    subject,
+                                    item.subject,
                                     fontSize = 22.sp,
                                     fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                                     color = MinTextPrimary,
                                     modifier = Modifier.weight(1f)
                                 )
                                 Spacer(modifier = Modifier.width(16.dp))
-                                val markColor = when {
-                                    mark.startsWith("—") -> MinTextSecondary
-                                    mark in listOf("9", "10", "Зачет", "зач", "зач.") -> if (isDarkTheme) androidx.compose.ui.graphics.Color(0xFF4CC38A) else androidx.compose.ui.graphics.Color(0xFF2E7D32)
-                                    mark in listOf("7", "8") -> if (isDarkTheme) androidx.compose.ui.graphics.Color(0xFF2196F3) else androidx.compose.ui.graphics.Color(0xFF1565C0)
-                                    mark in listOf("4", "5", "6") -> if (isDarkTheme) androidx.compose.ui.graphics.Color(0xFFFF9800) else androidx.compose.ui.graphics.Color(0xFFE65100)
-                                    else -> if (isDarkTheme) androidx.compose.ui.graphics.Color(0xFFF44336) else androidx.compose.ui.graphics.Color(0xFFB71C1C)
-                                }
+                                val markColor = gradebookMarkColor(item.displayMark, MinTextSecondary, isDarkTheme)
                                 Text(
-                                    mark,
+                                    item.displayMark,
                                     fontSize = 24.sp,
                                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                                     color = markColor
                                 )
                             }
-                            if (index < subjects.size - 1) {
-                                androidx.compose.material3.HorizontalDivider(color = MinBorder.copy(alpha=0.5f), thickness = 1.dp)
+                            if (index < semester.subjects.size - 1) {
+                                androidx.compose.material3.HorizontalDivider(color = MinBorder.copy(alpha = 0.5f), thickness = 1.dp)
                             }
                         }
-                        
-                        val validMarks = subjects.mapNotNull { it.second.toIntOrNull() }
+
+                        val validMarks = semester.subjects.mapNotNull { it.displayMark.toIntOrNull() }
                         if (validMarks.isNotEmpty()) {
                             val average = validMarks.average()
                             val avgColor = if (isDarkTheme) { if (average >= 8) androidx.compose.ui.graphics.Color(0xFF4CC38A) else if (average >= 6) androidx.compose.ui.graphics.Color(0xFFFF9800) else androidx.compose.ui.graphics.Color(0xFFF44336) } else { if (average >= 8) androidx.compose.ui.graphics.Color(0xFF2E7D32) else if (average >= 6) androidx.compose.ui.graphics.Color(0xFFE65100) else androidx.compose.ui.graphics.Color(0xFFB71C1C) }
 
-                            androidx.compose.material3.HorizontalDivider(color = MinBorder.copy(alpha=0.5f), thickness = 1.dp, modifier = Modifier.padding(vertical = 12.dp))
+                            androidx.compose.material3.HorizontalDivider(color = MinBorder.copy(alpha = 0.5f), thickness = 1.dp, modifier = Modifier.padding(vertical = 12.dp))
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), 
-                                horizontalArrangement = Arrangement.SpaceBetween, 
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text("Средний балл", fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MinTextPrimary)
@@ -8412,6 +8748,18 @@ fun MinGradebookScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: and
                 }
             }
         }
+    }
+
+    selectedSubject?.let { subjectItem ->
+        GradebookSubjectDetailDialog(
+            item = subjectItem,
+            minCardBg = MinCardBg,
+            minBorder = MinBorder,
+            minTextPrimary = MinTextPrimary,
+            minTextSecondary = MinTextSecondary,
+            isDarkTheme = isDarkTheme,
+            onDismiss = { selectedSubject = null }
+        )
     }
 }
 
@@ -10856,7 +11204,7 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
     } else if (showGradebook) {
         androidx.activity.compose.BackHandler(onBack = { showGradebook = false })
         Box(modifier = Modifier.fillMaxSize().background(MinBg).zIndex(100f)) {
-            MinGradebookScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, isDarkTheme) {
+            MinGradebookScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, isDarkTheme, currentAccent) {
                 showGradebook = false
             }
         }
