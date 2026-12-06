@@ -9390,7 +9390,12 @@ private fun gradebookMarkColor(
         if (isDarkTheme) Color(0xFFF44336) else Color(0xFFB71C1C)
 }
 
-private fun parseGradebookBody(bodyStr: String): List<GradebookSemesterItem> {
+private data class GradebookParsedData(
+    val averageMark: Double?,
+    val semesters: List<GradebookSemesterItem>
+)
+
+private fun parseGradebookBody(bodyStr: String): GradebookParsedData {
     fun JSONObject.optCleanString(key: String): String {
         if (isNull(key)) return ""
         val value = optString(key, "").trim()
@@ -9457,8 +9462,16 @@ private fun parseGradebookBody(bodyStr: String): List<GradebookSemesterItem> {
             parsedSemesters.add(semNum to GradebookSemesterItem("Семестр $semNum", parseMarksArray(marksArray)))
         }
     }
+    val rootAverage = if (jsonObj.isNull("averageMark")) {
+        null
+    } else {
+        jsonObj.optDouble("averageMark", Double.NaN).takeIf { !it.isNaN() && it > 0.0 }
+    }
     parsedSemesters.sortBy { it.first }
-    return parsedSemesters.map { it.second }
+    return GradebookParsedData(
+        averageMark = rootAverage,
+        semesters = parsedSemesters.map { it.second }
+    )
 }
 
 @Composable
@@ -9640,6 +9653,7 @@ fun MinGradebookScreen(
     onBack: () -> Unit
 ) {
     var semesters by remember { mutableStateOf<List<GradebookSemesterItem>>(emptyList()) }
+    var overallAverageMark by remember { mutableStateOf<Double?>(null) }
     var isLoading by remember { mutableStateOf(true) }
     var isRefreshing by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
@@ -9666,10 +9680,11 @@ fun MinGradebookScreen(
                     ?: prefs.getString("cached_profile", null)?.takeIf { it.contains("markPages") }
                 if (!cachedBody.isNullOrBlank()) {
                     try {
-                        val cachedSemesters = parseGradebookBody(cachedBody)
+                        val cachedParsed = parseGradebookBody(cachedBody)
                         hasCachedData = true
                         withContext(Dispatchers.Main) {
-                            semesters = cachedSemesters
+                            overallAverageMark = cachedParsed.averageMark
+                            semesters = cachedParsed.semesters
                             errorMessage = null
                             isLoading = false
                         }
@@ -9696,10 +9711,11 @@ fun MinGradebookScreen(
                     val body = response.body?.string() ?: ""
                     if (response.isSuccessful && body.isNotBlank()) {
                         try {
-                            val parsedSemesters = parseGradebookBody(body)
+                            val parsedData = parseGradebookBody(body)
                             prefs.edit().putString("cached_gradebook", body).apply()
                             withContext(Dispatchers.Main) {
-                                semesters = parsedSemesters
+                                overallAverageMark = parsedData.averageMark
+                                semesters = parsedData.semesters
                                 errorMessage = null
                                 isLoading = false
                                 isRefreshing = false
@@ -9838,6 +9854,48 @@ fun MinGradebookScreen(
                 }
             }
         } else {
+            val effectiveOverallAverage = overallAverageMark ?: semesters
+                .flatMap { it.subjects }
+                .mapNotNull { it.displayMark.toIntOrNull() }
+                .takeIf { it.isNotEmpty() }
+                ?.average()
+
+            if (effectiveOverallAverage != null && effectiveOverallAverage > 0.0) {
+                item {
+                    val overallAvgColor = if (isDarkTheme) {
+                        if (effectiveOverallAverage >= 8) Color(0xFF4CC38A)
+                        else if (effectiveOverallAverage >= 6) Color(0xFFFF9800)
+                        else Color(0xFFF44336)
+                    } else {
+                        if (effectiveOverallAverage >= 8) Color(0xFF2E7D32)
+                        else if (effectiveOverallAverage >= 6) Color(0xFFE65100)
+                        else Color(0xFFB71C1C)
+                    }
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Общий средний балл",
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MinTextPrimary
+                            )
+                            Text(
+                                String.format("%.2f", effectiveOverallAverage),
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = overallAvgColor
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        HorizontalDivider(color = MinBorder.copy(alpha = 0.6f), thickness = 1.dp)
+                    }
+                }
+            }
+
             semesters.forEach { semester ->
                 item {
                     Text(semester.title, fontSize = 24.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MinTextPrimary)
