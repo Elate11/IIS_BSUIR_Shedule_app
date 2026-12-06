@@ -907,6 +907,55 @@ fun BsuirIntroVideoSplash(
     }
 }
 
+private data class AppThemeProfile(
+    val isDarkTheme: Boolean,
+    val customPrimaryColor: Int = -1,
+    val customBackgroundColor: Int = -1,
+    val customParticleColor: Int = -1,
+    val bgMode: String = "Solid",
+    val bgImageUri: String? = null,
+    val bgBlur: Float = 0f,
+    val bgDim: Float = 0f,
+    val styleType: StyleType = StyleType.Minimal
+)
+
+private fun loadThemeProfile(
+    prefs: android.content.SharedPreferences,
+    prefix: String,
+    defaultDark: Boolean
+): AppThemeProfile = AppThemeProfile(
+    isDarkTheme = prefs.getBoolean("${prefix}isDarkTheme", defaultDark),
+    customPrimaryColor = prefs.getInt("${prefix}customPrimaryColor", -1),
+    customBackgroundColor = prefs.getInt("${prefix}customBackgroundColor", -1),
+    customParticleColor = prefs.getInt("${prefix}customParticleColor", -1),
+    bgMode = prefs.getString("${prefix}bgMode", "Solid") ?: "Solid",
+    bgImageUri = prefs.getString("${prefix}bgImageUri", null),
+    bgBlur = prefs.getFloat("${prefix}bgBlur", 0f),
+    bgDim = prefs.getFloat("${prefix}bgDim", 0f),
+    styleType = when (prefs.getString("${prefix}styleType", "Minimal")) {
+        "Techno" -> StyleType.Techno
+        else -> StyleType.Minimal
+    }
+)
+
+private fun saveThemeProfile(
+    prefs: android.content.SharedPreferences,
+    prefix: String,
+    profile: AppThemeProfile
+) {
+    prefs.edit()
+        .putBoolean("${prefix}isDarkTheme", profile.isDarkTheme)
+        .putInt("${prefix}customPrimaryColor", profile.customPrimaryColor)
+        .putInt("${prefix}customBackgroundColor", profile.customBackgroundColor)
+        .putInt("${prefix}customParticleColor", profile.customParticleColor)
+        .putString("${prefix}bgMode", profile.bgMode)
+        .putString("${prefix}bgImageUri", profile.bgImageUri)
+        .putFloat("${prefix}bgBlur", profile.bgBlur)
+        .putFloat("${prefix}bgDim", profile.bgDim)
+        .putString("${prefix}styleType", profile.styleType.name)
+        .apply()
+}
+
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun MinimalistApp() {
@@ -925,6 +974,16 @@ fun MinimalistApp() {
     var selectedSubgroup by remember { mutableStateOf(groupPrefs.getInt("subgroup", 0)) }
 
     var isDarkTheme by remember { mutableStateOf(sharedPreferences.getBoolean("isDarkTheme", true)) }
+    var systemSplitThemeEnabled by remember {
+        mutableStateOf(sharedPreferences.getBoolean("system_split_theme_enabled", false))
+    }
+    var splitLightProfile by remember {
+        mutableStateOf(loadThemeProfile(sharedPreferences, "sys_light_", defaultDark = false))
+    }
+    var splitDarkProfile by remember {
+        mutableStateOf(loadThemeProfile(sharedPreferences, "sys_dark_", defaultDark = true))
+    }
+    var editingSplitDarkSlot by remember { mutableStateOf<Boolean?>(null) }
 
     var particlesEnabled by remember { mutableStateOf(sharedPreferences.getBoolean("particlesEnabled", true)) }
     var particleSizeMultiplier by remember { mutableStateOf(sharedPreferences.getFloat("particleSizeMultiplier", 1f)) }
@@ -941,7 +1000,8 @@ fun MinimalistApp() {
     var textSizeMultiplier by remember { mutableStateOf(sharedPreferences.getFloat("textSizeMultiplier", 1.25f).let { if (it == 1f) 1.25f else it }) }
     var isLoggedIn by remember { mutableStateOf(sharedPreferences.getBoolean("is_logged_in", false)) }
     var selectedGroup by remember { mutableStateOf(
-        sharedPreferences.getString("selectedGroup", null)?.takeIf { it != "114001" && it.isNotBlank() }
+        groupPrefs.getString("default_schedule_target", null)?.takeIf { it.isNotBlank() }
+            ?: sharedPreferences.getString("selectedGroup", null)?.takeIf { it != "114001" && it.isNotBlank() }
             ?: sharedPreferences.getString("login_group", null)?.takeIf { it != "114001" && it.isNotBlank() }
             ?: "310101"
     ) }
@@ -950,8 +1010,9 @@ fun MinimalistApp() {
         if (isLoggedIn) {
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
                 fetchAndStoreStudentProfile(context)
+                val hasDefaultSchedule = !groupPrefs.getString("default_schedule_target", null).isNullOrBlank()
                 val syncedGroup = sharedPreferences.getString("login_group", null)?.takeIf { it.isNotBlank() }
-                if (!syncedGroup.isNullOrBlank()) {
+                if (!hasDefaultSchedule && !syncedGroup.isNullOrBlank()) {
                     kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
                         selectedGroup = syncedGroup
                     }
@@ -1094,26 +1155,50 @@ fun MinimalistApp() {
     ) }
     androidx.compose.runtime.LaunchedEffect(navMode) { sharedPreferences.edit().putString("navMode", navMode.name).apply() }
 
-    val isTechnoStyle = styleType == StyleType.Techno
+    val systemIsDark = androidx.compose.foundation.isSystemInDarkTheme()
+    val activeSplitSlotIsDark = editingSplitDarkSlot ?: systemIsDark
+    val activeProfile = if (systemSplitThemeEnabled) {
+        if (activeSplitSlotIsDark) splitDarkProfile else splitLightProfile
+    } else {
+        null
+    }
+
+    val effectiveIsDarkTheme = activeProfile?.isDarkTheme ?: isDarkTheme
+    val effectivePrimaryColor = if (activeProfile != null) {
+        activeProfile.customPrimaryColor.takeIf { it != -1 }?.let { Color(it) }
+    } else customPrimaryColor
+    val effectiveBackgroundColor = if (activeProfile != null) {
+        activeProfile.customBackgroundColor.takeIf { it != -1 }?.let { Color(it) }
+    } else customBackgroundColor
+    val effectiveParticleColor = if (activeProfile != null) {
+        activeProfile.customParticleColor.takeIf { it != -1 }?.let { Color(it) }
+    } else customParticleColor
+    val effectiveBgMode = activeProfile?.bgMode ?: bgMode
+    val effectiveBgImageUri = if (activeProfile != null) activeProfile.bgImageUri else bgImageUri
+    val effectiveBgBlur = activeProfile?.bgBlur ?: bgBlur
+    val effectiveBgDim = activeProfile?.bgDim ?: bgDim
+    val effectiveStyleType = activeProfile?.styleType ?: styleType
+
+    val isTechnoStyle = effectiveStyleType == StyleType.Techno
 
     val actualBg = if (isTechnoStyle) Color(0xFF000000)
-        else customBackgroundColor ?: if (isDarkTheme) AppleTokens.Tile1 else AppleTokens.Parchment
+        else effectiveBackgroundColor ?: if (effectiveIsDarkTheme) AppleTokens.Tile1 else AppleTokens.Parchment
 
     val MinBg = if (isTechnoStyle) Color.Transparent
-        else if (bgMode == "Solid") actualBg else Color.Transparent
+        else if (effectiveBgMode == "Solid") actualBg else Color.Transparent
 
-    val MinCardBg = if (isTechnoStyle) Color.Transparent 
-        else if (isDarkTheme) AppleTokens.Tile2 else AppleTokens.CanvasWhite
+    val MinCardBg = if (isTechnoStyle) Color.Transparent
+        else if (effectiveIsDarkTheme) AppleTokens.Tile2 else AppleTokens.CanvasWhite
 
-    val MinBorder = if (isTechnoStyle) Color(0xFF00FF41).copy(alpha = 0.25f) 
-        else if (isDarkTheme) AppleTokens.HairlineDark else AppleTokens.HairlineLight
+    val MinBorder = if (isTechnoStyle) Color(0xFF00FF41).copy(alpha = 0.25f)
+        else if (effectiveIsDarkTheme) AppleTokens.HairlineDark else AppleTokens.HairlineLight
 
-    val MinTextPrimary = if (styleType == StyleType.Techno) Color(0xFF00FF41)
-        else customPrimaryColor ?: if (isDarkTheme) AppleTokens.BodyOnDark else AppleTokens.Ink
+    val MinTextPrimary = if (isTechnoStyle) Color(0xFF00FF41)
+        else effectivePrimaryColor ?: if (effectiveIsDarkTheme) AppleTokens.BodyOnDark else AppleTokens.Ink
 
-    val MinTextSecondary = if (styleType == StyleType.Techno) Color(0xFF00AA22)
-        else if (isDarkTheme) AppleTokens.BodyMutedDark else AppleTokens.InkSecondary
-    
+    val MinTextSecondary = if (isTechnoStyle) Color(0xFF00AA22)
+        else if (effectiveIsDarkTheme) AppleTokens.BodyMutedDark else AppleTokens.InkSecondary
+
     val view = androidx.compose.ui.platform.LocalView.current
     if (!view.isInEditMode) {
         androidx.compose.runtime.SideEffect {
@@ -1127,9 +1212,9 @@ fun MinimalistApp() {
                 androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
                 window.statusBarColor = android.graphics.Color.TRANSPARENT
                 window.navigationBarColor = android.graphics.Color.TRANSPARENT
-                androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !isDarkTheme
-                androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !isDarkTheme
-                
+                androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !effectiveIsDarkTheme
+                androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !effectiveIsDarkTheme
+
                 if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
                     window.clearFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                 }
@@ -1137,8 +1222,8 @@ fun MinimalistApp() {
         }
     }
     // Apple signature single interactive blue accent: Action Blue (#0066cc) / Sky Link Blue on dark (#2997ff)
-    val MinAccent = if (styleType == StyleType.Techno) Color(0xFF00FF41)
-        else customPrimaryColor ?: if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue
+    val MinAccent = if (isTechnoStyle) Color(0xFF00FF41)
+        else effectivePrimaryColor ?: if (effectiveIsDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue
 
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val items = listOf("Расписание", "Оценки", "Заметки", "Профиль")
@@ -1237,48 +1322,48 @@ fun MinimalistApp() {
             modifier = rootModifier
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-            if (bgMode == "Gallery" && bgImageUri != null) {
-                val imageModel = remember(bgImageUri) {
-                    val cleanPath = bgImageUri?.substringBefore("?")
+            if (effectiveBgMode == "Gallery" && effectiveBgImageUri != null) {
+                val imageModel = remember(effectiveBgImageUri) {
+                    val cleanPath = effectiveBgImageUri?.substringBefore("?")
                     val targetFile = if (cleanPath != null) java.io.File(cleanPath) else null
-                    if (targetFile != null && targetFile.exists()) targetFile else bgImageUri
+                    if (targetFile != null && targetFile.exists()) targetFile else effectiveBgImageUri
                 }
-                androidx.compose.runtime.key(bgImageUri) {
+                androidx.compose.runtime.key(effectiveBgImageUri) {
                     coil.compose.AsyncImage(
                         model = ImageRequest.Builder(context)
                             .data(imageModel)
-                            .memoryCacheKey(bgImageUri)
-                            .diskCacheKey(bgImageUri)
+                            .memoryCacheKey(effectiveBgImageUri)
+                            .diskCacheKey(effectiveBgImageUri)
                             .crossfade(false)
                             .memoryCachePolicy(coil.request.CachePolicy.DISABLED)
                             .diskCachePolicy(coil.request.CachePolicy.DISABLED)
                             .build(),
                         contentDescription = null,
-                        modifier = Modifier.fillMaxSize().let { if (bgBlur > 0f) it.blur((bgBlur * 50).dp) else it },
+                        modifier = Modifier.fillMaxSize().let { if (effectiveBgBlur > 0f) it.blur((effectiveBgBlur * 50).dp) else it },
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
                             buildBgColorMatrix(bgBrightness, bgContrast, bgSaturation, bgWarmth)
                         )
                     )
                 }
-                if (bgDim > 0f) {
-                    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = bgDim)))
+                if (effectiveBgDim > 0f) {
+                    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = effectiveBgDim)))
                 }
-            } else if (bgMode == "Solid" || (bgMode == "Gallery" && bgImageUri == null)) {
-                Box(modifier = Modifier.fillMaxSize().background(if (styleType == StyleType.Techno) Color.Transparent else actualBg))
+            } else if (effectiveBgMode == "Solid" || (effectiveBgMode == "Gallery" && effectiveBgImageUri == null)) {
+                Box(modifier = Modifier.fillMaxSize().background(if (isTechnoStyle) Color.Transparent else actualBg))
 
-            } else if (bgMode == "Gradient" && styleType != StyleType.Techno) {
-                DynamicGradientBackground(accentColor = MinAccent, bgColor = if (isDarkTheme) Color(0xFF101116) else Color(0xFFFAFAFA), isDarkTheme = isDarkTheme)
-                if (bgDim > 0f) {
-                    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = bgDim)))
+            } else if (effectiveBgMode == "Gradient" && !isTechnoStyle) {
+                DynamicGradientBackground(accentColor = MinAccent, bgColor = if (effectiveIsDarkTheme) Color(0xFF101116) else Color(0xFFFAFAFA), isDarkTheme = effectiveIsDarkTheme)
+                if (effectiveBgDim > 0f) {
+                    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = effectiveBgDim)))
                 }
             }
             // Techno: scanline overlay
-            if (styleType == StyleType.Techno) {
+            if (isTechnoStyle) {
                 ScanlineOverlay()
             }
             }
-            
+
             Scaffold(
                 bottomBar = {
                     if (navMode == NavigationMode.Buttons) {
@@ -1290,7 +1375,7 @@ fun MinimalistApp() {
                             contentAlignment = Alignment.BottomCenter
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                if (styleType == StyleType.Techno) {
+                                if (isTechnoStyle) {
                                     // ASCII terminal nav bar
                                     Row(
                                         modifier = Modifier
@@ -1391,7 +1476,7 @@ fun MinimalistApp() {
                                         }
                                     }
                                 } // end else (Minimal nav bar)
-                                if (styleType == StyleType.Minimal) {
+                                if (!isTechnoStyle) {
                                     Spacer(modifier = Modifier.height(8.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         items.indices.forEach { index ->
@@ -1455,18 +1540,133 @@ fun MinimalistApp() {
                             }
                         }
                     ) {
+                        val updateSplitProfile = { transform: (AppThemeProfile) -> AppThemeProfile ->
+                            if (activeSplitSlotIsDark) {
+                                val next = transform(splitDarkProfile)
+                                splitDarkProfile = next
+                                saveThemeProfile(sharedPreferences, "sys_dark_", next)
+                            } else {
+                                val next = transform(splitLightProfile)
+                                splitLightProfile = next
+                                saveThemeProfile(sharedPreferences, "sys_light_", next)
+                            }
+                        }
                         when (page) {
-                            0 -> MinScheduleScreen(MinBg, actualBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, isDarkTheme, selectedGroup, { selectedGroup = it }, selectedSubgroup, { selectedSubgroup = it; groupPrefs.edit().putInt("subgroup", it).apply() })
-                            1 -> MinMarksScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, isDarkTheme, onBack = {})
-                            2 -> MinNotesScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, selectedGroup = selectedGroup)
-                            3 -> MinProfileScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, isDarkTheme, MinAccent, particlesEnabled, particleSizeMultiplier, transitionsEnabled, transitionType, transitionSpeedMultiplier, fontFamily, textSizeMultiplier, bgMode, bgImageUri, bgBlur, bgDim, bgEmoji, customParticleColor, { isDarkTheme = !isDarkTheme; customPrimaryColor = null; customBackgroundColor = null; customParticleColor = null; sharedPreferences.edit().remove("customPrimaryColor").remove("customBackgroundColor").remove("customParticleColor").apply() }, { customPrimaryColor = it }, { particlesEnabled = it }, { particleSizeMultiplier = it }, { transitionsEnabled = it }, { transitionType = it }, { transitionSpeedMultiplier = it }, { fontFamily = it }, { textSizeMultiplier = it }, { customPrimaryColor = it }, { 
-                                customBackgroundColor = it
-                                if (it != null) {
-                                    isDarkTheme = it.luminance() < 0.5f
-                                }
-                            }, { bgMode = it }, { bgImageUri = it }, { bgBlur = it }, { bgDim = it }, { bgEmoji = it }, { customParticleColor = it }, { styleType = it },
-                            navMode = navMode,
-                            onNavModeChange = { navMode = it })
+                            0 -> MinScheduleScreen(MinBg, actualBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, effectiveIsDarkTheme, selectedGroup, { selectedGroup = it }, selectedSubgroup, { selectedSubgroup = it; groupPrefs.edit().putInt("subgroup", it).apply() })
+                            1 -> MinMarksScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, effectiveIsDarkTheme, onBack = {})
+                            2 -> MinNotesScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, selectedGroup = selectedGroup, isDarkTheme = effectiveIsDarkTheme)
+                            3 -> MinProfileScreen(
+                                MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary,
+                                effectiveIsDarkTheme, MinAccent, particlesEnabled, particleSizeMultiplier,
+                                transitionsEnabled, transitionType, transitionSpeedMultiplier, fontFamily,
+                                textSizeMultiplier, effectiveBgMode, effectiveBgImageUri, effectiveBgBlur,
+                                effectiveBgDim, bgEmoji, effectiveParticleColor,
+                                onThemeToggle = {
+                                    if (systemSplitThemeEnabled) {
+                                        updateSplitProfile { p ->
+                                            p.copy(
+                                                isDarkTheme = !p.isDarkTheme,
+                                                customPrimaryColor = -1,
+                                                customBackgroundColor = -1,
+                                                customParticleColor = -1
+                                            )
+                                        }
+                                    } else {
+                                        isDarkTheme = !isDarkTheme
+                                        customPrimaryColor = null
+                                        customBackgroundColor = null
+                                        customParticleColor = null
+                                        sharedPreferences.edit().remove("customPrimaryColor").remove("customBackgroundColor").remove("customParticleColor").apply()
+                                    }
+                                },
+                                onAccentChange = { c ->
+                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(customPrimaryColor = c.toArgb()) }
+                                    else customPrimaryColor = c
+                                },
+                                onParticlesToggle = { particlesEnabled = it },
+                                onParticleSizeChange = { particleSizeMultiplier = it },
+                                onTransitionsToggle = { transitionsEnabled = it },
+                                onTransitionTypeChange = { transitionType = it },
+                                onTransitionSpeedChange = { transitionSpeedMultiplier = it },
+                                onFontChange = { fontFamily = it },
+                                onTextSizeChange = { textSizeMultiplier = it },
+                                onPrimaryColorChange = { c ->
+                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(customPrimaryColor = c?.toArgb() ?: -1) }
+                                    else customPrimaryColor = c
+                                },
+                                onBackgroundColorChange = { c ->
+                                    if (systemSplitThemeEnabled) {
+                                        updateSplitProfile { p ->
+                                            p.copy(
+                                                customBackgroundColor = c?.toArgb() ?: -1,
+                                                isDarkTheme = if (c != null) c.luminance() < 0.5f else p.isDarkTheme
+                                            )
+                                        }
+                                    } else {
+                                        customBackgroundColor = c
+                                        if (c != null) isDarkTheme = c.luminance() < 0.5f
+                                    }
+                                },
+                                onBgModeChange = { m ->
+                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(bgMode = m) }
+                                    else bgMode = m
+                                },
+                                onBgImageUriChange = { uri ->
+                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(bgImageUri = uri) }
+                                    else bgImageUri = uri
+                                },
+                                onBgBlurChange = { b ->
+                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(bgBlur = b) }
+                                    else bgBlur = b
+                                },
+                                onBgDimChange = { d ->
+                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(bgDim = d) }
+                                    else bgDim = d
+                                },
+                                onBgEmojiChange = { bgEmoji = it },
+                                onParticleColorChange = { c ->
+                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(customParticleColor = c?.toArgb() ?: -1) }
+                                    else customParticleColor = c
+                                },
+                                onStyleChange = { st ->
+                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(styleType = st) }
+                                    else styleType = st
+                                },
+                                navMode = navMode,
+                                onNavModeChange = { navMode = it },
+                                systemSplitThemeEnabled = systemSplitThemeEnabled,
+                                editingSplitDarkSlot = activeSplitSlotIsDark,
+                                systemIsDark = systemIsDark,
+                                onSystemSplitThemeChange = { enabled ->
+                                    if (enabled && !sharedPreferences.getBoolean("sys_split_initialized", false)) {
+                                        val currentSnap = AppThemeProfile(
+                                            isDarkTheme = isDarkTheme,
+                                            customPrimaryColor = customPrimaryColor?.toArgb() ?: -1,
+                                            customBackgroundColor = customBackgroundColor?.toArgb() ?: -1,
+                                            customParticleColor = customParticleColor?.toArgb() ?: -1,
+                                            bgMode = bgMode,
+                                            bgImageUri = bgImageUri,
+                                            bgBlur = bgBlur,
+                                            bgDim = bgDim,
+                                            styleType = styleType
+                                        )
+                                        if (isDarkTheme) {
+                                            splitDarkProfile = currentSnap
+                                            splitLightProfile = AppThemeProfile(isDarkTheme = false)
+                                        } else {
+                                            splitLightProfile = currentSnap
+                                            splitDarkProfile = AppThemeProfile(isDarkTheme = true)
+                                        }
+                                        saveThemeProfile(sharedPreferences, "sys_dark_", splitDarkProfile)
+                                        saveThemeProfile(sharedPreferences, "sys_light_", splitLightProfile)
+                                        sharedPreferences.edit().putBoolean("sys_split_initialized", true).apply()
+                                    }
+                                    systemSplitThemeEnabled = enabled
+                                    sharedPreferences.edit().putBoolean("system_split_theme_enabled", enabled).apply()
+                                    editingSplitDarkSlot = if (enabled) systemIsDark else null
+                                },
+                                onEditingSplitSlotChange = { slot -> editingSplitDarkSlot = slot }
+                            )
                         }
                     }
                 }
@@ -1477,7 +1677,7 @@ fun MinimalistApp() {
             AppleTouchChargingAura(
                 touchOffset = touchChargeOffset,
                 progress = touchChargeAnim.value,
-                isDarkTheme = isDarkTheme,
+                isDarkTheme = effectiveIsDarkTheme,
                 accentColor = MinAccent
             )
 
@@ -1509,7 +1709,7 @@ fun MinimalistApp() {
                         }
                     }
                 },
-                isDarkTheme = isDarkTheme,
+                isDarkTheme = effectiveIsDarkTheme,
                 accentColor = MinAccent,
                 touchPosition = radialTouchPosition
             )
@@ -1519,7 +1719,7 @@ fun MinimalistApp() {
 
     val currentDensity = androidx.compose.ui.platform.LocalDensity.current
     val currentTypography = androidx.compose.material3.MaterialTheme.typography
-    val activeFontFamily = if (styleType == StyleType.Techno) vt323FontFamily else fontFamily
+    val activeFontFamily = if (isTechnoStyle) vt323FontFamily else fontFamily
     val appTypography = androidx.compose.material3.Typography(
         displayLarge = currentTypography.displayLarge.copy(fontFamily = activeFontFamily),
         displayMedium = currentTypography.displayMedium.copy(fontFamily = activeFontFamily),
@@ -1539,13 +1739,13 @@ fun MinimalistApp() {
     )
 
     CompositionLocalProvider(
-        LocalStyleType provides styleType,
+        LocalStyleType provides effectiveStyleType,
         androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density = currentDensity.density, fontScale = currentDensity.fontScale * textSizeMultiplier),
         androidx.compose.material3.LocalTextStyle provides androidx.compose.material3.LocalTextStyle.current.copy(fontFamily = activeFontFamily)
     ) {
         androidx.compose.material3.MaterialTheme(typography = appTypography) {
             Box(modifier = Modifier.fillMaxSize()) {
-                if (styleType == StyleType.Techno) {
+                if (isTechnoStyle) {
                     MatrixRainLayer { appContent() }
                 } else {
                     appContent()
@@ -1559,12 +1759,17 @@ fun MinimalistApp() {
 }
 
 @Composable
-fun rememberDeviceTilt(onShake: (() -> Unit)? = null): Pair<Float, Float> {
+fun rememberDeviceTilt(enabled: Boolean = true, onShake: (() -> Unit)? = null): Pair<Float, Float> {
     val context = androidx.compose.ui.platform.LocalContext.current
     var rawTiltX by remember { mutableStateOf(0f) }
     var rawTiltY by remember { mutableStateOf(0f) }
 
-    DisposableEffect(Unit) {
+    DisposableEffect(enabled) {
+        if (!enabled) {
+            rawTiltX = 0f
+            rawTiltY = 0f
+            return@DisposableEffect onDispose {}
+        }
         val sensorManager = context.getSystemService(android.content.Context.SENSOR_SERVICE) as? android.hardware.SensorManager
         val sensor = sensorManager?.getDefaultSensor(android.hardware.Sensor.TYPE_ACCELEROMETER)
         
@@ -1701,6 +1906,54 @@ private sealed class WeeklyScheduleRow(open val dayIdx: Int) {
     data class EmptyDay(override val dayIdx: Int) : WeeklyScheduleRow(dayIdx)
 }
 
+private sealed class FullWeeklyRow(open val weekNum: Int, open val dayOfWeek: Int) {
+    data class WeekHeader(override val weekNum: Int, override val dayOfWeek: Int) : FullWeeklyRow(weekNum, dayOfWeek)
+    data class DayHeader(
+        override val weekNum: Int,
+        override val dayOfWeek: Int,
+        val dayTitle: String,
+        val isTodayDay: Boolean
+    ) : FullWeeklyRow(weekNum, dayOfWeek)
+    data class LessonRow(
+        override val weekNum: Int,
+        override val dayOfWeek: Int,
+        val lesson: Lesson,
+        val isTodayDay: Boolean
+    ) : FullWeeklyRow(weekNum, dayOfWeek)
+}
+
+private fun getBsuirWeekForDateString(dateStr: String?): Int? {
+    val clean = dateStr?.trim()?.take(10) ?: return null
+    val parts = clean.split('.')
+    if (parts.size != 3) return null
+    val d = parts[0].toIntOrNull() ?: return null
+    val m = parts[1].toIntOrNull() ?: return null
+    val y = parts[2].toIntOrNull() ?: return null
+    return try {
+        val cal = java.util.Calendar.getInstance().apply {
+            set(y, m - 1, d, 12, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        var dow = cal.get(java.util.Calendar.DAY_OF_WEEK) - 1
+        if (dow == 0) dow = 7
+        val sep1Year = if (m - 1 < java.util.Calendar.AUGUST) y - 1 else y
+        val sep1Cal = java.util.Calendar.getInstance().apply {
+            set(sep1Year, java.util.Calendar.SEPTEMBER, 1, 12, 0, 0)
+            set(java.util.Calendar.MILLISECOND, 0)
+        }
+        var sep1Dow = sep1Cal.get(java.util.Calendar.DAY_OF_WEEK) - 1
+        if (sep1Dow == 0) sep1Dow = 7
+        sep1Cal.add(java.util.Calendar.DAY_OF_MONTH, -(sep1Dow - 1))
+        val targetMonday = (cal.clone() as java.util.Calendar).apply {
+            add(java.util.Calendar.DAY_OF_MONTH, -(dow - 1))
+        }
+        val diffWeeks = ((targetMonday.timeInMillis - sep1Cal.timeInMillis) / (7L * 24 * 60 * 60 * 1000)).toInt()
+        ((diffWeeks % 4 + 4) % 4) + 1
+    } catch (_: Exception) {
+        null
+    }
+}
+
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTextSecondary: Color, MinAccent: Color, isDarkTheme: Boolean, selectedGroup: String, onGroupSelected: (String) -> Unit, selectedSubgroup: Int, onSubgroupChange: (Int) -> Unit, displayTitle: String? = null) {
@@ -1732,6 +1985,43 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     val context = androidx.compose.ui.platform.LocalContext.current
     val dataManager = remember { DataManager(context) }
     val prefs = remember { context.getSharedPreferences("group_prefs", android.content.Context.MODE_PRIVATE) }
+    var groupHistory by remember {
+        mutableStateOf<List<String>>(
+            run {
+                val orderedJson = prefs.getString("group_history_ordered", null)
+                if (!orderedJson.isNullOrBlank()) {
+                    try {
+                        val arr = org.json.JSONArray(orderedJson)
+                        (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() } }
+                    } catch (_: Exception) {
+                        prefs.getStringSet("group_history", emptySet())?.toList() ?: emptyList()
+                    }
+                } else {
+                    prefs.getStringSet("group_history", emptySet())?.toList() ?: emptyList()
+                }
+            }
+        )
+    }
+    fun saveHistory(newList: List<String>) {
+        val trimmed = newList.distinct().take(6)
+        groupHistory = trimmed
+        val arr = org.json.JSONArray()
+        trimmed.forEach { arr.put(it) }
+        prefs.edit()
+            .putString("group_history_ordered", arr.toString())
+            .putStringSet("group_history", trimmed.toSet())
+            .apply()
+    }
+    var defaultScheduleTarget by remember {
+        mutableStateOf(prefs.getString("default_schedule_target", null)?.takeIf { it.isNotBlank() })
+    }
+    fun toggleDefaultSchedule(target: String) {
+        val next = if (defaultScheduleTarget.equals(target, ignoreCase = true)) null else target
+        defaultScheduleTarget = next
+        prefs.edit().apply {
+            if (next == null) remove("default_schedule_target") else putString("default_schedule_target", next)
+        }.apply()
+    }
     val schedulePrefs = remember { context.getSharedPreferences("schedule_prefs", android.content.Context.MODE_PRIVATE) }
     var isDateRailVisible by remember { mutableStateOf(schedulePrefs.getBoolean("date_rail_visible", true)) }
     val appDisplayPrefs = remember { context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
@@ -1741,6 +2031,12 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     var weeklyScrollScheduleEnabled by remember {
         mutableStateOf(appDisplayPrefs.getBoolean("weekly_scroll_schedule_enabled", false))
     }
+    var fullWeeklyScheduleEnabled by remember {
+        mutableStateOf(appDisplayPrefs.getBoolean("full_weekly_schedule_enabled", false))
+    }
+    var accelerometerEnabled by remember {
+        mutableStateOf(appDisplayPrefs.getBoolean("accelerometer_enabled", true))
+    }
     DisposableEffect(appDisplayPrefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
             when (key) {
@@ -1749,6 +2045,12 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 }
                 "weekly_scroll_schedule_enabled" -> {
                     weeklyScrollScheduleEnabled = sp.getBoolean("weekly_scroll_schedule_enabled", false)
+                }
+                "full_weekly_schedule_enabled" -> {
+                    fullWeeklyScheduleEnabled = sp.getBoolean("full_weekly_schedule_enabled", false)
+                }
+                "accelerometer_enabled" -> {
+                    accelerometerEnabled = sp.getBoolean("accelerometer_enabled", true)
                 }
             }
         }
@@ -1769,9 +2071,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     val scheduleListState = androidx.compose.foundation.lazy.rememberLazyListState()
     var lessons by remember(effectiveGroup, scheduleRefreshTrigger) {
         val localTarget = dataManager.getLessonsForTarget(effectiveGroup)
-        val initial = if (localTarget.isNotEmpty()) localTarget else if (inlineTeacherData == null) dataManager.getLessons() else emptyList()
-        mutableStateOf(initial)
+        mutableStateOf(localTarget)
     }
+    var isScheduleLoadError by remember(effectiveGroup, scheduleRefreshTrigger) { mutableStateOf(false) }
     var isSessionMode by remember { mutableStateOf(false) }
     var sessionExams by remember(effectiveGroup) { mutableStateOf(dataManager.getExams(effectiveGroup)) }
     var sessionPeriod by remember(effectiveGroup) { mutableStateOf(dataManager.getSessionPeriod(effectiveGroup)) }
@@ -1909,6 +2211,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     }
 
     LaunchedEffect(effectiveGroup, scheduleRefreshTrigger) {
+        isScheduleLoadError = false
         try {
             BsuirApi.initCache(context)
             val realLoginGrp = prefs.getString("login_group", null)?.takeIf { it.isNotBlank() && it != "114001" }
@@ -1968,6 +2271,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
             val (newLessons, parsedExams) = parseScheduleResponse(response)
 
             if (response != null) {
+                isScheduleLoadError = false
                 val startEx = response.startExamsDate ?: ""
                 val endEx = response.endExamsDate ?: ""
                 dataManager.saveSessionPeriod(targetGrp, startEx, endEx)
@@ -1981,6 +2285,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
             }
 
             if (newLessons.isNotEmpty()) {
+                isScheduleLoadError = false
                 dataManager.saveLessonsForTarget(targetGrp, newLessons)
                 lessons = newLessons
                 // Pre-warm teacher schedules in background and store in device memory for offline use
@@ -1993,48 +2298,101 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     } catch (e: Exception) { /* ignore */ }
                 }
             } else if (lessons.isEmpty()) {
-                val cached = dataManager.getLessonsForTarget(targetGrp).ifEmpty { dataManager.getLessons() }
+                val cached = dataManager.getLessonsForTarget(targetGrp)
                 lessons = cached
+                if (response == null && cached.isEmpty() && sessionExams.isEmpty()) {
+                    isScheduleLoadError = true
+                }
             }
         } catch (e: Exception) {
             e.printStackTrace()
+            if (lessons.isEmpty() && sessionExams.isEmpty()) {
+                isScheduleLoadError = true
+            }
         } finally {
             isScheduleRefreshing = false
         }
     }
 
     var currentTimeMillis by remember { mutableStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            currentTimeMillis = System.currentTimeMillis()
-            kotlinx.coroutines.delay(1000L)
-        }
-    }
 
-    // Фоновое обновление постоянного уведомления текущей пары (Live Activity)
-    LaunchedEffect(currentTimeMillis, lessons, selectedSubgroup) {
-        try {
+    // Умный таймер: тикает каждую секунду только пока реально идут пары сегодня,
+    // между парами спит до следующей пары/минуты, а ночью или в выходной не тратит ресурсы.
+    LaunchedEffect(lessons, selectedSubgroup) {
+        var wasLiveNotifActive = LiveClassNotificationManager.isEnabled(context)
+        while (true) {
+            val nowMillis = System.currentTimeMillis()
+            currentTimeMillis = nowMillis
+
             val todayInfo = getBsuirWeekForCalendarDay(7) // день = 7 это сегодня
             val todayDow = todayInfo.first
             val todayWeek = todayInfo.second
-            val cal = java.util.Calendar.getInstance()
+            val cal = java.util.Calendar.getInstance().apply { timeInMillis = nowMillis }
             val todayStr = "%02d.%02d.%04d".format(
                 cal.get(java.util.Calendar.DAY_OF_MONTH),
                 cal.get(java.util.Calendar.MONTH) + 1,
                 cal.get(java.util.Calendar.YEAR)
             )
+            val nowSec = (cal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + cal.get(java.util.Calendar.MINUTE)) * 60 + cal.get(java.util.Calendar.SECOND)
 
             val todayLessons = lessons.filter {
-                (it.subgroup == 0 || it.subgroup == selectedSubgroup || selectedSubgroup == 0) &&
-                it.dayOfWeek == todayDow &&
-                (it.weeks.isEmpty() || it.weeks.contains(todayWeek)) &&
-                (it.isAnnouncement || isLessonActiveOnDate(it.dateLesson, it.startLessonDate, it.endLessonDate, todayStr))
+                !isExamOrConsultation(it) &&
+                    (it.subgroup == 0 || it.subgroup == selectedSubgroup || selectedSubgroup == 0) &&
+                    it.dayOfWeek == todayDow &&
+                    (it.weeks.isEmpty() || it.weeks.contains(todayWeek)) &&
+                    (it.isAnnouncement || isLessonActiveOnDate(it.dateLesson, it.startLessonDate, it.endLessonDate, todayStr))
             }.distinctBy {
                 "${it.startTime}|${it.endTime}|${it.title}|${it.lessonType}|${it.subgroup}|${it.auditory}|${it.note.orEmpty()}|${it.isAnnouncement}"
             }
 
-            LiveClassNotificationManager.updateLiveNotification(context, todayLessons)
-        } catch (_: Exception) {}
+            val parsedRanges = todayLessons.mapNotNull { l ->
+                try {
+                    val s = l.startTime.split(":").map { it.trim().toInt() }
+                    val e = l.endTime.split(":").map { it.trim().toInt() }
+                    (s[0] * 60 + s[1]) * 60 to (e[0] * 60 + e[1]) * 60
+                } catch (_: Exception) {
+                    null
+                }
+            }
+
+            val liveNotifEnabled = LiveClassNotificationManager.isEnabled(context)
+            if (liveNotifEnabled) {
+                wasLiveNotifActive = true
+                try {
+                    LiveClassNotificationManager.updateLiveNotification(context, todayLessons)
+                } catch (_: Exception) {}
+            } else if (wasLiveNotifActive) {
+                wasLiveNotifActive = false
+                try {
+                    LiveClassNotificationManager.cancelNotification(context)
+                } catch (_: Exception) {}
+            }
+
+            if (parsedRanges.isEmpty()) {
+                // Сегодня пар нет (например, воскресенье или каникулы) — спим до смены суток
+                val msUntilMidnight = ((24 * 3600 - nowSec + 5) * 1000L).coerceAtLeast(60_000L)
+                kotlinx.coroutines.delay(msUntilMidnight)
+                continue
+            }
+
+            val hasActiveClassNow = parsedRanges.any { (s, e) -> nowSec in s until e }
+            if (hasActiveClassNow) {
+                kotlinx.coroutines.delay(1000L)
+                continue
+            }
+
+            val nextStartSec = parsedRanges.filter { it.first > nowSec }.minOfOrNull { it.first }
+            if (nextStartSec != null) {
+                // До следующей пары (или до первой пары утром): не тикаем каждую секунду
+                val msUntilNext = ((nextStartSec - nowSec) * 1000L).coerceAtLeast(1000L)
+                val maxSleepMs = if (liveNotifEnabled) 15_000L else 60_000L
+                kotlinx.coroutines.delay(minOf(msUntilNext, maxSleepMs))
+            } else {
+                // Все пары на сегодня уже закончились — спим до полуночи
+                val msUntilMidnight = ((24 * 3600 - nowSec + 5) * 1000L).coerceAtLeast(60_000L)
+                kotlinx.coroutines.delay(msUntilMidnight)
+            }
+        }
     }
 
     val filteredSessionExams = remember(sessionExams) {
@@ -2168,6 +2526,127 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     val weeklyRows = weeklyScheduleData.first
     val weeklyDayToItemIndex = weeklyScheduleData.second
 
+    val fullWeeklyScheduleData = remember(lessons, selectedSubgroup, fullWeeklyScheduleEnabled) {
+        if (!fullWeeklyScheduleEnabled) {
+            emptyList<FullWeeklyRow>() to emptyMap<Pair<Int, Int>, Int>()
+        } else {
+            val todayInfo = getBsuirWeekForCalendarDay(7)
+            val todayDow = todayInfo.first
+            val todayWeek = todayInfo.second
+            val dayNames = mapOf(
+                1 to "Понедельник",
+                2 to "Вторник",
+                3 to "Среда",
+                4 to "Четверг",
+                5 to "Пятница",
+                6 to "Суббота"
+            )
+            val rows = mutableListOf<FullWeeklyRow>()
+            val pairToLazyIdx = mutableMapOf<Pair<Int, Int>, Int>()
+            var lazyIdx = 1 // 0 is the top header item in LazyColumn
+
+            for (weekNum in 1..4) {
+                val weekHeaderIdx = lazyIdx
+                var firstActiveDowInWeek: Int? = null
+                val weekDayEntries = mutableListOf<Pair<Int, List<Lesson>>>()
+
+                for (dow in 1..6) {
+                    val dayLessons = lessons.filter { lesson ->
+                        (lesson.subgroup == 0 || lesson.subgroup == selectedSubgroup || selectedSubgroup == 0) &&
+                            lesson.dayOfWeek == dow &&
+                            if (!lesson.dateLesson.isNullOrBlank()) {
+                                getBsuirWeekForDateString(lesson.dateLesson) == weekNum
+                            } else {
+                                lesson.weeks.isEmpty() || lesson.weeks.contains(weekNum)
+                            }
+                    }.distinctBy {
+                        "${it.startTime}|${it.endTime}|${it.title}|${it.lessonType}|${it.subgroup}|${it.auditory}|${it.note.orEmpty()}|${it.isAnnouncement}"
+                    }.sortedBy {
+                        lessonStartTimeMinutes(it.startTime)
+                    }
+                    if (dayLessons.isNotEmpty()) {
+                        if (firstActiveDowInWeek == null) firstActiveDowInWeek = dow
+                        weekDayEntries.add(dow to dayLessons)
+                    }
+                }
+
+                if (weekDayEntries.isNotEmpty()) {
+                    val headerDow = firstActiveDowInWeek ?: 1
+                    rows.add(FullWeeklyRow.WeekHeader(weekNum = weekNum, dayOfWeek = headerDow))
+                    lazyIdx++
+
+                    weekDayEntries.forEachIndexed { idxInWeek, (dow, dayLessons) ->
+                        pairToLazyIdx[weekNum to dow] = if (idxInWeek == 0) weekHeaderIdx else lazyIdx
+                        val isTodayDay = (weekNum == todayWeek && dow == todayDow)
+                        rows.add(
+                            FullWeeklyRow.DayHeader(
+                                weekNum = weekNum,
+                                dayOfWeek = dow,
+                                dayTitle = dayNames[dow] ?: "",
+                                isTodayDay = isTodayDay
+                            )
+                        )
+                        lazyIdx++
+
+                        dayLessons.forEach { l ->
+                            rows.add(
+                                FullWeeklyRow.LessonRow(
+                                    weekNum = weekNum,
+                                    dayOfWeek = dow,
+                                    lesson = l,
+                                    isTodayDay = isTodayDay
+                                )
+                            )
+                            lazyIdx++
+                        }
+                    }
+
+                    // Fill any empty days (including Sunday) in this week to nearest day in this week
+                    val presentDows = weekDayEntries.map { it.first }
+                    for (dow in 1..7) {
+                        if (!pairToLazyIdx.containsKey(weekNum to dow)) {
+                            val nearestDow = presentDows.firstOrNull { it >= dow } ?: presentDows.last()
+                            pairToLazyIdx[weekNum to dow] = pairToLazyIdx[weekNum to nearestDow] ?: weekHeaderIdx
+                        }
+                    }
+                }
+            }
+
+            // Fallback mapping for any week without lessons
+            if (rows.isNotEmpty()) {
+                for (weekNum in 1..4) {
+                    for (dow in 1..7) {
+                        if (!pairToLazyIdx.containsKey(weekNum to dow)) {
+                            pairToLazyIdx[weekNum to dow] = 1
+                        }
+                    }
+                }
+            }
+
+            rows.toList() to pairToLazyIdx.toMap()
+        }
+    }
+    val fullWeeklyRows = fullWeeklyScheduleData.first
+    val fullWeeklyPairToItemIndex = fullWeeklyScheduleData.second
+
+    val railWeekDowToDayIndices = remember {
+        val map = mutableMapOf<Pair<Int, Int>, MutableList<Int>>()
+        for (idx in 0..90) {
+            val (dow, weekNum) = getBsuirWeekForCalendarDay(idx)
+            map.getOrPut(weekNum to dow) { mutableListOf() }.add(idx)
+        }
+        map.mapValues { it.value.toList() }
+    }
+
+    fun findRailDayIndexForFullWeek(weekNum: Int, dow: Int, anchorIdx: Int): Int {
+        val candidates = railWeekDowToDayIndices[weekNum to dow].orEmpty()
+        if (candidates.isEmpty()) return anchorIdx
+        return candidates.minWithOrNull(
+            compareBy<Int> { kotlin.math.abs(it - anchorIdx) }
+                .thenBy { if (it >= 7) 0 else 1 }
+        ) ?: anchorIdx
+    }
+
     LaunchedEffect(weeklyScrollScheduleEnabled, isSessionMode, weeklyRows) {
         if (weeklyScrollScheduleEnabled && !isSessionMode && weeklyRows.isNotEmpty()) {
             snapshotFlow { scheduleListState.firstVisibleItemIndex to scheduleListState.isScrollInProgress }
@@ -2186,6 +2665,31 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         }
     }
 
+    LaunchedEffect(fullWeeklyScheduleEnabled, isSessionMode, fullWeeklyRows) {
+        if (fullWeeklyScheduleEnabled && !isSessionMode && fullWeeklyRows.isNotEmpty()) {
+            snapshotFlow { scheduleListState.firstVisibleItemIndex to scheduleListState.isScrollInProgress }
+                .collect { (firstIdx, isScrolling) ->
+                    if (isScrolling && !isProgrammaticScroll) {
+                        val visibleRow = if (firstIdx <= 0) {
+                            fullWeeklyRows.firstOrNull()
+                        } else {
+                            fullWeeklyRows.getOrNull((firstIdx - 1).coerceIn(0, fullWeeklyRows.lastIndex))
+                        }
+                        if (visibleRow != null) {
+                            val targetDayIdx = findRailDayIndexForFullWeek(
+                                weekNum = visibleRow.weekNum,
+                                dow = visibleRow.dayOfWeek,
+                                anchorIdx = selectedDayIndex
+                            )
+                            if (targetDayIdx != selectedDayIndex) {
+                                selectedDayIndex = targetDayIdx
+                            }
+                        }
+                    }
+                }
+        }
+    }
+
     LaunchedEffect(weeklyScrollScheduleEnabled) {
         if (weeklyScrollScheduleEnabled) {
             selectedDayIndex = 7
@@ -2193,12 +2697,40 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         }
     }
 
+    LaunchedEffect(fullWeeklyScheduleEnabled, fullWeeklyRows) {
+        if (fullWeeklyScheduleEnabled) {
+            scheduleListState.scrollToItem(0)
+            val firstRow = fullWeeklyRows.firstOrNull()
+            if (firstRow != null) {
+                val upcomingCandidates = railWeekDowToDayIndices[firstRow.weekNum to firstRow.dayOfWeek].orEmpty()
+                val startRailIdx = upcomingCandidates.firstOrNull { it >= 7 }
+                    ?: upcomingCandidates.firstOrNull()
+                    ?: 7
+                selectedDayIndex = startRailIdx
+            } else {
+                selectedDayIndex = 7
+            }
+        }
+    }
+
     var selectedLessonForSheet by remember { mutableStateOf<Lesson?>(null) }
     var noteLessonToAdd by remember { mutableStateOf<Lesson?>(null) }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val (tiltX, tiltY) = rememberDeviceTilt(onShake = {
+    val (tiltX, tiltY) = rememberDeviceTilt(enabled = accelerometerEnabled, onShake = {
         selectedDayIndex = 7
-        if (weeklyScrollScheduleEnabled && !isSessionMode) {
+        if (fullWeeklyScheduleEnabled && !isSessionMode) {
+            val todayInfo = getBsuirWeekForCalendarDay(7)
+            val targetDow = if (todayInfo.first == 7) 1 else todayInfo.first
+            val targetLazyIdx = fullWeeklyPairToItemIndex[todayInfo.second to targetDow] ?: 1
+            isProgrammaticScroll = true
+            scheduleScrollScope.launch {
+                try {
+                    scheduleListState.animateScrollToItem(targetLazyIdx)
+                } finally {
+                    isProgrammaticScroll = false
+                }
+            }
+        } else if (weeklyScrollScheduleEnabled && !isSessionMode) {
             isProgrammaticScroll = true
             scheduleScrollScope.launch {
                 try {
@@ -2311,23 +2843,6 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 val context2 = androidx.compose.ui.platform.LocalContext.current
                 var expanded by remember { mutableStateOf(false) }
                 var inputText by remember(selectedGroup) { mutableStateOf(selectedGroup) }
-                var groupHistory by remember {
-                    mutableStateOf<List<String>>(
-                        run {
-                            val orderedJson = prefs.getString("group_history_ordered", null)
-                            if (!orderedJson.isNullOrBlank()) {
-                                try {
-                                    val arr = org.json.JSONArray(orderedJson)
-                                    (0 until arr.length()).mapNotNull { i -> arr.optString(i).takeIf { it.isNotBlank() } }
-                                } catch (_: Exception) {
-                                    prefs.getStringSet("group_history", emptySet())?.toList() ?: emptyList()
-                                }
-                            } else {
-                                prefs.getStringSet("group_history", emptySet())?.toList() ?: emptyList()
-                            }
-                        }
-                    )
-                }
                 var groupAliases by remember {
                     mutableStateOf<Map<String, String>>(
                         try {
@@ -2347,17 +2862,6 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 var renamingGroupTarget by remember { mutableStateOf<String?>(null) }
                 var renameAliasInput by remember { mutableStateOf("") }
 
-                fun saveHistory(newList: List<String>) {
-                    val trimmed = newList.distinct().take(6)
-                    groupHistory = trimmed
-                    val arr = org.json.JSONArray()
-                    trimmed.forEach { arr.put(it) }
-                    prefs.edit()
-                        .putString("group_history_ordered", arr.toString())
-                        .putStringSet("group_history", trimmed.toSet())
-                        .apply()
-                }
-
                 fun saveGroupAlias(groupNum: String, alias: String) {
                     val clean = alias.trim()
                     val updated = groupAliases.toMutableMap()
@@ -2369,66 +2873,49 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 }
 
                 // Header row: group number or teacher name + back button
-                if (inlineTeacherData != null) {
+                val headerTitle = remember(effectiveTitle, selectedGroup, allEmployees, groupHistory) {
+                    if (!effectiveTitle.isNullOrBlank()) {
+                        effectiveTitle
+                    } else if (selectedGroup.any { it.isLetter() }) {
+                        val fromList = allEmployees.firstOrNull { it.urlId.equals(selectedGroup, ignoreCase = true) }?.fullName?.takeIf { it.isNotBlank() }
+                        val fromCache = BsuirApi.getCachedEmployeeSchedule(selectedGroup)?.employeeDto?.fullName?.takeIf { it.isNotBlank() }
+                        val fromHistory = groupHistory.firstOrNull { it.startsWith("teacher:$selectedGroup|") }?.substringAfter("|")?.takeIf { it.isNotBlank() }
+                        fromList ?: fromCache ?: fromHistory ?: selectedGroup
+                    } else {
+                        selectedGroup
+                    }
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null
+                        ) { expanded = !expanded },
+                    contentAlignment = Alignment.Center
+                ) {
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
-                        androidx.compose.material3.IconButton(
-                            onClick = { inlineTeacherData = null },
-                            modifier = Modifier.size(36.dp)
-                        ) {
-                            Icon(
-                                Icons.Outlined.KeyboardArrowLeft,
-                                contentDescription = "Назад к группе",
-                                tint = MinAccent,
-                                modifier = Modifier.size(28.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(6.dp))
                         Text(
-                            text = inlineTeacherData!!.second,
-                            fontSize = 24.sp,
+                            text = if (styleType == StyleType.Techno) "> ${headerTitle}_" else headerTitle,
+                            fontSize = if (headerTitle.length > 12) 24.sp else 33.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = MinTextPrimary,
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
                             maxLines = 1,
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                    }
-                } else {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .clickable(
-                                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
-                                indication = null
-                            ) { expanded = !expanded },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Text(
-                                text = if (styleType == StyleType.Techno) "> ${effectiveTitle ?: selectedGroup}_" else (effectiveTitle ?: selectedGroup),
-                                fontSize = 33.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MinTextPrimary,
-                                textAlign = androidx.compose.ui.text.style.TextAlign.Center,
-                                maxLines = 1,
-                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Icon(
-                                imageVector = if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-                                contentDescription = null,
-                                tint = MinTextSecondary,
-                                modifier = Modifier.size(26.dp)
-                            )
-                        }
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Icon(
+                            imageVector = if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = null,
+                            tint = MinTextSecondary,
+                            modifier = Modifier.size(26.dp)
+                        )
                     }
                 }
 
@@ -2483,9 +2970,26 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 onDone = {
                                     val cleanInput = inputText.trim()
                                     if (cleanInput.isNotBlank()) {
+                                        val matchedGroup = allGroups.firstOrNull { it.name.equals(cleanInput, ignoreCase = true) }?.name
+                                        val matchedEmp = if (matchedGroup == null) {
+                                            allEmployees.firstOrNull {
+                                                it.fullName.equals(cleanInput, ignoreCase = true) ||
+                                                it.urlId.equals(cleanInput, ignoreCase = true) ||
+                                                it.lastName.equals(cleanInput, ignoreCase = true) ||
+                                                it.fullName.contains(cleanInput, ignoreCase = true)
+                                            }
+                                        } else null
                                         inlineTeacherData = null
-                                        onGroupSelected(cleanInput)
-                                        saveHistory(listOf(cleanInput) + groupHistory)
+                                        if (matchedEmp != null && !matchedEmp.urlId.isNullOrBlank()) {
+                                            val eUrl = matchedEmp.urlId
+                                            val eName = matchedEmp.fullName
+                                            onGroupSelected(eUrl)
+                                            saveHistory(listOf("teacher:$eUrl|$eName") + groupHistory.filter { it != eName })
+                                        } else {
+                                            val finalTarget = matchedGroup ?: cleanInput
+                                            onGroupSelected(finalTarget)
+                                            saveHistory(listOf(finalTarget) + groupHistory)
+                                        }
                                         expanded = false
                                     }
                                 }
@@ -2568,7 +3072,10 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable {
                                             AppHapticManager.playClick()
-                                            inlineTeacherData = eUrlId to eFullName
+                                            inlineTeacherData = null
+                                            val target = eUrlId.ifBlank { eFullName }
+                                            inputText = eFullName
+                                            onGroupSelected(target)
                                             val historyToken = if (eUrlId.isNotBlank()) "teacher:$eUrlId|$eFullName" else eFullName
                                             saveHistory(listOf(historyToken) + groupHistory.filter { it != eFullName })
                                             expanded = false
@@ -2625,6 +3132,8 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                     if (matchedEmp != null) (matchedEmp.urlId!! to matchedEmp.fullName) else null
                                 }
                                 val isTeacherEntry = teacherParts != null
+                                val entryTarget = teacherParts?.first ?: entry
+                                val isDefaultEntry = !defaultScheduleTarget.isNullOrBlank() && defaultScheduleTarget.equals(entryTarget, ignoreCase = true)
                                 val displayPrimary = teacherParts?.second ?: entry
                                 val groupAlias = if (!isTeacherEntry) groupAliases[entry] else null
 
@@ -2634,11 +3143,12 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable {
                                             AppHapticManager.playClick()
+                                            inlineTeacherData = null
                                             if (teacherParts != null) {
-                                                inlineTeacherData = teacherParts.first to teacherParts.second
+                                                inputText = teacherParts.second
+                                                onGroupSelected(teacherParts.first)
                                                 saveHistory(listOf(entry) + groupHistory)
                                             } else {
-                                                inlineTeacherData = null
                                                 inputText = entry
                                                 onGroupSelected(entry)
                                                 saveHistory(listOf(entry) + groupHistory)
@@ -2678,6 +3188,20 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                             )
                                         }
                                     }
+                                    IconButton(
+                                        onClick = {
+                                            AppHapticManager.playClick()
+                                            toggleDefaultSchedule(entryTarget)
+                                        },
+                                        modifier = Modifier.size(26.dp)
+                                    ) {
+                                        Icon(
+                                            if (isDefaultEntry) Icons.Outlined.Star else Icons.Outlined.StarOutline,
+                                            contentDescription = if (isDefaultEntry) "Убрать по умолчанию" else "Сделать по умолчанию",
+                                            tint = if (isDefaultEntry) (if (styleType == StyleType.Techno) Color(0xFF00FF41) else Color(0xFFFFB300)) else MinTextSecondary.copy(alpha = 0.65f),
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
                                     if (!isTeacherEntry) {
                                         IconButton(
                                             onClick = {
@@ -2697,6 +3221,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                     }
                                     IconButton(
                                         onClick = {
+                                            if (isDefaultEntry) {
+                                                toggleDefaultSchedule(entryTarget)
+                                            }
                                             saveHistory(groupHistory.filter { it != entry })
                                         },
                                         modifier = Modifier.size(26.dp)
@@ -2865,7 +3392,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                         verticalArrangement = Arrangement.Center
                     ) {
                         Text(
-                            text = "Экзамены не найдены",
+                            text = if (isScheduleLoadError) "Ошибка загрузки" else "Экзамены не найдены",
                             color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else MinTextPrimary,
                             fontSize = 24.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -2873,7 +3400,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             textAlign = TextAlign.Center
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        val statusText = if (sessionPeriod.first.isNotBlank() && sessionPeriod.second.isNotBlank()) {
+                        val statusText = if (isScheduleLoadError) {
+                            "Не удалось загрузить расписание.\nПроверьте подключение к интернету"
+                        } else if (sessionPeriod.first.isNotBlank() && sessionPeriod.second.isNotBlank()) {
                             "Сессия: с ${sessionPeriod.first} по ${sessionPeriod.second}\nРасписание ещё не опубликовано деканатом"
                         } else {
                             "Для выбранной группы нет назначенных экзаменов"
@@ -2886,6 +3415,24 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null,
                             textAlign = TextAlign.Center
                         )
+                        if (isScheduleLoadError) {
+                            Spacer(modifier = Modifier.height(16.dp))
+                            androidx.compose.material3.Button(
+                                onClick = {
+                                    AppHapticManager.playClick()
+                                    scheduleRefreshTrigger++
+                                },
+                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                    containerColor = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.2f) else MinAccent
+                                )
+                            ) {
+                                Text(
+                                    text = "Повторить",
+                                    color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else Color.White,
+                                    fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null
+                                )
+                            }
+                        }
                     }
                 }
             } else {
@@ -2912,7 +3459,203 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                     AppHapticManager.playClick()
                                     selectedLessonForSheet = exam
                                 },
-                                onTeacherClick = { urlId, name -> inlineTeacherData = urlId to name }
+                                onTeacherClick = { urlId, name ->
+                                    inlineTeacherData = null
+                                    onGroupSelected(urlId)
+                                    saveHistory(listOf("teacher:$urlId|$name") + groupHistory.filter { it != name })
+                                }
+                            )
+                        }
+                    }
+                }
+            }
+        } else if (isScheduleLoadError && lessons.isEmpty()) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 60.dp, start = 20.dp, end = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "Ошибка загрузки",
+                        color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else MinTextPrimary,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Не удалось загрузить расписание.\nПроверьте подключение к интернету",
+                        color = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.7f) else MinTextSecondary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    androidx.compose.material3.Button(
+                        onClick = {
+                            AppHapticManager.playClick()
+                            scheduleRefreshTrigger++
+                        },
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.2f) else MinAccent
+                        )
+                    ) {
+                        Text(
+                            text = "Повторить",
+                            color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else Color.White,
+                            fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null
+                        )
+                    }
+                }
+            }
+        } else if (fullWeeklyScheduleEnabled) {
+            if (fullWeeklyRows.isEmpty()) {
+                item {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 60.dp, start = 20.dp, end = 20.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.Center
+                    ) {
+                        Text(
+                            "Отличный день",
+                            color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else MinTextPrimary,
+                            fontSize = 24.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(
+                            "Пар не найдено",
+                            color = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.7f) else MinTextSecondary,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null,
+                            textAlign = TextAlign.Center
+                        )
+                    }
+                }
+            } else {
+                items(fullWeeklyRows.size) { rowIdx ->
+                    when (val row = fullWeeklyRows[rowIdx]) {
+                        is FullWeeklyRow.WeekHeader -> {
+                            val weekLabel = "${row.weekNum} учебная неделя"
+                            val weekDisplay = if (styleType == StyleType.Techno) "> ${weekLabel.uppercase()}_" else weekLabel
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = if (rowIdx == 0) 4.dp else 18.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                HorizontalDivider(
+                                    modifier = Modifier.weight(1f),
+                                    color = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.35f) else MinBorder
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(AppleTokens.RadiusPill))
+                                        .background(
+                                            if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.12f)
+                                            else MinAccent.copy(alpha = if (isDarkTheme) 0.16f else 0.10f)
+                                        )
+                                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = weekDisplay,
+                                        fontSize = if (styleType == StyleType.Techno) 15.sp else 12.5.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else MinAccent,
+                                        fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null
+                                    )
+                                }
+                                HorizontalDivider(
+                                    modifier = Modifier.weight(1f),
+                                    color = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.35f) else MinBorder
+                                )
+                            }
+                        }
+                        is FullWeeklyRow.DayHeader -> {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp, bottom = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "${row.dayTitle} · ${row.weekNum} нед.",
+                                    fontSize = if (styleType == StyleType.Techno) 20.sp else 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else if (row.isTodayDay) MinAccent else MinTextPrimary,
+                                    fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null
+                                )
+                                if (row.isTodayDay) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(AppleTokens.RadiusPill))
+                                            .background(MinAccent.copy(alpha = if (isDarkTheme) 0.18f else 0.12f))
+                                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Сегодня",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MinAccent
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        is FullWeeklyRow.LessonRow -> {
+                            val displayLesson = if (row.isTodayDay) {
+                                val nowCal = java.util.Calendar.getInstance().apply { timeInMillis = currentTimeMillis }
+                                val nowTotalSeconds = (nowCal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + nowCal.get(java.util.Calendar.MINUTE)) * 60 + nowCal.get(java.util.Calendar.SECOND)
+                                applyActiveStateForToday(row.lesson, nowTotalSeconds)
+                            } else {
+                                row.lesson
+                            }
+                            val matchedDayIdx = remember(row.weekNum, row.dayOfWeek, selectedDayIndex) {
+                                findRailDayIndexForFullWeek(row.weekNum, row.dayOfWeek, selectedDayIndex)
+                            }
+                            val matchedNotePreview = remember(allScheduleNotes, displayLesson.title, row.isTodayDay) {
+                                val forSubject = allScheduleNotes.filter { it.subject.equals(displayLesson.title, ignoreCase = true) }
+                                val pinned = forSubject.firstOrNull { it.isPinned }
+                                pinned?.text
+                            }
+                            MinLessonCard(
+                                lesson = displayLesson,
+                                MinTextPrimary = MinTextPrimary,
+                                MinTextSecondary = MinTextSecondary,
+                                MinBorder = MinBorder,
+                                MinAccent = MinAccent,
+                                MinCardBg = MinCardBg,
+                                hasNotes = subjectsWithNotes.contains(displayLesson.title),
+                                notePreview = matchedNotePreview,
+                                isDarkTheme = isDarkTheme,
+                                currentTimeMillis = currentTimeMillis,
+                                showInlineProgress = showInlineLessonProgress,
+                                onClick = {
+                                    AppHapticManager.playClick()
+                                    selectedDayIndex = matchedDayIdx
+                                    selectedLessonForSheet = displayLesson
+                                },
+                                onLongClick = {
+                                    selectedDayIndex = matchedDayIdx
+                                    noteLessonToAdd = displayLesson
+                                },
+                                onTeacherClick = { urlId, name ->
+                                    inlineTeacherData = null
+                                    onGroupSelected(urlId)
+                                    saveHistory(listOf("teacher:$urlId|$name") + groupHistory.filter { it != name })
+                                }
                             )
                         }
                     }
@@ -3034,7 +3777,11 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 selectedDayIndex = row.dayIdx
                                 noteLessonToAdd = displayLesson
                             },
-                            onTeacherClick = { urlId, name -> inlineTeacherData = urlId to name }
+                            onTeacherClick = { urlId, name ->
+                                    inlineTeacherData = null
+                                    onGroupSelected(urlId)
+                                    saveHistory(listOf("teacher:$urlId|$name") + groupHistory.filter { it != name })
+                                }
                         )
                     }
                 }
@@ -3119,7 +3866,11 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 selectedLessonForSheet = lesson
                             },
                             onLongClick = { noteLessonToAdd = lesson },
-                            onTeacherClick = { urlId, name -> inlineTeacherData = urlId to name }
+                            onTeacherClick = { urlId, name ->
+                                    inlineTeacherData = null
+                                    onGroupSelected(urlId)
+                                    saveHistory(listOf("teacher:$urlId|$name") + groupHistory.filter { it != name })
+                                }
                         )
                     }
                 }
@@ -3448,7 +4199,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             color = if (lesson.teacherUrlId.isNotBlank()) MinAccent else androidx.compose.ui.graphics.Color.White,
                             textAlign = TextAlign.Center,
                             modifier = if (lesson.teacherUrlId.isNotBlank()) Modifier.clickable {
-                                inlineTeacherData = lesson.teacherUrlId to tName
+                                inlineTeacherData = null
+                                onGroupSelected(lesson.teacherUrlId)
+                                saveHistory(listOf("teacher:${lesson.teacherUrlId}|$tName") + groupHistory.filter { it != tName })
                                 selectedLessonForSheet = null
                             } else Modifier
                         )
@@ -3740,7 +4493,23 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 onDaySelected = { index ->
                     selectedDayIndex = index
                     AppHapticManager.playClick()
-                    if (weeklyScrollScheduleEnabled && !isSessionMode) {
+                    if (fullWeeklyScheduleEnabled && !isSessionMode) {
+                        val (rawDow, rawWeek) = getBsuirWeekForCalendarDay(index)
+                        val (targetDow, targetWeek) = if (rawDow == 7) {
+                            getBsuirWeekForCalendarDay((index + 1).coerceAtMost(90))
+                        } else {
+                            rawDow to rawWeek
+                        }
+                        val targetLazyIdx = fullWeeklyPairToItemIndex[targetWeek to targetDow] ?: 1
+                        isProgrammaticScroll = true
+                        scheduleScrollScope.launch {
+                            try {
+                                scheduleListState.animateScrollToItem(targetLazyIdx)
+                            } finally {
+                                isProgrammaticScroll = false
+                            }
+                        }
+                    } else if (weeklyScrollScheduleEnabled && !isSessionMode) {
                         val targetLazyIdx = weeklyDayToItemIndex[index] ?: 1
                         isProgrammaticScroll = true
                         scheduleScrollScope.launch {
@@ -4268,7 +5037,8 @@ fun MinLessonCard(
             }
         }
 
-            if (showInlineProgress && lesson.isActive && !isExamOrConsultation(lesson)) {
+            val isInfoLesson = lesson.isAnnouncement || lesson.lessonType.equals("Инфо", ignoreCase = true)
+            if (showInlineProgress && lesson.isActive && !isExamOrConsultation(lesson) && !isInfoLesson) {
                 val inlineBreakdown = remember(currentTimeMillis, lesson.startTime, lesson.endTime, lesson.progress) {
                     try {
                         val nowCal = java.util.Calendar.getInstance().apply { timeInMillis = currentTimeMillis }
@@ -4732,7 +5502,8 @@ data class Note(
     val isPinned: Boolean = false,
     val lessonType: String = "",
     val attachments: List<NoteAttachment> = emptyList(),
-    val calendarEventId: Long? = null
+    val calendarEventId: Long? = null,
+    val reminderAtMillis: Long? = null
 )
 
 data class AcademicMarkInfo(
@@ -4740,12 +5511,30 @@ data class AcademicMarkInfo(
     val taskNumber: Int? = null,
     val lessonType: String? = null,
     val dateString: String? = null,
-    val controlPoint: String? = null
+    val controlPoint: String? = null,
+    val lessonId: Int? = null
 )
 
 data class AcademicPercentageMarkInfo(
     val date: String = "",
     val number: Double = 0.0
+)
+
+data class AcademicOmissionInfo(
+    val lessonType: String = "",
+    val date: String = "",
+    val hours: Int = 0
+)
+
+data class AcademicDeadlineEntry(
+    val date: String = "",
+    val taskNumber: Int? = null
+)
+
+data class AcademicDeadlineInfo(
+    val totalLabs: Int? = null,
+    val submittedLabs: Int = 0,
+    val deadlines: List<AcademicDeadlineEntry>? = emptyList()
 )
 
 private fun normalizeAcademicLessonType(rawAbbrev: String?): String? {
@@ -4763,6 +5552,93 @@ private fun normalizeAcademicLessonType(rawAbbrev: String?): String? {
     }
 }
 
+private fun normalizeAcademicDateKey(rawDate: String?): String {
+    val clean = rawDate?.trim()?.take(10) ?: ""
+    val dotParts = clean.split('.')
+    return if (dotParts.size == 3 && dotParts[2].length == 4) {
+        "${dotParts[2]}-${dotParts[1].padStart(2, '0')}-${dotParts[0].padStart(2, '0')}"
+    } else {
+        clean
+    }
+}
+
+private fun formatAcademicDisplayDate(rawDate: String?): String {
+    val clean = rawDate?.trim()?.take(10) ?: ""
+    val dashParts = clean.split('-')
+    return if (dashParts.size == 3 && dashParts[0].length == 4) {
+        "${dashParts[2].padStart(2, '0')}.${dashParts[1].padStart(2, '0')}.${dashParts[0]}"
+    } else {
+        clean
+    }
+}
+
+private data class ParsedDisrespectfulOmission(
+    val subjectId: Int,
+    val subjectAbbrev: String,
+    val lessonType: String,
+    val dateKey: String,
+    val displayDate: String,
+    val hours: Int
+)
+
+private fun parseDisrespectfulOmissionsJson(rawJson: String?): List<ParsedDisrespectfulOmission> {
+    if (rawJson.isNullOrBlank()) return emptyList()
+    return try {
+        val trimmed = rawJson.trim()
+        val arr = when {
+            trimmed.startsWith("[") -> org.json.JSONArray(trimmed)
+            trimmed.startsWith("{") -> {
+                val rootObj = org.json.JSONObject(trimmed)
+                rootObj.optJSONArray("omissions")
+                    ?: rootObj.optJSONArray("omissionDtoList")
+                    ?: rootObj.optJSONArray("items")
+                    ?: org.json.JSONArray()
+            }
+            else -> org.json.JSONArray()
+        }
+        buildList {
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val hrs = obj.optInt("hours", obj.optInt("omissionCount", obj.optInt("count", 0)))
+                if (hrs <= 0) continue
+                val dateRaw = obj.optString("date", obj.optString("dateString", "")).takeIf { it != "null" } ?: ""
+                val subjObj = obj.optJSONObject("subject")
+                val subjId = subjObj?.optInt("id", -1) ?: obj.optInt("subjectId", -1)
+                val subjAbbrev = subjObj?.optString("abbrev", "")?.takeIf { it != "null" } ?: ""
+                val ltRaw = obj.optString("lessonTypeAbbrev", "").takeIf { it != "null" } ?: ""
+                val normType = normalizeAcademicLessonType(ltRaw) ?: ltRaw.trim()
+                add(
+                    ParsedDisrespectfulOmission(
+                        subjectId = subjId,
+                        subjectAbbrev = subjAbbrev.trim(),
+                        lessonType = normType,
+                        dateKey = normalizeAcademicDateKey(dateRaw),
+                        displayDate = formatAcademicDisplayDate(dateRaw),
+                        hours = hrs
+                    )
+                )
+            }
+        }
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+private fun parseDeadlineTimestamp(date: String): Long =
+    runCatching {
+        java.text.SimpleDateFormat("dd.MM.yyyy", java.util.Locale.ROOT).apply {
+            isLenient = false
+        }.parse(date.trim())?.time
+    }.getOrNull() ?: Long.MAX_VALUE
+
+private fun startOfTodayTimestamp(): Long = java.util.Calendar.getInstance().run {
+    set(java.util.Calendar.HOUR_OF_DAY, 0)
+    set(java.util.Calendar.MINUTE, 0)
+    set(java.util.Calendar.SECOND, 0)
+    set(java.util.Calendar.MILLISECOND, 0)
+    timeInMillis
+}
+
 data class AcademicSubjectProgress(
     val id: Int? = null,
     val name: String,
@@ -4772,8 +5648,351 @@ data class AcademicSubjectProgress(
     val marks: List<AcademicMarkInfo> = emptyList(),
     val averageMark: Double? = null,
     val hasLabs: Boolean = totalLabs > 0,
-    val percentageMarks: List<AcademicPercentageMarkInfo> = emptyList()
+    val percentageMarks: List<AcademicPercentageMarkInfo> = emptyList(),
+    val lessonTypes: List<String>? = emptyList(),
+    val omissions: List<AcademicOmissionInfo>? = emptyList(),
+    val deadlineInfo: AcademicDeadlineInfo? = null
 )
+
+@OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+@Composable
+private fun AcademicSubjectDetailDialog(
+    subj: AcademicSubjectProgress,
+    minCardBg: Color,
+    minBorder: Color,
+    minTextPrimary: Color,
+    minTextSecondary: Color,
+    currentAccent: Color,
+    isDarkTheme: Boolean,
+    onDismiss: () -> Unit
+) {
+    val popupBg = if (minCardBg.alpha < 0.9f) {
+        if (isDarkTheme) AppleTokens.Tile2 else AppleTokens.CanvasWhite
+    } else {
+        minCardBg
+    }
+    val errorColor = if (isDarkTheme) Color(0xFFF44336) else Color(0xFFB71C1C)
+    val typeOrder = listOf("ЛР", "ПЗ", "ЛК", "СЕМ", "КП", "Конс")
+    val allTypesList = remember(subj) {
+        val rawTypes = subj.lessonTypes.orEmpty().ifEmpty {
+            subj.marks.mapNotNull { normalizeAcademicLessonType(it.lessonType) ?: it.lessonType }.distinct()
+        }
+        rawTypes.distinct().sortedBy { type ->
+            val idx = typeOrder.indexOf(type)
+            if (idx >= 0) idx else 99
+        }
+    }
+    val omissionsList = subj.omissions.orEmpty()
+    val percentageList = subj.percentageMarks.orEmpty()
+    val deadlineInfo = subj.deadlineInfo
+    val hasAnySection = subj.marks.isNotEmpty() || omissionsList.isNotEmpty() || percentageList.isNotEmpty() || deadlineInfo != null
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(elevation = if (isDarkTheme) 24.dp else 12.dp, shape = RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(24.dp))
+                .background(popupBg)
+                .border(1.dp, minBorder, RoundedCornerShape(24.dp))
+                .padding(22.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = subj.name.ifBlank { subj.abbrev },
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = minTextPrimary
+                    )
+                    if (allTypesList.isNotEmpty() || subj.averageMark != null) {
+                        androidx.compose.foundation.layout.FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            allTypesList.forEach { t ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(if (isDarkTheme) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.06f))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = t,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = minTextPrimary
+                                    )
+                                }
+                            }
+                            subj.averageMark?.let { avg ->
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .background(currentAccent.copy(alpha = 0.14f))
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = "Ср. ${String.format(java.util.Locale.US, "%.2f", avg)}",
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = currentAccent
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.Close,
+                        contentDescription = "Закрыть",
+                        tint = minTextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            HorizontalDivider(color = minBorder.copy(alpha = 0.6f), thickness = 1.dp)
+
+            if (subj.marks.isNotEmpty()) {
+                val marksByType = remember(subj.marks) {
+                    subj.marks.groupBy { m ->
+                        normalizeAcademicLessonType(m.lessonType)
+                            ?: if ((m.taskNumber ?: 0) > 0) "ЛР" else "Другое"
+                    }.entries.sortedBy { entry ->
+                        val idx = typeOrder.indexOf(entry.key)
+                        if (idx >= 0) idx else 99
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Отметки",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = minTextSecondary
+                    )
+                    marksByType.forEach { (typeKey, marksInType) ->
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = typeKey,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = currentAccent
+                            )
+                            val lessonGroups = marksInType.groupBy { m ->
+                                if (m.lessonId != null) "id:${m.lessonId}" else "dt:${m.dateString.orEmpty()}"
+                            }.values
+                            lessonGroups.forEach { lessonMarks ->
+                                val dateText = lessonMarks.firstOrNull()?.dateString?.takeIf { it.isNotBlank() } ?: "Без даты"
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = dateText,
+                                        fontSize = 14.sp,
+                                        color = minTextSecondary,
+                                        modifier = Modifier.padding(end = 12.dp)
+                                    )
+                                    androidx.compose.foundation.layout.FlowRow(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        lessonMarks.forEach { m ->
+                                            val markTint = gradebookMarkColor(m.mark.toString(), minTextSecondary, isDarkTheme)
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(markTint.copy(alpha = 0.14f))
+                                                    .border(1.dp, markTint.copy(alpha = 0.35f), RoundedCornerShape(8.dp))
+                                                    .padding(horizontal = 9.dp, vertical = 4.dp),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Text(
+                                                    text = m.mark.toString(),
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = markTint
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (omissionsList.isNotEmpty()) {
+                if (subj.marks.isNotEmpty()) {
+                    HorizontalDivider(color = minBorder.copy(alpha = 0.6f), thickness = 1.dp)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Пропуски",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = minTextSecondary
+                    )
+                    omissionsList.forEach { omission ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = listOf(omission.lessonType, omission.date).filter { it.isNotBlank() }.joinToString(" · "),
+                                fontSize = 14.sp,
+                                color = minTextPrimary
+                            )
+                            Text(
+                                text = "${omission.hours}ч",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = errorColor
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (percentageList.isNotEmpty()) {
+                if (subj.marks.isNotEmpty() || omissionsList.isNotEmpty()) {
+                    HorizontalDivider(color = minBorder.copy(alpha = 0.6f), thickness = 1.dp)
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(7.dp))
+                            .background(currentAccent.copy(alpha = 0.14f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = "КПР",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = currentAccent
+                        )
+                    }
+                    percentageList.forEach { pMark ->
+                        val pctStr = if (pMark.number % 1.0 == 0.0) {
+                            pMark.number.toInt().toString()
+                        } else {
+                            pMark.number.toString()
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = pMark.date.ifBlank { "Этап" },
+                                fontSize = 14.sp,
+                                color = minTextSecondary
+                            )
+                            Text(
+                                text = "$pctStr%",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = minTextPrimary
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (deadlineInfo != null) {
+                if (subj.marks.isNotEmpty() || omissionsList.isNotEmpty() || percentageList.isNotEmpty()) {
+                    HorizontalDivider(color = minBorder.copy(alpha = 0.6f), thickness = 1.dp)
+                }
+                val todayStart = remember { startOfTodayTimestamp() }
+                val sortedDeadlines = remember(deadlineInfo) {
+                    deadlineInfo.deadlines.orEmpty().sortedBy { parseDeadlineTimestamp(it.date) }
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Дедлайны",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = minTextSecondary
+                    )
+                    Text(
+                        text = deadlineInfo.totalLabs?.let { total ->
+                            "ЛР: ${deadlineInfo.submittedLabs}/$total"
+                        } ?: "Сдано ЛР: ${deadlineInfo.submittedLabs}",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = minTextPrimary
+                    )
+                    if (sortedDeadlines.isEmpty()) {
+                        Text(
+                            text = "Преподаватель не указал дедлайны или количество ЛР",
+                            fontSize = 13.sp,
+                            color = errorColor
+                        )
+                    } else {
+                        sortedDeadlines.forEach { deadline ->
+                            val isOverdue = parseDeadlineTimestamp(deadline.date) < todayStart
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.Top
+                            ) {
+                                Text(
+                                    text = deadline.taskNumber?.let { "Задание $it" } ?: "",
+                                    fontSize = 14.sp,
+                                    color = minTextSecondary,
+                                    modifier = Modifier.weight(1f).padding(end = 12.dp)
+                                )
+                                Column(horizontalAlignment = Alignment.End) {
+                                    Text(
+                                        text = "Срок: ${deadline.date}",
+                                        fontSize = 14.sp,
+                                        color = minTextPrimary
+                                    )
+                                    if (isOverdue) {
+                                        Text(
+                                            text = "Просрочено",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = errorColor
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (!hasAnySection) {
+                Text(
+                    text = "Нет дополнительных данных по предмету",
+                    fontSize = 14.sp,
+                    color = minTextSecondary
+                )
+            }
+        }
+    }
+}
 
 @Composable
 fun AppleSegmentedControl(
@@ -4874,6 +6093,7 @@ fun MinMarksScreen(
     var searchQuery by remember { mutableStateOf("") }
     var isAuthorized by remember { mutableStateOf(false) }
     var currentGroup by remember { mutableStateOf("") }
+    var selectedSubjectForDialog by remember { mutableStateOf<AcademicSubjectProgress?>(null) }
 
     androidx.activity.compose.BackHandler { onBack() }
 
@@ -4951,6 +6171,24 @@ fun MinMarksScreen(
                             try {
                                 val ratingResp = com.example.schedule.BsuirApi.getPersonalRating(token, context)
                                 if (ratingResp?.subjects != null && ratingResp.subjects.isNotEmpty()) {
+                                    var disrespectfulRaw = prefs.getString("cached_disrespectful_omissions", null)
+                                    try {
+                                        val disReq = com.example.schedule.NetworkClient.buildGetRequest("https://iis.bsuir.by/api/v1/disrespectful-omissions-by-student", token)
+                                        com.example.schedule.NetworkClient.executeWithAuth(disReq, context).use { disResp ->
+                                            val disBody = disResp.body?.string()?.trim()
+                                            if (disResp.isSuccessful && !disBody.isNullOrBlank()) {
+                                                disrespectfulRaw = disBody
+                                                prefs.edit().putString("cached_disrespectful_omissions", disBody).apply()
+                                            }
+                                        }
+                                    } catch (_: Exception) {}
+                                    val disrespectfulOmissions = parseDisrespectfulOmissionsJson(disrespectfulRaw)
+                                    val lessonsById = ratingResp.subjects
+                                        .flatMap { it.lessonTypes.orEmpty() }
+                                        .flatMap { it.lessons.orEmpty() }
+                                        .filter { it.id != null }
+                                        .associateBy { it.id!! }
+
                                     val deadlinesMap = ratingResp.deadlines?.associate { (it.termHoursId ?: -1) to (it.taskCount ?: it.labCount ?: 0) } ?: emptyMap()
                                     val scheduleLessons = try {
                                         val dm = DataManager(context)
@@ -4994,6 +6232,32 @@ fun MinMarksScreen(
                                         }
                                         val submittedLabs = (if (submittedTasks.isNotEmpty()) submittedTasks.size else genericSubmitted).coerceAtMost(if (totalLabs > 0) totalLabs else 99)
 
+                                        val matchingDeadlineGroups = ratingResp.deadlines.orEmpty().filter { dl ->
+                                            labTypes.any { it.termHoursId == dl.termHoursId }
+                                        }
+                                        val hasLabLessons = labTypes.any { !it.lessons.isNullOrEmpty() }
+                                        val explicitLabCountZero = matchingDeadlineGroups.isNotEmpty() &&
+                                            matchingDeadlineGroups.all { (it.labCount ?: it.taskCount) == 0 }
+                                        val subjDeadlineInfo = if (hasLabLessons && !explicitLabCountZero) {
+                                            val apiTotalLabs = matchingDeadlineGroups
+                                                .mapNotNull { it.labCount ?: it.taskCount }
+                                                .maxOrNull()
+                                                ?.takeIf { it > 0 }
+                                            val deadlineEntries = matchingDeadlineGroups
+                                                .flatMap { it.deadlines.orEmpty() }
+                                                .mapNotNull { dl ->
+                                                    val lessonDate = lessonsById[dl.lessonId]?.dateString?.takeIf { it.isNotBlank() }
+                                                    lessonDate?.let { AcademicDeadlineEntry(date = it, taskNumber = dl.taskNumber) }
+                                                }
+                                            AcademicDeadlineInfo(
+                                                totalLabs = apiTotalLabs,
+                                                submittedLabs = submittedLabs,
+                                                deadlines = deadlineEntries
+                                            )
+                                        } else {
+                                            null
+                                        }
+
                                         val scheduleNonLabTypes = scheduleLessons
                                             .filter { sl ->
                                                 sl.title.trim().equals(sAbbrev.trim(), ignoreCase = true) ||
@@ -5004,6 +6268,14 @@ fun MinMarksScreen(
                                             .distinct()
 
                                         val marksList = mutableListOf<AcademicMarkInfo>()
+                                        val allSubjectTypes = linkedSetOf<String>()
+                                        val subjectOmissions = mutableListOf<AcademicOmissionInfo>()
+                                        val matchedOmissionKeys = mutableSetOf<Triple<String, String, String>>()
+                                        val subjOmissionsPool = disrespectfulOmissions.filter { om ->
+                                            (subj.id != null && om.subjectId == subj.id) ||
+                                                (om.subjectAbbrev.isNotBlank() && om.subjectAbbrev.equals(sAbbrev.trim(), ignoreCase = true))
+                                        }
+
                                         subj.lessonTypes?.forEach { lt ->
                                             val normAbbrev = normalizeAcademicLessonType(lt.abbrev)
                                             val ltId = lt.id ?: 0
@@ -5015,6 +6287,33 @@ fun MinMarksScreen(
                                                 ltId == 3 -> "СЕМ"
                                                 else -> "Другое"
                                             }
+                                            allSubjectTypes.add(resolvedType)
+
+                                            lt.lessons.orEmpty()
+                                                .groupBy { normalizeAcademicDateKey(it.dateString) }
+                                                .forEach { (dateKey, lessonsOnDate) ->
+                                                    if (dateKey.isNotBlank()) {
+                                                        val matchingOms = subjOmissionsPool.filter { om ->
+                                                            om.dateKey == dateKey &&
+                                                                (om.lessonType.equals(resolvedType, ignoreCase = true) ||
+                                                                    om.lessonType.equals(lt.abbrev?.trim().orEmpty(), ignoreCase = true))
+                                                        }
+                                                        val hoursSum = matchingOms.sumOf { it.hours }
+                                                        if (hoursSum > 0) {
+                                                            val targetLesson = lessonsOnDate.firstOrNull { (it.gradebookOmissions ?: 0) > 0 } ?: lessonsOnDate.first()
+                                                            subjectOmissions.add(
+                                                                AcademicOmissionInfo(
+                                                                    lessonType = resolvedType,
+                                                                    date = targetLesson.dateString?.takeIf { it.isNotBlank() } ?: formatAcademicDisplayDate(dateKey),
+                                                                    hours = hoursSum
+                                                                )
+                                                            )
+                                                            matchingOms.forEach { om ->
+                                                                matchedOmissionKeys.add(Triple(om.lessonType.uppercase(), om.dateKey, om.displayDate))
+                                                            }
+                                                        }
+                                                    }
+                                                }
 
                                             lt.lessons?.forEach { l ->
                                                 l.marks?.forEach { m ->
@@ -5027,13 +6326,30 @@ fun MinMarksScreen(
                                                                 taskNumber = m.taskNumber,
                                                                 lessonType = finalType,
                                                                 dateString = l.dateString,
-                                                                controlPoint = l.controlPoint
+                                                                controlPoint = l.controlPoint,
+                                                                lessonId = l.id
                                                             )
                                                         )
                                                     }
                                                 }
                                             }
                                         }
+
+                                        subjOmissionsPool
+                                            .filter { om -> Triple(om.lessonType.uppercase(), om.dateKey, om.displayDate) !in matchedOmissionKeys }
+                                            .groupBy { it.lessonType to it.displayDate }
+                                            .forEach { (key, list) ->
+                                                val totalHrs = list.sumOf { it.hours }
+                                                if (totalHrs > 0) {
+                                                    subjectOmissions.add(
+                                                        AcademicOmissionInfo(
+                                                            lessonType = key.first,
+                                                            date = key.second,
+                                                            hours = totalHrs
+                                                        )
+                                                    )
+                                                }
+                                            }
 
                                         val avg = if (marksList.isNotEmpty()) marksList.map { it.mark }.average() else null
                                         val sNameNorm = sName.trim()
@@ -5061,7 +6377,10 @@ fun MinMarksScreen(
                                             submittedLabs = submittedLabs,
                                             marks = marksList,
                                             averageMark = avg,
-                                            percentageMarks = subjPercentages
+                                            percentageMarks = subjPercentages,
+                                            lessonTypes = allSubjectTypes.toList(),
+                                            omissions = subjectOmissions,
+                                            deadlineInfo = subjDeadlineInfo
                                         )
                                     }
 
@@ -5195,15 +6514,11 @@ fun MinMarksScreen(
 
     LaunchedEffect(Unit) {
         loadData(false)
-        while (true) {
-            kotlinx.coroutines.delay(20_000L)
-            loadData(false)
-        }
     }
 
     val overallGpa = remember(subjectsList) {
-        val graded = subjectsList.mapNotNull { it.averageMark }
-        if (graded.isNotEmpty()) graded.average() else 0.0
+        val allMarks = subjectsList.flatMap { it.marks }.map { it.mark.toDouble() }
+        if (allMarks.isNotEmpty()) allMarks.average() else 0.0
     }
     val totalAssignedLabs = remember(subjectsList) {
         subjectsList.sumOf { it.totalLabs }
@@ -5567,6 +6882,7 @@ fun MinMarksScreen(
                         isDarkTheme = isDarkTheme,
                         cardBg = Color.Transparent,
                         cardBorder = Color.Transparent,
+                        onClick = { selectedSubjectForDialog = subj },
                         hasProductShadow = false
                     ) {
                         // Top row: Subject Title & Average Mark Pill
@@ -5825,6 +7141,19 @@ fun MinMarksScreen(
                 }
             }
         }
+        }
+
+        selectedSubjectForDialog?.let { subj ->
+            AcademicSubjectDetailDialog(
+                subj = subj,
+                minCardBg = MinCardBg,
+                minBorder = MinBorder,
+                minTextPrimary = appleTextPrimary,
+                minTextSecondary = appleTextSecondary,
+                currentAccent = appleAccent,
+                isDarkTheme = isDarkTheme,
+                onDismiss = { selectedSubjectForDialog = null }
+            )
         }
     }
 }
@@ -8025,118 +9354,432 @@ fun MinStudyScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: android
     )
 }
 
+private data class GradebookSubjectItem(
+    val subject: String,
+    val fullSubject: String,
+    val mark: String,
+    val displayMark: String,
+    val formOfControl: String,
+    val date: String,
+    val teacher: String,
+    val hours: String,
+    val credits: Int,
+    val retakesCount: Int,
+    val commonMark: Double?,
+    val commonRetakes: Double?
+)
+
+private data class GradebookSemesterItem(
+    val title: String,
+    val subjects: List<GradebookSubjectItem>
+)
+
+private fun gradebookMarkColor(
+    mark: String,
+    minTextSecondary: Color,
+    isDarkTheme: Boolean
+): Color = when {
+    mark.isBlank() || mark.startsWith("—") -> minTextSecondary
+    mark.lowercase() in listOf("9", "10", "зачет", "зачёт", "зач", "зач.") ->
+        if (isDarkTheme) Color(0xFF4CC38A) else Color(0xFF2E7D32)
+    mark in listOf("7", "8") ->
+        if (isDarkTheme) Color(0xFF2196F3) else Color(0xFF1565C0)
+    mark in listOf("4", "5", "6") ->
+        if (isDarkTheme) Color(0xFFFF9800) else Color(0xFFE65100)
+    else ->
+        if (isDarkTheme) Color(0xFFF44336) else Color(0xFFB71C1C)
+}
+
+private data class GradebookParsedData(
+    val averageMark: Double?,
+    val semesters: List<GradebookSemesterItem>
+)
+
+private fun parseGradebookBody(bodyStr: String): GradebookParsedData {
+    fun JSONObject.optCleanString(key: String): String {
+        if (isNull(key)) return ""
+        val value = optString(key, "").trim()
+        return if (value.equals("null", ignoreCase = true)) "" else value
+    }
+
+    fun JSONObject.optNullableDouble(key: String): Double? {
+        if (isNull(key)) return null
+        val value = optDouble(key, Double.NaN)
+        return if (value.isNaN()) null else value
+    }
+
+    fun parseMarksArray(marksArray: org.json.JSONArray): List<GradebookSubjectItem> {
+        val subjects = mutableListOf<GradebookSubjectItem>()
+        for (i in 0 until marksArray.length()) {
+            val markObj = marksArray.optJSONObject(i) ?: continue
+            val fullSubject = markObj.optCleanString("fullSubject")
+            val subject = markObj.optCleanString("subject").ifBlank { fullSubject }.ifBlank { "Неизвестно" }
+            val rawMark = markObj.optCleanString("mark")
+            val formOfControl = markObj.optCleanString("formOfControl")
+            val displayMark = if (rawMark.isBlank()) {
+                if (formOfControl.isNotBlank()) "— ($formOfControl)" else "—"
+            } else {
+                rawMark
+            }
+            subjects.add(
+                GradebookSubjectItem(
+                    subject = subject,
+                    fullSubject = fullSubject,
+                    mark = rawMark,
+                    displayMark = displayMark,
+                    formOfControl = formOfControl,
+                    date = markObj.optCleanString("date"),
+                    teacher = markObj.optCleanString("teacher"),
+                    hours = markObj.optCleanString("hours"),
+                    credits = if (markObj.isNull("credits")) 0 else markObj.optInt("credits", 0),
+                    retakesCount = if (markObj.isNull("retakesCount")) 0 else markObj.optInt("retakesCount", 0),
+                    commonMark = markObj.optNullableDouble("commonMark"),
+                    commonRetakes = markObj.optNullableDouble("commonRetakes")
+                )
+            )
+        }
+        return subjects
+    }
+
+    val jsonObj = JSONObject(bodyStr)
+    val parsedSemesters = mutableListOf<Pair<Int, GradebookSemesterItem>>()
+    val markPagesObj = jsonObj.optJSONObject("markPages")
+    val markPagesArr = jsonObj.optJSONArray("markPages")
+    if (markPagesObj != null) {
+        val keys = markPagesObj.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            val page = markPagesObj.optJSONObject(key) ?: continue
+            val marksArray = page.optJSONArray("marks") ?: org.json.JSONArray()
+            val semNum = key.toIntOrNull() ?: page.optInt("semester", 1)
+            parsedSemesters.add(semNum to GradebookSemesterItem("Семестр $semNum", parseMarksArray(marksArray)))
+        }
+    } else if (markPagesArr != null) {
+        for (i in 0 until markPagesArr.length()) {
+            val page = markPagesArr.optJSONObject(i) ?: continue
+            val semNum = page.optInt("semester", i + 1)
+            val marksArray = page.optJSONArray("marks") ?: org.json.JSONArray()
+            parsedSemesters.add(semNum to GradebookSemesterItem("Семестр $semNum", parseMarksArray(marksArray)))
+        }
+    }
+    val rootAverage = if (jsonObj.isNull("averageMark")) {
+        null
+    } else {
+        jsonObj.optDouble("averageMark", Double.NaN).takeIf { !it.isNaN() && it > 0.0 }
+    }
+    parsedSemesters.sortBy { it.first }
+    return GradebookParsedData(
+        averageMark = rootAverage,
+        semesters = parsedSemesters.map { it.second }
+    )
+}
+
+@Composable
+private fun GradebookDetailRow(
+    label: String,
+    value: String,
+    minTextPrimary: Color,
+    minTextSecondary: Color
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            color = minTextSecondary,
+            modifier = Modifier.padding(end = 12.dp)
+        )
+        Text(
+            text = value,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = minTextPrimary,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun GradebookSubjectDetailDialog(
+    item: GradebookSubjectItem,
+    minCardBg: Color,
+    minBorder: Color,
+    minTextPrimary: Color,
+    minTextSecondary: Color,
+    isDarkTheme: Boolean,
+    onDismiss: () -> Unit
+) {
+    val popupBg = if (minCardBg.alpha < 0.9f) {
+        if (isDarkTheme) AppleTokens.Tile2 else AppleTokens.CanvasWhite
+    } else {
+        minCardBg
+    }
+    val markTint = gradebookMarkColor(item.mark.ifBlank { item.displayMark }, minTextSecondary, isDarkTheme)
+    val errorColor = if (isDarkTheme) Color(0xFFF44336) else Color(0xFFB71C1C)
+    val hasExtraDetails = item.date.isNotBlank() ||
+        item.teacher.isNotBlank() ||
+        item.hours.isNotBlank() ||
+        item.credits != 0 ||
+        (item.commonMark != null && item.commonMark > 0.0) ||
+        item.commonRetakes != null ||
+        item.retakesCount > 0
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(elevation = if (isDarkTheme) 24.dp else 12.dp, shape = RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(24.dp))
+                .background(popupBg)
+                .border(1.dp, minBorder, RoundedCornerShape(24.dp))
+                .padding(22.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Text(
+                    text = item.fullSubject.ifBlank { item.subject },
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = minTextPrimary,
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                )
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(30.dp)
+                ) {
+                    Icon(
+                        Icons.Outlined.Close,
+                        contentDescription = "Закрыть",
+                        tint = minTextSecondary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(markTint.copy(alpha = 0.14f))
+                        .border(1.dp, markTint.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 16.dp, vertical = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = item.mark.ifBlank { "—" },
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = markTint
+                    )
+                }
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    if (item.formOfControl.isNotBlank()) {
+                        Text(
+                            text = item.formOfControl,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = minTextPrimary
+                        )
+                    }
+                    if (item.retakesCount > 0) {
+                        Text(
+                            text = "Пересдач: ${item.retakesCount}",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = errorColor
+                        )
+                    }
+                }
+            }
+
+            HorizontalDivider(color = minBorder.copy(alpha = 0.6f), thickness = 1.dp)
+
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                if (item.date.isNotBlank()) {
+                    GradebookDetailRow("Дата", item.date, minTextPrimary, minTextSecondary)
+                }
+                if (item.teacher.isNotBlank()) {
+                    GradebookDetailRow("Преподаватель", item.teacher, minTextPrimary, minTextSecondary)
+                }
+                if (item.hours.isNotBlank()) {
+                    GradebookDetailRow("Часов", item.hours, minTextPrimary, minTextSecondary)
+                }
+                if (item.credits != 0) {
+                    GradebookDetailRow("Зач. единиц", item.credits.toString(), minTextPrimary, minTextSecondary)
+                }
+                item.commonMark?.takeIf { it > 0.0 }?.let { avg ->
+                    GradebookDetailRow("Средний балл", String.format("%.2f", avg), minTextPrimary, minTextSecondary)
+                }
+                item.commonRetakes?.let { retakesProb ->
+                    val percent = kotlin.math.round(retakesProb * 10000.0) / 100.0
+                    GradebookDetailRow("Шанс пересдачи", "$percent%", minTextPrimary, minTextSecondary)
+                }
+                if (!hasExtraDetails) {
+                    Text(
+                        text = "Дополнительная информация отсутствует",
+                        fontSize = 14.sp,
+                        color = minTextSecondary
+                    )
+                }
+            }
+        }
+    }
+}
+
 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun MinGradebookScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: androidx.compose.ui.graphics.Color, MinBorder: androidx.compose.ui.graphics.Color, MinTextPrimary: androidx.compose.ui.graphics.Color, MinTextSecondary: androidx.compose.ui.graphics.Color, isDarkTheme: Boolean = true, onBack: () -> Unit) {
-    var semesters by remember { mutableStateOf<List<Pair<String, List<Pair<String, String>>>>>(emptyList()) }
+fun MinGradebookScreen(
+    MinBg: androidx.compose.ui.graphics.Color,
+    MinCardBg: androidx.compose.ui.graphics.Color,
+    MinBorder: androidx.compose.ui.graphics.Color,
+    MinTextPrimary: androidx.compose.ui.graphics.Color,
+    MinTextSecondary: androidx.compose.ui.graphics.Color,
+    isDarkTheme: Boolean = true,
+    currentAccent: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color(0xFF0A84FF),
+    onBack: () -> Unit
+) {
+    var semesters by remember { mutableStateOf<List<GradebookSemesterItem>>(emptyList()) }
+    var overallAverageMark by remember { mutableStateOf<Double?>(null) }
     var isLoading by remember { mutableStateOf(true) }
+    var isRefreshing by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
+    var selectedSubject by remember { mutableStateOf<GradebookSubjectItem?>(null) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
 
-    LaunchedEffect(Unit) {
+    suspend fun loadGradebook(isUserRefresh: Boolean) {
+        withContext(Dispatchers.Main) {
+            if (isUserRefresh) {
+                isRefreshing = true
+            } else if (semesters.isEmpty()) {
+                isLoading = true
+            }
+        }
+
         withContext(Dispatchers.IO) {
+            var hasCachedData = semesters.isNotEmpty()
             try {
                 val prefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
                 val token = prefs.getString("auth_token", null)
-                if (token == null) {
-                    errorMessage = "Необходима авторизация"
-                    isLoading = false
+
+                val cachedBody = prefs.getString("cached_gradebook", null)
+                    ?: prefs.getString("cached_profile", null)?.takeIf { it.contains("markPages") }
+                if (!cachedBody.isNullOrBlank()) {
+                    try {
+                        val cachedParsed = parseGradebookBody(cachedBody)
+                        hasCachedData = true
+                        withContext(Dispatchers.Main) {
+                            overallAverageMark = cachedParsed.averageMark
+                            semesters = cachedParsed.semesters
+                            errorMessage = null
+                            isLoading = false
+                        }
+                    } catch (_: Exception) {}
+                }
+
+                if (token.isNullOrBlank()) {
+                    withContext(Dispatchers.Main) {
+                        if (!hasCachedData) {
+                            errorMessage = "Необходима авторизация"
+                        }
+                        isLoading = false
+                        isRefreshing = false
+                    }
                     return@withContext
                 }
 
-                val parseBody = { bodyStr: String ->
-                    val jsonObj = org.json.JSONObject(bodyStr)
-                    val parsedSemesters = mutableListOf<Pair<Int, Pair<String, List<Pair<String, String>>>>>()
-                    fun parseMarksArray(marksArray: org.json.JSONArray): List<Pair<String, String>> {
-                        val subjects = mutableListOf<Pair<String, String>>()
-                        for (i in 0 until marksArray.length()) {
-                            val markObj = marksArray.optJSONObject(i) ?: continue
-                            val subject = markObj.optString("subject", markObj.optString("fullSubject", "Неизвестно"))
-                                .takeIf { it.isNotBlank() && it != "null" } ?: "Неизвестно"
-                            val rawMark = markObj.optString("mark", markObj.optString("commonMark", ""))
-                                .takeIf { it.isNotBlank() && it != "null" } ?: ""
-                            val formOfControl = markObj.optString("formOfControl", "")
-                                .takeIf { it.isNotBlank() && it != "null" } ?: ""
-                            val mark = if (rawMark.isBlank()) {
-                                if (formOfControl.isNotBlank()) "— ($formOfControl)" else "—"
-                            } else {
-                                rawMark
-                            }
-                            subjects.add(subject to mark)
-                        }
-                        return subjects
-                    }
-
-                    val markPagesObj = jsonObj.optJSONObject("markPages")
-                    val markPagesArr = jsonObj.optJSONArray("markPages")
-                    if (markPagesObj != null) {
-                        val keys = markPagesObj.keys()
-                        while (keys.hasNext()) {
-                            val key = keys.next()
-                            val page = markPagesObj.optJSONObject(key) ?: continue
-                            val marksArray = page.optJSONArray("marks") ?: org.json.JSONArray()
-                            val semNum = key.toIntOrNull() ?: page.optInt("semester", 1)
-                            parsedSemesters.add(semNum to ("Семестр $semNum" to parseMarksArray(marksArray)))
-                        }
-                    } else if (markPagesArr != null) {
-                        for (i in 0 until markPagesArr.length()) {
-                            val page = markPagesArr.optJSONObject(i) ?: continue
-                            val semNum = page.optInt("semester", i + 1)
-                            val marksArray = page.optJSONArray("marks") ?: org.json.JSONArray()
-                            parsedSemesters.add(semNum to ("Семестр $semNum" to parseMarksArray(marksArray)))
-                        }
-                    }
-                    parsedSemesters.sortBy { it.first }
-                    parsedSemesters.map { it.second }
-                }
-
-                val cachedBody = prefs.getString("cached_gradebook", null)
-                if (cachedBody != null) {
-                    withContext(Dispatchers.Main) {
-                        try {
-                            semesters = parseBody(cachedBody)
-                            errorMessage = null
-                            isLoading = false
-                        } catch (e: Exception) {}
-                    }
+                withContext(Dispatchers.Main) {
+                    isRefreshing = true
                 }
 
                 val request = com.example.schedule.NetworkClient.buildGetRequest("https://iis.bsuir.by/api/v1/markbook", token)
-
                 com.example.schedule.NetworkClient.executeWithAuth(request, context).use { response ->
                     val body = response.body?.string() ?: ""
-                    withContext(Dispatchers.Main) {
-                        if (response.isSuccessful && body.isNotBlank()) {
+                    if (response.isSuccessful && body.isNotBlank()) {
+                        try {
+                            val parsedData = parseGradebookBody(body)
                             prefs.edit().putString("cached_gradebook", body).apply()
-                            try {
-                                semesters = parseBody(body)
+                            withContext(Dispatchers.Main) {
+                                overallAverageMark = parsedData.averageMark
+                                semesters = parsedData.semesters
                                 errorMessage = null
                                 isLoading = false
-                            } catch (e: Exception) {
-                                if (cachedBody == null) {
+                                isRefreshing = false
+                            }
+                        } catch (e: Exception) {
+                            withContext(Dispatchers.Main) {
+                                if (!hasCachedData) {
                                     errorMessage = "Ошибка парсинга данных: ${e.message}"
+                                } else if (isUserRefresh) {
+                                    android.widget.Toast.makeText(context, "Ошибка обновления данных", android.widget.Toast.LENGTH_SHORT).show()
                                 }
                                 isLoading = false
+                                isRefreshing = false
                             }
+                        }
+                    } else {
+                        val errMsg = if (response.code in listOf(401, 403)) {
+                            "Сессия ИИС БГУИР устарела. Перезайдите в профиле."
                         } else {
-                            if (cachedBody == null) {
-                                errorMessage = if (response.code in listOf(401, 403)) {
-                                    "Сессия ИИС БГУИР устарела. Перезайдите в профиле."
-                                } else {
-                                    "Не удалось загрузить зачётку (код ${response.code})"
-                                }
+                            "Не удалось загрузить зачётку (код ${response.code})"
+                        }
+                        withContext(Dispatchers.Main) {
+                            if (!hasCachedData) {
+                                errorMessage = errMsg
+                            } else if (isUserRefresh) {
+                                android.widget.Toast.makeText(context, errMsg, android.widget.Toast.LENGTH_SHORT).show()
                             }
                             isLoading = false
+                            isRefreshing = false
                         }
                     }
                 }
             } catch (e: Exception) {
                 withContext(Dispatchers.Main) {
-                    errorMessage = "Ошибка сети: ${e.message}"
+                    if (!hasCachedData) {
+                        errorMessage = "Нет подключения к интернету"
+                    } else if (isUserRefresh) {
+                        android.widget.Toast.makeText(context, "Нет подключения к интернету", android.widget.Toast.LENGTH_SHORT).show()
+                    }
                     isLoading = false
+                    isRefreshing = false
                 }
             }
         }
+    }
+
+    LaunchedEffect(Unit) {
+        loadGradebook(isUserRefresh = false)
+    }
+
+    val refreshRotation = if (isRefreshing) {
+        val infiniteTransition = rememberInfiniteTransition(label = "gradebookRefresh")
+        val angle by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(850, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "gradebookRefreshAngle"
+        )
+        angle
+    } else {
+        0f
     }
 
     androidx.compose.foundation.lazy.LazyColumn(
@@ -8147,10 +9790,42 @@ fun MinGradebookScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: and
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(24.dp)
     ) {
         item {
-            Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                Icon(Icons.Outlined.KeyboardArrowLeft, contentDescription = "Назад", tint = MinTextPrimary, modifier = Modifier.size(32.dp).clickable { onBack() })
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                Icon(
+                    Icons.Outlined.KeyboardArrowLeft,
+                    contentDescription = "Назад",
+                    tint = MinTextPrimary,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onBack() }
+                )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("Зачетка", fontSize = 33.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MinTextPrimary)
+                Text(
+                    "Зачетка",
+                    fontSize = 33.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    color = MinTextPrimary,
+                    modifier = Modifier.weight(1f)
+                )
+                Icon(
+                    Icons.Outlined.Refresh,
+                    contentDescription = "Обновить",
+                    tint = if (isRefreshing) currentAccent else MinTextSecondary,
+                    modifier = Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .rotate(refreshRotation)
+                        .clickable {
+                            if (!isRefreshing) {
+                                AppHapticManager.playClick()
+                                scope.launch { loadGradebook(isUserRefresh = true) }
+                            }
+                        }
+                )
             }
             Spacer(modifier = Modifier.height(16.dp))
         }
@@ -8161,10 +9836,15 @@ fun MinGradebookScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: and
                     androidx.compose.material3.CircularProgressIndicator(color = MinTextPrimary)
                 }
             }
-        } else if (errorMessage != null) {
+        } else if (errorMessage != null && semesters.isEmpty()) {
             item {
                 Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                    Text(errorMessage ?: "", color = androidx.compose.ui.graphics.Color(0xFFF44336), fontSize = 18.sp)
+                    Text(
+                        errorMessage ?: "",
+                        color = androidx.compose.ui.graphics.Color(0xFFF44336),
+                        fontSize = 18.sp,
+                        textAlign = TextAlign.Center
+                    )
                 }
             }
         } else if (semesters.isEmpty()) {
@@ -8174,58 +9854,101 @@ fun MinGradebookScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: and
                 }
             }
         } else {
-            semesters.forEach { (semesterName, subjects) ->
+            val effectiveOverallAverage = overallAverageMark ?: semesters
+                .flatMap { it.subjects }
+                .mapNotNull { it.displayMark.toIntOrNull() }
+                .takeIf { it.isNotEmpty() }
+                ?.average()
+
+            if (effectiveOverallAverage != null && effectiveOverallAverage > 0.0) {
                 item {
-                    Text(semesterName, fontSize = 24.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MinTextPrimary)
+                    val overallAvgColor = if (isDarkTheme) {
+                        if (effectiveOverallAverage >= 8) Color(0xFF4CC38A)
+                        else if (effectiveOverallAverage >= 6) Color(0xFFFF9800)
+                        else Color(0xFFF44336)
+                    } else {
+                        if (effectiveOverallAverage >= 8) Color(0xFF2E7D32)
+                        else if (effectiveOverallAverage >= 6) Color(0xFFE65100)
+                        else Color(0xFFB71C1C)
+                    }
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Общий средний балл",
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MinTextPrimary
+                            )
+                            Text(
+                                String.format("%.2f", effectiveOverallAverage),
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = overallAvgColor
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(10.dp))
+                        HorizontalDivider(color = MinBorder.copy(alpha = 0.6f), thickness = 1.dp)
+                    }
+                }
+            }
+
+            semesters.forEach { semester ->
+                item {
+                    Text(semester.title, fontSize = 24.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MinTextPrimary)
                     Spacer(modifier = Modifier.height(12.dp))
-                    
+
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)
                     ) {
-                        subjects.forEachIndexed { index, (subject, mark) ->
+                        semester.subjects.forEachIndexed { index, item ->
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        AppHapticManager.playClick()
+                                        selectedSubject = item
+                                    }
+                                    .padding(horizontal = 4.dp, vertical = 8.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    subject,
+                                    item.subject,
                                     fontSize = 22.sp,
                                     fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                                     color = MinTextPrimary,
                                     modifier = Modifier.weight(1f)
                                 )
                                 Spacer(modifier = Modifier.width(16.dp))
-                                val markColor = when {
-                                    mark.startsWith("—") -> MinTextSecondary
-                                    mark in listOf("9", "10", "Зачет", "зач", "зач.") -> if (isDarkTheme) androidx.compose.ui.graphics.Color(0xFF4CC38A) else androidx.compose.ui.graphics.Color(0xFF2E7D32)
-                                    mark in listOf("7", "8") -> if (isDarkTheme) androidx.compose.ui.graphics.Color(0xFF2196F3) else androidx.compose.ui.graphics.Color(0xFF1565C0)
-                                    mark in listOf("4", "5", "6") -> if (isDarkTheme) androidx.compose.ui.graphics.Color(0xFFFF9800) else androidx.compose.ui.graphics.Color(0xFFE65100)
-                                    else -> if (isDarkTheme) androidx.compose.ui.graphics.Color(0xFFF44336) else androidx.compose.ui.graphics.Color(0xFFB71C1C)
-                                }
+                                val markColor = gradebookMarkColor(item.displayMark, MinTextSecondary, isDarkTheme)
                                 Text(
-                                    mark,
+                                    item.displayMark,
                                     fontSize = 24.sp,
                                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                                     color = markColor
                                 )
                             }
-                            if (index < subjects.size - 1) {
-                                androidx.compose.material3.HorizontalDivider(color = MinBorder.copy(alpha=0.5f), thickness = 1.dp)
+                            if (index < semester.subjects.size - 1) {
+                                androidx.compose.material3.HorizontalDivider(color = MinBorder.copy(alpha = 0.5f), thickness = 1.dp)
                             }
                         }
-                        
-                        val validMarks = subjects.mapNotNull { it.second.toIntOrNull() }
+
+                        val validMarks = semester.subjects.mapNotNull { it.displayMark.toIntOrNull() }
                         if (validMarks.isNotEmpty()) {
                             val average = validMarks.average()
                             val avgColor = if (isDarkTheme) { if (average >= 8) androidx.compose.ui.graphics.Color(0xFF4CC38A) else if (average >= 6) androidx.compose.ui.graphics.Color(0xFFFF9800) else androidx.compose.ui.graphics.Color(0xFFF44336) } else { if (average >= 8) androidx.compose.ui.graphics.Color(0xFF2E7D32) else if (average >= 6) androidx.compose.ui.graphics.Color(0xFFE65100) else androidx.compose.ui.graphics.Color(0xFFB71C1C) }
 
-                            androidx.compose.material3.HorizontalDivider(color = MinBorder.copy(alpha=0.5f), thickness = 1.dp, modifier = Modifier.padding(vertical = 12.dp))
+                            androidx.compose.material3.HorizontalDivider(color = MinBorder.copy(alpha = 0.5f), thickness = 1.dp, modifier = Modifier.padding(vertical = 12.dp))
                             Row(
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp), 
-                                horizontalArrangement = Arrangement.SpaceBetween, 
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text("Средний балл", fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MinTextPrimary)
@@ -8236,6 +9959,18 @@ fun MinGradebookScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: and
                 }
             }
         }
+    }
+
+    selectedSubject?.let { subjectItem ->
+        GradebookSubjectDetailDialog(
+            item = subjectItem,
+            minCardBg = MinCardBg,
+            minBorder = MinBorder,
+            minTextPrimary = MinTextPrimary,
+            minTextSecondary = MinTextSecondary,
+            isDarkTheme = isDarkTheme,
+            onDismiss = { selectedSubject = null }
+        )
     }
 }
 
@@ -8555,6 +10290,117 @@ object GoogleCalendarSync {
     }
 }
 
+@Composable
+private fun NoteReminderModePanel(
+    visible: Boolean,
+    isCustomMode: Boolean,
+    customDay: Int,
+    customMonth0: Int,
+    customYear: Int,
+    customHour: Int,
+    customMinute: Int,
+    chipBg: Color,
+    textC: Color,
+    secC: Color,
+    eventColor: Color,
+    accentColor: Color,
+    onSelectSettings: () -> Unit,
+    onSelectCustom: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    AnimatedVisibility(visible = visible) {
+        val appPrefs = remember { context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
+        val savedTiming = appPrefs.getString("event_reminder_timing", "15_min_before") ?: "15_min_before"
+        val savedCustomHrs = appPrefs.getInt("custom_reminder_hours", 3)
+        val settingsTimingLabel = when (savedTiming) {
+            "15_min_before" -> "За 15 мин до события"
+            "1_hour_before" -> "За 1 час до события"
+            "2_hours_before" -> "За 2 часа до события"
+            "1_day_before_18" -> "За 1 день (18:00)"
+            "1_day_before_21" -> "За 1 день (21:00)"
+            "same_day_08" -> "В день события (08:00)"
+            "same_day_09" -> "В день события (09:00)"
+            "custom_hours" -> "За $savedCustomHrs ч. до события"
+            else -> "По настройкам приложения"
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(16.dp))
+                .background(chipBg)
+                .padding(6.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (!isCustomMode) eventColor.copy(alpha = 0.16f) else Color.Transparent)
+                    .clickable {
+                        AppHapticManager.playClick()
+                        onSelectSettings()
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Согласно настройкам",
+                        color = if (!isCustomMode) eventColor else textC,
+                        fontWeight = if (!isCustomMode) FontWeight.SemiBold else FontWeight.Medium,
+                        fontSize = 14.sp
+                    )
+                    Text(
+                        settingsTimingLabel,
+                        color = secC,
+                        fontSize = 12.sp
+                    )
+                }
+                if (!isCustomMode) {
+                    Icon(Icons.Outlined.Check, contentDescription = null, tint = eventColor, modifier = Modifier.size(18.dp))
+                }
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (isCustomMode) accentColor.copy(alpha = 0.16f) else Color.Transparent)
+                    .clickable {
+                        AppHapticManager.playClick()
+                        onSelectCustom()
+                    }
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "В определённую дату и время",
+                        color = if (isCustomMode) accentColor else textC,
+                        fontWeight = if (isCustomMode) FontWeight.SemiBold else FontWeight.Medium,
+                        fontSize = 14.sp
+                    )
+                    Text(
+                        if (isCustomMode) {
+                            "%02d.%02d.%04d в %02d:%02d".format(customDay, customMonth0 + 1, customYear, customHour, customMinute)
+                        } else {
+                            "Выбрать точную дату и время"
+                        },
+                        color = secC,
+                        fontSize = 12.sp
+                    )
+                }
+                if (isCustomMode) {
+                    Icon(Icons.Outlined.Check, contentDescription = null, tint = accentColor, modifier = Modifier.size(18.dp))
+                } else {
+                    Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = null, tint = secC, modifier = Modifier.size(18.dp))
+                }
+            }
+        }
+    }
+}
+
 @OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
 fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTextSecondary: Color, MinAccent: Color, selectedGroup: String = "310101", isDarkTheme: Boolean = true) {
@@ -8660,7 +10506,7 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
     }
 
     var scaleLevel by remember { mutableFloatStateOf(1.0f) }
-    var isGridMode by remember { mutableStateOf(false) }
+    var isGridMode by remember { mutableStateOf(prefs.getBoolean("notes_grid_mode", false)) }
     var searchQuery by remember { mutableStateOf("") }
     var showNewNoteDialog by remember { mutableStateOf(false) }
 
@@ -8708,11 +10554,22 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
 
     fun formatDate(d: Int, m: Int, y: Int) = "%02d.%02d.%04d".format(d, m + 1, y)
 
-    fun scheduleAlarm(context: android.content.Context, note: Note, d: Int, m: Int, y: Int, hour: Int, minute: Int) {
-        val appPrefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
-        val timing = appPrefs.getString("event_reminder_timing", "15_min_before") ?: "15_min_before"
-        val customHours = appPrefs.getInt("custom_reminder_hours", 3)
-        val triggerTime = calculateReminderTime(timing, d, m, y, hour, minute, customHours)
+    fun scheduleAlarm(
+        context: android.content.Context,
+        note: Note,
+        d: Int,
+        m: Int,
+        y: Int,
+        hour: Int,
+        minute: Int,
+        exactTriggerTimeMillis: Long? = null
+    ) {
+        val triggerTime = exactTriggerTimeMillis ?: run {
+            val appPrefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
+            val timing = appPrefs.getString("event_reminder_timing", "15_min_before") ?: "15_min_before"
+            val customHours = appPrefs.getInt("custom_reminder_hours", 3)
+            calculateReminderTime(timing, d, m, y, hour, minute, customHours)
+        }
 
         val alarmManager = context.getSystemService(android.content.Context.ALARM_SERVICE) as android.app.AlarmManager
         val intent = android.content.Intent(context, NoteReminderReceiver::class.java).apply {
@@ -8890,6 +10747,34 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
         var editHour by remember(noteToEdit) { mutableStateOf(noteToEdit!!.time?.split(":")?.getOrNull(0)?.toIntOrNull() ?: 12) }
         var editMinute by remember(noteToEdit) { mutableStateOf(noteToEdit!!.time?.split(":")?.getOrNull(1)?.toIntOrNull() ?: 0) }
         var showEditTimePicker by remember { mutableStateOf(false) }
+        var editReminderCustomMode by remember(noteToEdit) {
+            mutableStateOf(noteToEdit!!.isEvent && noteToEdit!!.reminderAtMillis != null)
+        }
+        var showEditReminderModeOptions by remember(noteToEdit) { mutableStateOf(false) }
+        var showEditCustomReminderDatePicker by remember { mutableStateOf(false) }
+        var showEditCustomReminderTimePicker by remember { mutableStateOf(false) }
+        val initCustomRemCal = remember(noteToEdit) {
+            java.util.Calendar.getInstance().apply {
+                val remMs = noteToEdit!!.reminderAtMillis
+                if (remMs != null && remMs > 0L) {
+                    timeInMillis = remMs
+                } else {
+                    set(
+                        initDateParts.getOrNull(2)?.toIntOrNull() ?: selectedYear,
+                        (initDateParts.getOrNull(1)?.toIntOrNull()?.minus(1)) ?: selectedMonth,
+                        initDateParts.getOrNull(0)?.toIntOrNull() ?: selectedDay,
+                        noteToEdit!!.time?.split(":")?.getOrNull(0)?.toIntOrNull() ?: 12,
+                        noteToEdit!!.time?.split(":")?.getOrNull(1)?.toIntOrNull() ?: 0,
+                        0
+                    )
+                }
+            }
+        }
+        var editCustomReminderDay by remember(noteToEdit) { mutableIntStateOf(initCustomRemCal.get(java.util.Calendar.DAY_OF_MONTH)) }
+        var editCustomReminderMonth by remember(noteToEdit) { mutableIntStateOf(initCustomRemCal.get(java.util.Calendar.MONTH)) }
+        var editCustomReminderYear by remember(noteToEdit) { mutableIntStateOf(initCustomRemCal.get(java.util.Calendar.YEAR)) }
+        var editCustomReminderHour by remember(noteToEdit) { mutableIntStateOf(initCustomRemCal.get(java.util.Calendar.HOUR_OF_DAY)) }
+        var editCustomReminderMinute by remember(noteToEdit) { mutableIntStateOf(initCustomRemCal.get(java.util.Calendar.MINUTE)) }
 
         val editFilePickerLauncher = rememberLauncherForActivityResult(
             contract = androidx.activity.result.contract.ActivityResultContracts.OpenMultipleDocuments()
@@ -9162,22 +11047,23 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                     }
 
                     // Toggles Row
-                    Row(
+                    androidx.compose.foundation.layout.FlowRow(
                         modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         // Pin Toggle Button
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
+                                .height(42.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(if (editIsPinned) Color(0xFFFF9500).copy(alpha = if (isDarkTheme) 0.18f else 0.14f) else editSubBg)
                                 .border(1.dp, if (editIsPinned) Color(0xFFFF9500).copy(alpha = 0.45f) else editBorder, RoundedCornerShape(12.dp))
-                                .clickable { 
+                                .clickable {
                                     AppHapticManager.playClick()
-                                    editIsPinned = !editIsPinned 
-                                },
+                                    editIsPinned = !editIsPinned
+                                }
+                                .padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -9196,18 +11082,20 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                             }
                         }
 
-                        // Event Toggle Button
+                        // Event / Reminder Toggle Button
                         Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .height(44.dp)
+                                .height(42.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(if (editIsEvent) Color(0xFFFFB800).copy(alpha = if (isDarkTheme) 0.18f else 0.14f) else editSubBg)
                                 .border(1.dp, if (editIsEvent) Color(0xFFFFB800).copy(alpha = 0.45f) else editBorder, RoundedCornerShape(12.dp))
-                                .clickable { 
+                                .clickable {
                                     AppHapticManager.playClick()
-                                    editIsEvent = !editIsEvent 
-                                },
+                                    editIsEvent = !editIsEvent
+                                    editReminderCustomMode = false
+                                    showEditReminderModeOptions = false
+                                }
+                                .padding(horizontal = 14.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -9218,14 +11106,81 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                                     modifier = Modifier.size(18.dp)
                                 )
                                 Text(
-                                    "Событие",
+                                    "Напомнить",
                                     color = if (editIsEvent) Color(0xFFFFB800) else editTextColor,
                                     fontWeight = FontWeight.Bold,
                                     fontSize = 13.sp
                                 )
                             }
                         }
+
+                        if (editIsEvent) {
+                            val editRemColor = if (editReminderCustomMode) MinAccent else Color(0xFFFFB800)
+                            val editRemLabel = if (editReminderCustomMode) {
+                                "%02d.%02d %02d:%02d".format(editCustomReminderDay, editCustomReminderMonth + 1, editCustomReminderHour, editCustomReminderMinute)
+                            } else {
+                                "По настройкам"
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .height(42.dp)
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(editRemColor.copy(alpha = if (isDarkTheme) 0.18f else 0.14f))
+                                    .border(1.dp, editRemColor.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+                                    .clickable {
+                                        AppHapticManager.playClick()
+                                        showEditReminderModeOptions = !showEditReminderModeOptions
+                                    }
+                                    .padding(horizontal = 14.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
+                                    Icon(
+                                        if (showEditReminderModeOptions) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.Schedule,
+                                        contentDescription = null,
+                                        tint = editRemColor,
+                                        modifier = Modifier.size(17.dp)
+                                    )
+                                    Text(
+                                        editRemLabel,
+                                        color = editRemColor,
+                                        fontWeight = FontWeight.Bold,
+                                        fontSize = 13.sp
+                                    )
+                                }
+                            }
+                        }
                     }
+
+                    NoteReminderModePanel(
+                        visible = editIsEvent && showEditReminderModeOptions,
+                        isCustomMode = editReminderCustomMode,
+                        customDay = editCustomReminderDay,
+                        customMonth0 = editCustomReminderMonth,
+                        customYear = editCustomReminderYear,
+                        customHour = editCustomReminderHour,
+                        customMinute = editCustomReminderMinute,
+                        chipBg = editSubBg,
+                        textC = editTextColor,
+                        secC = editSecTextColor,
+                        eventColor = Color(0xFFFFB800),
+                        accentColor = MinAccent,
+                        onSelectSettings = {
+                            editReminderCustomMode = false
+                            showEditReminderModeOptions = false
+                        },
+                        onSelectCustom = {
+                            if (!editReminderCustomMode) {
+                                editCustomReminderDay = editDay
+                                editCustomReminderMonth = editMonth
+                                editCustomReminderYear = editYear
+                                editCustomReminderHour = editHour
+                                editCustomReminderMinute = editMinute
+                            }
+                            showEditReminderModeOptions = false
+                            showEditCustomReminderDatePicker = true
+                        }
+                    )
 
                     // Action Buttons Row (Delete & Save styled as matching pill)
                     Row(
@@ -9279,6 +11234,14 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                                             newCalEventId = null
                                         }
 
+                                        val editCustomTriggerMillis = if (editIsEvent && editReminderCustomMode) {
+                                            java.util.Calendar.getInstance().apply {
+                                                set(editCustomReminderYear, editCustomReminderMonth, editCustomReminderDay, editCustomReminderHour, editCustomReminderMinute, 0)
+                                                set(java.util.Calendar.MILLISECOND, 0)
+                                            }.timeInMillis
+                                        } else {
+                                            null
+                                        }
                                         val updated = noteToEdit!!.copy(
                                             text = editText,
                                             subject = editSubject,
@@ -9288,11 +11251,21 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                                             lessonType = editLessonType,
                                             time = "%02d:%02d".format(editHour, editMinute),
                                             attachments = editAttachments,
-                                            calendarEventId = newCalEventId
+                                            calendarEventId = newCalEventId,
+                                            reminderAtMillis = editCustomTriggerMillis
                                         )
                                         saveNotes(notes.map { if (it.id == updated.id) updated else it })
                                         if (editIsEvent) {
-                                            scheduleAlarm(context, updated, day, month, year, editHour, editMinute)
+                                            scheduleAlarm(
+                                                context = context,
+                                                note = updated,
+                                                d = day,
+                                                m = month,
+                                                y = year,
+                                                hour = editHour,
+                                                minute = editMinute,
+                                                exactTriggerTimeMillis = editCustomTriggerMillis
+                                            )
                                         }
                                         noteToEdit = null
                                     }
@@ -9341,6 +11314,45 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                 MinAccent = MinAccent
             )
         }
+
+        if (showEditCustomReminderDatePicker) {
+            IosDatePickerDialog(
+                initialDay = editCustomReminderDay,
+                initialMonth = editCustomReminderMonth + 1,
+                initialYear = editCustomReminderYear,
+                highlightedDates = highlightedDates,
+                onDismiss = { showEditCustomReminderDatePicker = false },
+                onDateSelected = { d, m, y ->
+                    editCustomReminderDay = d
+                    editCustomReminderMonth = m - 1
+                    editCustomReminderYear = y
+                    editReminderCustomMode = true
+                    showEditCustomReminderTimePicker = true
+                },
+                MinTextPrimary = MinTextPrimary,
+                MinTextSecondary = MinTextSecondary,
+                MinCardBg = MinCardBg,
+                MinAccent = MinAccent,
+                MinBg = MinBg
+            )
+        }
+
+        if (showEditCustomReminderTimePicker) {
+            IosTimePickerDialog(
+                initialHour = editCustomReminderHour,
+                initialMinute = editCustomReminderMinute,
+                onDismiss = { showEditCustomReminderTimePicker = false },
+                onTimeSelected = { h, m ->
+                    editCustomReminderHour = h
+                    editCustomReminderMinute = m
+                    editReminderCustomMode = true
+                },
+                MinTextPrimary = MinTextPrimary,
+                MinTextSecondary = MinTextSecondary,
+                MinCardBg = MinCardBg,
+                MinAccent = MinAccent
+            )
+        }
     }
 
     val styleType = LocalStyleType.current
@@ -9351,6 +11363,15 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
     var newNoteIsPinned by remember { mutableStateOf(false) }
     var newSubjectExpanded by remember { mutableStateOf(false) }
     var newCalendarExpanded by remember { mutableStateOf(false) }
+    var newReminderCustomMode by remember { mutableStateOf(false) }
+    var showReminderModeOptions by remember { mutableStateOf(false) }
+    var showCustomReminderDatePicker by remember { mutableStateOf(false) }
+    var showCustomReminderTimePicker by remember { mutableStateOf(false) }
+    var customReminderDay by remember { mutableIntStateOf(todayCal.get(java.util.Calendar.DAY_OF_MONTH)) }
+    var customReminderMonth by remember { mutableIntStateOf(todayCal.get(java.util.Calendar.MONTH)) }
+    var customReminderYear by remember { mutableIntStateOf(todayCal.get(java.util.Calendar.YEAR)) }
+    var customReminderHour by remember { mutableIntStateOf(todayCal.get(java.util.Calendar.HOUR_OF_DAY)) }
+    var customReminderMinute by remember { mutableIntStateOf(todayCal.get(java.util.Calendar.MINUTE)) }
 
     // Helper lambda for rendering a single modern Apple Note Card
     val renderNoteCard = @Composable { note: Note, isCompact: Boolean ->
@@ -9510,9 +11531,11 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                             .clip(CircleShape)
                             .background(MinCardBg)
                             .border(1.dp, MinBorder, CircleShape)
-                            .clickable { 
+                            .clickable {
                                 AppHapticManager.playClick()
-                                isGridMode = !isGridMode 
+                                val nextGrid = !isGridMode
+                                isGridMode = nextGrid
+                                prefs.edit().putBoolean("notes_grid_mode", nextGrid).apply()
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -9795,6 +11818,8 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                 pendingAttachments = emptyList()
                 newNoteIsEvent = false
                 newNoteIsPinned = false
+                newReminderCustomMode = false
+                showReminderModeOptions = false
                 newNoteLessonType = if (selectedLessonTypeFilter != "Все") selectedLessonTypeFilter else ""
                 newNoteSubject = if (selectedSubject != "Все" && selectedSubject != "Закрепленные" && selectedSubject != "События") selectedSubject else allSubjects.firstOrNull() ?: "Общее"
                 val nextTarget = findNextLessonForSubject(context, selectedGroup, newNoteSubject)
@@ -9812,6 +11837,11 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                     selectedHour = nowCal.get(java.util.Calendar.HOUR_OF_DAY)
                     selectedMinute = nowCal.get(java.util.Calendar.MINUTE)
                 }
+                customReminderDay = selectedDay
+                customReminderMonth = selectedMonth
+                customReminderYear = selectedYear
+                customReminderHour = selectedHour
+                customReminderMinute = selectedMinute
                 showNewNoteDialog = true
             },
             modifier = Modifier
@@ -9869,6 +11899,14 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                         else -> ""
                     }
                 }
+                val customTriggerMillis = if (newNoteIsEvent && newReminderCustomMode) {
+                    java.util.Calendar.getInstance().apply {
+                        set(customReminderYear, customReminderMonth, customReminderDay, customReminderHour, customReminderMinute, 0)
+                        set(java.util.Calendar.MILLISECOND, 0)
+                    }.timeInMillis
+                } else {
+                    null
+                }
                 val note = Note(
                     subject = newNoteSubject,
                     text = newNoteText,
@@ -9878,14 +11916,26 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                     isPinned = newNoteIsPinned,
                     lessonType = resolvedType,
                     attachments = pendingAttachments,
-                    calendarEventId = calId
+                    calendarEventId = calId,
+                    reminderAtMillis = customTriggerMillis
                 )
                 saveNotes(notes + note)
                 if (newNoteIsEvent) {
-                    scheduleAlarm(context, note, selectedDay, selectedMonth, selectedYear, selectedHour, selectedMinute)
+                    scheduleAlarm(
+                        context = context,
+                        note = note,
+                        d = selectedDay,
+                        m = selectedMonth,
+                        y = selectedYear,
+                        hour = selectedHour,
+                        minute = selectedMinute,
+                        exactTriggerTimeMillis = customTriggerMillis
+                    )
                 }
                 newNoteText = ""
                 pendingAttachments = emptyList()
+                newReminderCustomMode = false
+                showReminderModeOptions = false
                 showNewNoteDialog = false
             }
         }
@@ -10094,11 +12144,60 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         sheetChip("Закрепить", Icons.Outlined.PushPin, newNoteIsPinned, pinColor) { newNoteIsPinned = !newNoteIsPinned }
-                        sheetChip("Напомнить", if (newNoteIsEvent) Icons.Outlined.NotificationsActive else Icons.Outlined.Notifications, newNoteIsEvent, eventColor) { newNoteIsEvent = !newNoteIsEvent }
+                        sheetChip("Напомнить", if (newNoteIsEvent) Icons.Outlined.NotificationsActive else Icons.Outlined.Notifications, newNoteIsEvent, eventColor) {
+                            newNoteIsEvent = !newNoteIsEvent
+                            newReminderCustomMode = false
+                            showReminderModeOptions = false
+                        }
+                        if (newNoteIsEvent) {
+                            val reminderChipLabel = if (newReminderCustomMode) {
+                                "%02d.%02d %02d:%02d".format(customReminderDay, customReminderMonth + 1, customReminderHour, customReminderMinute)
+                            } else {
+                                "По настройкам"
+                            }
+                            sheetChip(
+                                reminderChipLabel,
+                                if (showReminderModeOptions) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.Schedule,
+                                true,
+                                if (newReminderCustomMode) MinAccent else eventColor
+                            ) {
+                                showReminderModeOptions = !showReminderModeOptions
+                            }
+                        }
                         sheetChip(if (pendingAttachments.isEmpty()) "Файл" else "Файлы (${pendingAttachments.size})", Icons.Outlined.AttachFile, pendingAttachments.isNotEmpty(), MinAccent) {
                             newFilePickerLauncher.launch(arrayOf("*/*"))
                         }
                     }
+
+                    NoteReminderModePanel(
+                        visible = newNoteIsEvent && showReminderModeOptions,
+                        isCustomMode = newReminderCustomMode,
+                        customDay = customReminderDay,
+                        customMonth0 = customReminderMonth,
+                        customYear = customReminderYear,
+                        customHour = customReminderHour,
+                        customMinute = customReminderMinute,
+                        chipBg = chipBg,
+                        textC = textC,
+                        secC = secC,
+                        eventColor = eventColor,
+                        accentColor = MinAccent,
+                        onSelectSettings = {
+                            newReminderCustomMode = false
+                            showReminderModeOptions = false
+                        },
+                        onSelectCustom = {
+                            if (!newReminderCustomMode) {
+                                customReminderDay = selectedDay
+                                customReminderMonth = selectedMonth
+                                customReminderYear = selectedYear
+                                customReminderHour = selectedHour
+                                customReminderMinute = selectedMinute
+                            }
+                            showReminderModeOptions = false
+                            showCustomReminderDatePicker = true
+                        }
+                    )
 
                     if (pendingAttachments.isNotEmpty()) {
                         androidx.compose.foundation.layout.FlowRow(
@@ -10166,6 +12265,45 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
             onTimeSelected = { h, m ->
                 selectedHour = h
                 selectedMinute = m
+            },
+            MinTextPrimary = MinTextPrimary,
+            MinTextSecondary = MinTextSecondary,
+            MinCardBg = MinCardBg,
+            MinAccent = MinAccent
+        )
+    }
+
+    if (showCustomReminderDatePicker) {
+        IosDatePickerDialog(
+            initialDay = customReminderDay,
+            initialMonth = customReminderMonth + 1,
+            initialYear = customReminderYear,
+            highlightedDates = highlightedDates,
+            onDismiss = { showCustomReminderDatePicker = false },
+            onDateSelected = { d, m, y ->
+                customReminderDay = d
+                customReminderMonth = m - 1
+                customReminderYear = y
+                newReminderCustomMode = true
+                showCustomReminderTimePicker = true
+            },
+            MinTextPrimary = MinTextPrimary,
+            MinTextSecondary = MinTextSecondary,
+            MinCardBg = MinCardBg,
+            MinAccent = MinAccent,
+            MinBg = MinBg
+        )
+    }
+
+    if (showCustomReminderTimePicker) {
+        IosTimePickerDialog(
+            initialHour = customReminderHour,
+            initialMinute = customReminderMinute,
+            onDismiss = { showCustomReminderTimePicker = false },
+            onTimeSelected = { h, m ->
+                customReminderHour = h
+                customReminderMinute = m
+                newReminderCustomMode = true
             },
             MinTextPrimary = MinTextPrimary,
             MinTextSecondary = MinTextSecondary,
@@ -10335,7 +12473,7 @@ fun MinNotesCalendar(
 }
 
 @Composable
-fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTextSecondary: Color, isDarkTheme: Boolean, currentAccent: Color, particlesEnabled: Boolean, particleSizeMultiplier: Float, transitionsEnabled: Boolean, transitionType: TransitionType, transitionSpeedMultiplier: Float, fontFamily: androidx.compose.ui.text.font.FontFamily, textSizeMultiplier: Float, bgMode: String, bgImageUri: String?, bgBlur: Float, bgDim: Float, bgEmoji: String, customParticleColor: Color?, onThemeToggle: () -> Unit, onAccentChange: (Color) -> Unit, onParticlesToggle: (Boolean) -> Unit, onParticleSizeChange: (Float) -> Unit, onTransitionsToggle: (Boolean) -> Unit, onTransitionTypeChange: (TransitionType) -> Unit, onTransitionSpeedChange: (Float) -> Unit, onFontChange: (androidx.compose.ui.text.font.FontFamily) -> Unit, onTextSizeChange: (Float) -> Unit, onPrimaryColorChange: (Color?) -> Unit, onBackgroundColorChange: (Color?) -> Unit, onBgModeChange: (String) -> Unit, onBgImageUriChange: (String?) -> Unit, onBgBlurChange: (Float) -> Unit, onBgDimChange: (Float) -> Unit, onBgEmojiChange: (String) -> Unit, onParticleColorChange: (Color?) -> Unit, onStyleChange: (StyleType) -> Unit, navMode: NavigationMode = NavigationMode.Hold, onNavModeChange: (NavigationMode) -> Unit = {}) {
+fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTextSecondary: Color, isDarkTheme: Boolean, currentAccent: Color, particlesEnabled: Boolean, particleSizeMultiplier: Float, transitionsEnabled: Boolean, transitionType: TransitionType, transitionSpeedMultiplier: Float, fontFamily: androidx.compose.ui.text.font.FontFamily, textSizeMultiplier: Float, bgMode: String, bgImageUri: String?, bgBlur: Float, bgDim: Float, bgEmoji: String, customParticleColor: Color?, onThemeToggle: () -> Unit, onAccentChange: (Color) -> Unit, onParticlesToggle: (Boolean) -> Unit, onParticleSizeChange: (Float) -> Unit, onTransitionsToggle: (Boolean) -> Unit, onTransitionTypeChange: (TransitionType) -> Unit, onTransitionSpeedChange: (Float) -> Unit, onFontChange: (androidx.compose.ui.text.font.FontFamily) -> Unit, onTextSizeChange: (Float) -> Unit, onPrimaryColorChange: (Color?) -> Unit, onBackgroundColorChange: (Color?) -> Unit, onBgModeChange: (String) -> Unit, onBgImageUriChange: (String?) -> Unit, onBgBlurChange: (Float) -> Unit, onBgDimChange: (Float) -> Unit, onBgEmojiChange: (String) -> Unit, onParticleColorChange: (Color?) -> Unit, onStyleChange: (StyleType) -> Unit, navMode: NavigationMode = NavigationMode.Hold, onNavModeChange: (NavigationMode) -> Unit = {}, systemSplitThemeEnabled: Boolean = false, editingSplitDarkSlot: Boolean = false, systemIsDark: Boolean = false, onSystemSplitThemeChange: (Boolean) -> Unit = {}, onEditingSplitSlotChange: (Boolean?) -> Unit = {}) {
     var showCustomization by remember { mutableStateOf(false) }
     var showGradebook by remember { mutableStateOf(false) }
     var showMarks by remember { mutableStateOf(false) }
@@ -10673,14 +12811,18 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
     }
 
     if (showCustomization) {
-        androidx.activity.compose.BackHandler(onBack = { showCustomization = false })
-        MinCustomizationView(MinBg, MinBorder, MinTextPrimary, MinTextSecondary, isDarkTheme, currentAccent, particlesEnabled, particleSizeMultiplier, transitionsEnabled, transitionType, transitionSpeedMultiplier, fontFamily, textSizeMultiplier, bgMode, bgImageUri, bgBlur, bgDim, bgEmoji, customParticleColor, onThemeToggle, onAccentChange, onParticlesToggle, onParticleSizeChange, onTransitionsToggle, onTransitionTypeChange, onTransitionSpeedChange, onFontChange, onTextSizeChange, onPrimaryColorChange, onBackgroundColorChange, onBgModeChange, onBgImageUriChange, onBgBlurChange, onBgDimChange, onBgEmojiChange, onParticleColorChange, onStyleChange, navMode = navMode, onNavModeChange = onNavModeChange) {
+        androidx.activity.compose.BackHandler(onBack = {
+            onEditingSplitSlotChange(null)
+            showCustomization = false
+        })
+        MinCustomizationView(MinBg, MinBorder, MinTextPrimary, MinTextSecondary, isDarkTheme, currentAccent, particlesEnabled, particleSizeMultiplier, transitionsEnabled, transitionType, transitionSpeedMultiplier, fontFamily, textSizeMultiplier, bgMode, bgImageUri, bgBlur, bgDim, bgEmoji, customParticleColor, onThemeToggle, onAccentChange, onParticlesToggle, onParticleSizeChange, onTransitionsToggle, onTransitionTypeChange, onTransitionSpeedChange, onFontChange, onTextSizeChange, onPrimaryColorChange, onBackgroundColorChange, onBgModeChange, onBgImageUriChange, onBgBlurChange, onBgDimChange, onBgEmojiChange, onParticleColorChange, onStyleChange, navMode = navMode, onNavModeChange = onNavModeChange, systemSplitThemeEnabled = systemSplitThemeEnabled, editingSplitDarkSlot = editingSplitDarkSlot, systemIsDark = systemIsDark, onSystemSplitThemeChange = onSystemSplitThemeChange, onEditingSplitSlotChange = onEditingSplitSlotChange) {
+            onEditingSplitSlotChange(null)
             showCustomization = false
         }
     } else if (showGradebook) {
         androidx.activity.compose.BackHandler(onBack = { showGradebook = false })
         Box(modifier = Modifier.fillMaxSize().background(MinBg).zIndex(100f)) {
-            MinGradebookScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, isDarkTheme) {
+            MinGradebookScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, isDarkTheme, currentAccent) {
                 showGradebook = false
             }
         }
@@ -11808,8 +13950,11 @@ fun InfoDialog(
 
 @Composable
 fun MinCustomizationView(
-    MinBg: androidx.compose.ui.graphics.Color, MinBorder: androidx.compose.ui.graphics.Color, MinTextPrimary: androidx.compose.ui.graphics.Color, MinTextSecondary: androidx.compose.ui.graphics.Color, isDarkTheme: Boolean, currentAccent: androidx.compose.ui.graphics.Color, particlesEnabled: Boolean, particleSizeMultiplier: Float, transitionsEnabled: Boolean, transitionType: TransitionType, transitionSpeedMultiplier: Float, fontFamily: androidx.compose.ui.text.font.FontFamily, textSizeMultiplier: Float, bgMode: String, bgImageUri: String?, bgBlur: Float, bgDim: Float, bgEmoji: String, customParticleColor: androidx.compose.ui.graphics.Color?, onThemeToggle: () -> Unit, onAccentChange: (androidx.compose.ui.graphics.Color) -> Unit, onParticlesToggle: (Boolean) -> Unit, onParticleSizeChange: (Float) -> Unit, onTransitionsToggle: (Boolean) -> Unit, onTransitionTypeChange: (TransitionType) -> Unit, onTransitionSpeedChange: (Float) -> Unit, onFontChange: (androidx.compose.ui.text.font.FontFamily) -> Unit, onTextSizeChange: (Float) -> Unit, onPrimaryColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onBackgroundColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onBgModeChange: (String) -> Unit, onBgImageUriChange: (String?) -> Unit, onBgBlurChange: (Float) -> Unit, onBgDimChange: (Float) -> Unit, onBgEmojiChange: (String) -> Unit, onParticleColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onStyleChange: (StyleType) -> Unit, navMode: NavigationMode = NavigationMode.Hold, onNavModeChange: (NavigationMode) -> Unit = {}, onBack: () -> Unit
+    MinBg: androidx.compose.ui.graphics.Color, MinBorder: androidx.compose.ui.graphics.Color, MinTextPrimary: androidx.compose.ui.graphics.Color, MinTextSecondary: androidx.compose.ui.graphics.Color, isDarkTheme: Boolean, currentAccent: androidx.compose.ui.graphics.Color, particlesEnabled: Boolean, particleSizeMultiplier: Float, transitionsEnabled: Boolean, transitionType: TransitionType, transitionSpeedMultiplier: Float, fontFamily: androidx.compose.ui.text.font.FontFamily, textSizeMultiplier: Float, bgMode: String, bgImageUri: String?, bgBlur: Float, bgDim: Float, bgEmoji: String, customParticleColor: androidx.compose.ui.graphics.Color?, onThemeToggle: () -> Unit, onAccentChange: (androidx.compose.ui.graphics.Color) -> Unit, onParticlesToggle: (Boolean) -> Unit, onParticleSizeChange: (Float) -> Unit, onTransitionsToggle: (Boolean) -> Unit, onTransitionTypeChange: (TransitionType) -> Unit, onTransitionSpeedChange: (Float) -> Unit, onFontChange: (androidx.compose.ui.text.font.FontFamily) -> Unit, onTextSizeChange: (Float) -> Unit, onPrimaryColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onBackgroundColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onBgModeChange: (String) -> Unit, onBgImageUriChange: (String?) -> Unit, onBgBlurChange: (Float) -> Unit, onBgDimChange: (Float) -> Unit, onBgEmojiChange: (String) -> Unit, onParticleColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onStyleChange: (StyleType) -> Unit, navMode: NavigationMode = NavigationMode.Hold, onNavModeChange: (NavigationMode) -> Unit = {}, systemSplitThemeEnabled: Boolean = false, editingSplitDarkSlot: Boolean = false, systemIsDark: Boolean = false, onSystemSplitThemeChange: (Boolean) -> Unit = {}, onEditingSplitSlotChange: (Boolean?) -> Unit = {}, onBack: () -> Unit
 ) {
+    DisposableEffect(Unit) {
+        onDispose { onEditingSplitSlotChange(null) }
+    }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val context = androidx.compose.ui.platform.LocalContext.current
     var showPrimaryStrip by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
@@ -11896,7 +14041,65 @@ fun MinCustomizationView(
                     })
                 }
             }
-            androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(24.dp))
+            androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(18.dp))
+            androidx.compose.foundation.layout.Row(
+                modifier = androidx.compose.ui.Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                androidx.compose.foundation.layout.Column(modifier = androidx.compose.ui.Modifier.weight(1f).padding(end = 12.dp)) {
+                    androidx.compose.material3.Text(
+                        "Отдельная тема под систему",
+                        fontSize = 17.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                        color = MinTextPrimary
+                    )
+                    androidx.compose.material3.Text(
+                        if (systemSplitThemeEnabled) "Свои темы для светлой и тёмной темы Android" else "Настроить разные темы для светлой и тёмной ОС",
+                        fontSize = 13.sp,
+                        color = MinTextSecondary
+                    )
+                }
+                androidx.compose.material3.Switch(
+                    checked = systemSplitThemeEnabled,
+                    onCheckedChange = { enabled ->
+                        AppHapticManager.playClick()
+                        onSystemSplitThemeChange(enabled)
+                    },
+                    colors = androidx.compose.material3.SwitchDefaults.colors(
+                        checkedThumbColor = currentAccent,
+                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                        checkedBorderColor = currentAccent,
+                        uncheckedThumbColor = MinTextSecondary,
+                        uncheckedTrackColor = MinBg,
+                        uncheckedBorderColor = MinBorder
+                    )
+                )
+            }
+            androidx.compose.animation.AnimatedVisibility(visible = systemSplitThemeEnabled) {
+                androidx.compose.foundation.layout.Column(
+                    modifier = androidx.compose.ui.Modifier
+                        .fillMaxWidth()
+                        .padding(top = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AppleSegmentedControl(
+                        items = listOf("Светлая тема ОС", "Тёмная тема ОС"),
+                        selectedIndex = if (editingSplitDarkSlot) 1 else 0,
+                        onSelectIndex = { idx -> onEditingSplitSlotChange(idx == 1) },
+                        isDarkTheme = isDarkTheme,
+                        accentColor = currentAccent
+                    )
+                    androidx.compose.material3.Text(
+                        text = "Сейчас в Android: ${if (systemIsDark) "Тёмная" else "Светлая"} • Выберите вкладку, чтобы настроить её оформление",
+                        fontSize = 12.sp,
+                        color = MinTextSecondary
+                    )
+                }
+            }
+            androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(20.dp))
             androidx.compose.material3.HorizontalDivider(color = MinBorder, thickness = 1.dp)
             androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(24.dp))
         }
@@ -12034,11 +14237,22 @@ fun MinCustomizationView(
                             .apply()
                     }
 
+                    val origFileName = if (systemSplitThemeEnabled) {
+                        if (editingSplitDarkSlot) "custom_background_orig_dark.png" else "custom_background_orig_light.png"
+                    } else {
+                        "custom_background_orig.png"
+                    }
+                    val outFileName = if (systemSplitThemeEnabled) {
+                        if (editingSplitDarkSlot) "custom_background_dark.png" else "custom_background_light.png"
+                    } else {
+                        "custom_background.png"
+                    }
+
                     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
                         if (uri != null) {
                             scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                                 try {
-                                    val origFile = java.io.File(context.filesDir, "custom_background_orig.png")
+                                    val origFile = java.io.File(context.filesDir, origFileName)
                                     context.contentResolver.openInputStream(uri)?.use { input ->
                                         origFile.outputStream().use { output ->
                                             input.copyTo(output)
@@ -12076,7 +14290,7 @@ fun MinCustomizationView(
                             OutlinedButton(
                                 onClick = {
                                     AppHapticManager.playClick()
-                                    val origFile = java.io.File(context.filesDir, "custom_background_orig.png")
+                                    val origFile = java.io.File(context.filesDir, origFileName)
                                     editorSourcePath = if (origFile.exists()) origFile.absolutePath else bgImageUri
                                 },
                                 border = androidx.compose.foundation.BorderStroke(1.5.dp, currentAccent),
@@ -12099,6 +14313,7 @@ fun MinCustomizationView(
                             MinTextPrimary = MinTextPrimary,
                             MinTextSecondary = MinTextSecondary,
                             MinAccent = currentAccent,
+                            outputFileName = outFileName,
                             onDismiss = { editorSourcePath = null },
                             onApply = { savedPath, b, c, s, w ->
                                 saveColorGrade(b, c, s, w)
@@ -12706,6 +14921,9 @@ fun MinCustomizationView(
             var weeklyScrollScheduleEnabled by remember {
                 mutableStateOf(displayPrefs.getBoolean("weekly_scroll_schedule_enabled", false))
             }
+            var fullWeeklyScheduleEnabled by remember {
+                mutableStateOf(displayPrefs.getBoolean("full_weekly_schedule_enabled", false))
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -12732,7 +14950,106 @@ fun MinCustomizationView(
                     onCheckedChange = { enabled ->
                         AppHapticManager.playClick()
                         weeklyScrollScheduleEnabled = enabled
-                        displayPrefs.edit().putBoolean("weekly_scroll_schedule_enabled", enabled).apply()
+                        if (enabled) {
+                            fullWeeklyScheduleEnabled = false
+                            displayPrefs.edit()
+                                .putBoolean("weekly_scroll_schedule_enabled", true)
+                                .putBoolean("full_weekly_schedule_enabled", false)
+                                .apply()
+                        } else {
+                            displayPrefs.edit()
+                                .putBoolean("weekly_scroll_schedule_enabled", false)
+                                .apply()
+                        }
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = currentAccent,
+                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                        checkedBorderColor = currentAccent,
+                        uncheckedThumbColor = MinTextSecondary,
+                        uncheckedTrackColor = MinBg,
+                        uncheckedBorderColor = MinBorder
+                    )
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        "Полное расписание",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MinTextPrimary,
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+                    )
+                    Text(
+                        if (fullWeeklyScheduleEnabled) "Все 4 недели подряд с 1-й недели" else "Показывать полное расписание на 4 недели",
+                        fontSize = 13.sp,
+                        color = MinTextSecondary
+                    )
+                }
+                Switch(
+                    checked = fullWeeklyScheduleEnabled,
+                    onCheckedChange = { enabled ->
+                        AppHapticManager.playClick()
+                        fullWeeklyScheduleEnabled = enabled
+                        if (enabled) {
+                            weeklyScrollScheduleEnabled = false
+                            displayPrefs.edit()
+                                .putBoolean("full_weekly_schedule_enabled", true)
+                                .putBoolean("weekly_scroll_schedule_enabled", false)
+                                .apply()
+                        } else {
+                            displayPrefs.edit()
+                                .putBoolean("full_weekly_schedule_enabled", false)
+                                .apply()
+                        }
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = currentAccent,
+                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                        checkedBorderColor = currentAccent,
+                        uncheckedThumbColor = MinTextSecondary,
+                        uncheckedTrackColor = MinBg,
+                        uncheckedBorderColor = MinBorder
+                    )
+                )
+            }
+            var accelerometerEnabled by remember {
+                mutableStateOf(displayPrefs.getBoolean("accelerometer_enabled", true))
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        "Акселерометр",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MinTextPrimary,
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+                    )
+                    Text(
+                        if (accelerometerEnabled) "Встряхивание возвращает на сегодня" else "Датчик отключён для экономии заряда",
+                        fontSize = 13.sp,
+                        color = MinTextSecondary
+                    )
+                }
+                Switch(
+                    checked = accelerometerEnabled,
+                    onCheckedChange = { enabled ->
+                        AppHapticManager.playClick()
+                        accelerometerEnabled = enabled
+                        displayPrefs.edit().putBoolean("accelerometer_enabled", enabled).apply()
                     },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = currentAccent,
