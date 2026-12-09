@@ -13902,43 +13902,6 @@ fun MinCustomizationView(
                     })
                 }
             }
-            androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(18.dp))
-            androidx.compose.foundation.layout.Row(
-                modifier = androidx.compose.ui.Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                androidx.compose.foundation.layout.Column(modifier = androidx.compose.ui.Modifier.weight(1f).padding(end = 12.dp)) {
-                    androidx.compose.material3.Text(
-                        "Тема и цвета Android",
-                        fontSize = 17.sp,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                        color = MinTextPrimary
-                    )
-                    androidx.compose.material3.Text(
-                        if (systemDynamicThemeEnabled) "Системная тема и динамическая палитра устройства" else "Повторять тему и палитру устройства",
-                        fontSize = 13.sp,
-                        color = MinTextSecondary
-                    )
-                }
-                androidx.compose.material3.Switch(
-                    checked = systemDynamicThemeEnabled,
-                    onCheckedChange = { enabled ->
-                        AppHapticManager.playClick()
-                        onSystemDynamicThemeChange(enabled)
-                    },
-                    colors = androidx.compose.material3.SwitchDefaults.colors(
-                        checkedThumbColor = currentAccent,
-                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
-                        checkedBorderColor = currentAccent,
-                        uncheckedThumbColor = MinTextSecondary,
-                        uncheckedTrackColor = MinBg,
-                        uncheckedBorderColor = MinBorder
-                    )
-                )
-            }
             androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(20.dp))
             androidx.compose.material3.HorizontalDivider(color = MinBorder, thickness = 1.dp)
             androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(24.dp))
@@ -14878,6 +14841,43 @@ fun MinCustomizationView(
                         AppHapticManager.playClick()
                         accelerometerEnabled = enabled
                         displayPrefs.edit().putBoolean("accelerometer_enabled", enabled).apply()
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = currentAccent,
+                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                        checkedBorderColor = currentAccent,
+                        uncheckedThumbColor = MinTextSecondary,
+                        uncheckedTrackColor = MinBg,
+                        uncheckedBorderColor = MinBorder
+                    )
+                )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        "Тема и цвета Android",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MinTextPrimary,
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+                    )
+                    Text(
+                        if (systemDynamicThemeEnabled) "Системная тема и динамическая палитра устройства" else "Повторять тему и палитру устройства",
+                        fontSize = 13.sp,
+                        color = MinTextSecondary
+                    )
+                }
+                Switch(
+                    checked = systemDynamicThemeEnabled,
+                    onCheckedChange = { enabled ->
+                        AppHapticManager.playClick()
+                        onSystemDynamicThemeChange(enabled)
                     },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = currentAccent,
