@@ -4245,6 +4245,27 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     } else {
                         Text("Учебные недели", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color(0xFFAAAAAA), textAlign = TextAlign.Center)
                         Text(lesson.weeks.joinToString(", "), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White, textAlign = TextAlign.Center)
+
+                        val formatShortLessonDate: (String?) -> String? = { raw ->
+                            val trimmed = raw?.trim()?.takeIf { it.isNotBlank() }
+                            if (trimmed == null) null else {
+                                val parts = trimmed.split(".")
+                                if (parts.size >= 2) "${parts[0].padStart(2, '0')}.${parts[1].padStart(2, '0')}" else trimmed
+                            }
+                        }
+                        val firstDateStr = formatShortLessonDate(lesson.startLessonDate)
+                        val lastDateStr = formatShortLessonDate(lesson.endLessonDate)
+                        val datesDisplay = when {
+                            firstDateStr != null && lastDateStr != null && firstDateStr != lastDateStr -> "$firstDateStr - $lastDateStr"
+                            firstDateStr != null -> firstDateStr
+                            lastDateStr != null -> lastDateStr
+                            else -> null
+                        }
+                        if (datesDisplay != null) {
+                            Spacer(modifier = Modifier.height(10.dp))
+                            Text("Даты", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color(0xFFAAAAAA), textAlign = TextAlign.Center)
+                            Text(datesDisplay, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White, textAlign = TextAlign.Center)
+                        }
                         
                         val upcomingDates = remember(lesson) {
                             val dates = mutableListOf<Pair<Int, String>>()
@@ -13509,69 +13530,80 @@ fun MinGenericApiScreen(
 ) {
     var itemsList by remember { mutableStateOf<List<Map<String, String>>>(emptyList()) }
     var rawText by remember { mutableStateOf("Загрузка...") }
+    var isRefreshing by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
     val cacheKey = "cache_${url.hashCode()}"
-    
-    LaunchedEffect(url) {
-        val cachedBody = prefs.getString(cacheKey, null)
-        val parser = { bodyStr: String ->
-            val list = mutableListOf<Map<String, String>>()
-            val jsonStr = bodyStr.trim()
-            
-            fun flattenJson(obj: org.json.JSONObject): Map<String, String> {
-                val map = mutableMapOf<String, String>()
-                val keys = obj.keys()
-                while(keys.hasNext()) {
-                    val k = keys.next()
-                    val v = obj.opt(k)
-                    if (v is org.json.JSONObject) {
-                        val subKeys = v.keys()
-                        while(subKeys.hasNext()) {
-                            val sk = subKeys.next()
-                            map["$k.$sk"] = v.optString(sk)
-                        }
-                    } else if (v !is org.json.JSONArray && v != null && v.toString() != "null") {
-                        map[k] = v.toString()
-                    }
-                }
-                return map
-            }
 
-            if (jsonStr.startsWith("[")) {
-                val array = org.json.JSONArray(jsonStr)
-                for (i in 0 until array.length()) {
-                    val obj = array.optJSONObject(i)
-                    if (obj != null) list.add(flattenJson(obj))
-                }
-            } else if (jsonStr.startsWith("{")) {
-                val obj = org.json.JSONObject(jsonStr)
-                val contentArray = obj.optJSONArray("content") ?: obj.optJSONArray("items")
-                if (contentArray != null) {
-                    for (i in 0 until contentArray.length()) {
-                        val item = contentArray.optJSONObject(i)
-                        if (item != null) list.add(flattenJson(item))
+    val parser: (String) -> List<Map<String, String>> = { bodyStr ->
+        val list = mutableListOf<Map<String, String>>()
+        val jsonStr = bodyStr.trim()
+
+        fun flattenJson(obj: org.json.JSONObject): Map<String, String> {
+            val map = mutableMapOf<String, String>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = obj.opt(k)
+                if (v is org.json.JSONObject) {
+                    val subKeys = v.keys()
+                    while (subKeys.hasNext()) {
+                        val sk = subKeys.next()
+                        map["$k.$sk"] = v.optString(sk)
                     }
-                } else {
-                    list.add(flattenJson(obj))
+                } else if (v !is org.json.JSONArray && v != null && v.toString() != "null") {
+                    map[k] = v.toString()
                 }
             }
-            list
+            return map
         }
 
-        if (cachedBody != null) {
+        if (jsonStr.startsWith("[")) {
+            val array = org.json.JSONArray(jsonStr)
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i)
+                if (obj != null) list.add(flattenJson(obj))
+            }
+        } else if (jsonStr.startsWith("{")) {
+            val obj = org.json.JSONObject(jsonStr)
+            val contentArray = obj.optJSONArray("content") ?: obj.optJSONArray("items")
+            if (contentArray != null) {
+                for (i in 0 until contentArray.length()) {
+                    val item = contentArray.optJSONObject(i)
+                    if (item != null) list.add(flattenJson(item))
+                }
+            } else {
+                list.add(flattenJson(obj))
+            }
+        }
+        list
+    }
+
+    suspend fun loadData(isUserRefresh: Boolean) {
+        val cachedBody = prefs.getString(cacheKey, null)
+        var hasCachedData = itemsList.isNotEmpty()
+        if (!cachedBody.isNullOrBlank()) {
             try {
                 itemsList = parser(cachedBody)
                 rawText = ""
-            } catch (e: Exception) {}
+                hasCachedData = true
+            } catch (_: Exception) {}
+        }
+
+        if (isUserRefresh) {
+            isRefreshing = true
+        } else if (!hasCachedData) {
+            rawText = "Загрузка..."
+        } else {
+            isRefreshing = true
         }
 
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             try {
                 val token = prefs.getString("auth_token", "") ?: ""
-                val client = com.example.schedule.NetworkClient.client
                 val request = NetworkClient.buildGetRequest(url, token)
-                client.newCall(request).execute().use { response ->
+                com.example.schedule.NetworkClient.executeWithAuth(request, context).use { response ->
                     val body = response.body?.string()
                     if (response.isSuccessful && body != null) {
                         prefs.edit().putString(cacheKey, body).apply()
@@ -13580,39 +13612,104 @@ fun MinGenericApiScreen(
                                 itemsList = parser(body)
                                 rawText = ""
                             } catch (e: Exception) {
-                                rawText = "Ошибка парсинга:\n$body"
+                                if (!hasCachedData) {
+                                    rawText = "Ошибка парсинга:\n$body"
+                                } else if (isUserRefresh) {
+                                    android.widget.Toast.makeText(context, "Ошибка обновления данных", android.widget.Toast.LENGTH_SHORT).show()
+                                }
                             }
+                            isRefreshing = false
                         }
-                    } else if (cachedBody == null) {
+                    } else {
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                            if (response.code == 404 || response.code == 403 || response.code == 405) {
-                                rawText = ""
-                            } else {
-                                rawText = "Ошибка: ${response.code}\n${body ?: ""}"
+                            if (!hasCachedData) {
+                                if (response.code == 404 || response.code == 403 || response.code == 405) {
+                                    rawText = ""
+                                } else {
+                                    rawText = "Ошибка: ${response.code}\n${body ?: ""}"
+                                }
+                            } else if (isUserRefresh) {
+                                android.widget.Toast.makeText(context, "Ошибка обновления (${response.code})", android.widget.Toast.LENGTH_SHORT).show()
                             }
+                            isRefreshing = false
                         }
                     }
                 }
-            } catch(e: Exception) {
-                if (cachedBody == null) {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        rawText = "Исключение: ${e.message}"
+            } catch (e: Exception) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    if (!hasCachedData) {
+                        rawText = "Нет подключения к интернету"
+                    } else if (isUserRefresh) {
+                        android.widget.Toast.makeText(context, "Нет подключения к интернету", android.widget.Toast.LENGTH_SHORT).show()
                     }
+                    isRefreshing = false
                 }
             }
         }
     }
-    
+
+    LaunchedEffect(url) {
+        loadData(isUserRefresh = false)
+    }
+
+    val refreshRotation = if (isRefreshing) {
+        val infiniteTransition = rememberInfiniteTransition(label = "genericApiRefresh")
+        val angle by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(850, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "genericApiRefreshAngle"
+        )
+        angle
+    } else {
+        0f
+    }
+
     androidx.compose.foundation.lazy.LazyColumn(
         modifier = androidx.compose.ui.Modifier.fillMaxSize().background(MinBg),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp, vertical = 40.dp),
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp)
     ) {
         item {
-            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.KeyboardArrowLeft, contentDescription = "Назад", tint = MinTextPrimary, modifier = androidx.compose.ui.Modifier.size(32.dp).clickable { onBack() })
+            androidx.compose.foundation.layout.Row(
+                modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                androidx.compose.material3.Icon(
+                    androidx.compose.material.icons.Icons.Outlined.KeyboardArrowLeft,
+                    contentDescription = "Назад",
+                    tint = MinTextPrimary,
+                    modifier = androidx.compose.ui.Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onBack() }
+                )
                 androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.width(8.dp))
-                androidx.compose.material3.Text(title, fontSize = 33.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MinTextPrimary)
+                androidx.compose.material3.Text(
+                    title,
+                    fontSize = 33.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    color = MinTextPrimary,
+                    modifier = androidx.compose.ui.Modifier.weight(1f)
+                )
+                androidx.compose.material3.Icon(
+                    androidx.compose.material.icons.Icons.Outlined.Refresh,
+                    contentDescription = "Обновить",
+                    tint = if (isRefreshing) currentAccent else MinTextSecondary,
+                    modifier = androidx.compose.ui.Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .rotate(refreshRotation)
+                        .clickable {
+                            if (!isRefreshing) {
+                                AppHapticManager.playClick()
+                                scope.launch { loadData(isUserRefresh = true) }
+                            }
+                        }
+                )
             }
             androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(16.dp))
         }
