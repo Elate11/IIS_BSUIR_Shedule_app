@@ -4238,13 +4238,16 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                         Spacer(modifier = Modifier.height(10.dp))
                     }
 
-                    if (lesson.dateLesson != null) {
+                    val isInfoLesson = lesson.isAnnouncement || lesson.lessonType.equals("Инфо", ignoreCase = true)
+                    if (lesson.dateLesson != null && !isInfoLesson) {
                         Text("Дата", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color(0xFFAAAAAA), textAlign = TextAlign.Center)
                         Text(formatExamDateHeader(lesson.dateLesson), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White, textAlign = TextAlign.Center)
                         Spacer(modifier = Modifier.height(10.dp))
                     } else {
-                        Text("Учебные недели", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color(0xFFAAAAAA), textAlign = TextAlign.Center)
-                        Text(lesson.weeks.joinToString(", "), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White, textAlign = TextAlign.Center)
+                        if (lesson.weeks.isNotEmpty()) {
+                            Text("Учебные недели", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color(0xFFAAAAAA), textAlign = TextAlign.Center)
+                            Text(lesson.weeks.joinToString(", "), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White, textAlign = TextAlign.Center)
+                        }
 
                         val formatShortLessonDate: (String?) -> String? = { raw ->
                             val trimmed = raw?.trim()?.takeIf { it.isNotBlank() }
@@ -4253,8 +4256,8 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 if (parts.size >= 2) "${parts[0].padStart(2, '0')}.${parts[1].padStart(2, '0')}" else trimmed
                             }
                         }
-                        val firstDateStr = formatShortLessonDate(lesson.startLessonDate)
-                        val lastDateStr = formatShortLessonDate(lesson.endLessonDate)
+                        val firstDateStr = formatShortLessonDate(lesson.startLessonDate?.takeIf { it.isNotBlank() } ?: lesson.dateLesson)
+                        val lastDateStr = formatShortLessonDate(lesson.endLessonDate?.takeIf { it.isNotBlank() } ?: lesson.dateLesson)
                         val datesDisplay = when {
                             firstDateStr != null && lastDateStr != null && firstDateStr != lastDateStr -> "$firstDateStr - $lastDateStr"
                             firstDateStr != null -> firstDateStr
@@ -4262,7 +4265,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             else -> null
                         }
                         if (datesDisplay != null) {
-                            Spacer(modifier = Modifier.height(10.dp))
+                            if (lesson.weeks.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                            }
                             Text("Даты", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color(0xFFAAAAAA), textAlign = TextAlign.Center)
                             Text(datesDisplay, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White, textAlign = TextAlign.Center)
                         }
