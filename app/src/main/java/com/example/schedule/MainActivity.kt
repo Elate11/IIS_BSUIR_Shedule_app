@@ -688,6 +688,357 @@ fun ParticleTrailLayer(isDarkTheme: Boolean, particleSizeMultiplier: Float, cust
     }
 }
 
+private class SnowflakeState(
+    var xNorm: Float,
+    var yNorm: Float,
+    val radiusDp: Float,
+    val speedNorm: Float,
+    val driftAmpNorm: Float,
+    val driftFreq: Float,
+    val phase: Float,
+    val alpha: Float,
+    val isCrystal: Boolean
+)
+
+@Composable
+fun SnowfallOverlay(
+    amount: Float,
+    sizeMultiplier: Float = 1.0f,
+    speedMultiplier: Float = 1.0f,
+    targetFps: Int = 60,
+    isLightBackground: Boolean,
+    isPhotoBackground: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val maxFlakes = 160
+    val flakes = remember {
+        val rnd = kotlin.random.Random(20261219)
+        List(maxFlakes) {
+            SnowflakeState(
+                xNorm = rnd.nextFloat(),
+                yNorm = rnd.nextFloat(),
+                radiusDp = 1.6f + rnd.nextFloat() * 3.0f,
+                speedNorm = 0.045f + rnd.nextFloat() * 0.095f,
+                driftAmpNorm = 0.008f + rnd.nextFloat() * 0.022f,
+                driftFreq = 0.55f + rnd.nextFloat() * 1.15f,
+                phase = rnd.nextFloat() * (Math.PI.toFloat() * 2f),
+                alpha = 0.48f + rnd.nextFloat() * 0.42f,
+                isCrystal = rnd.nextFloat() < 0.22f
+            )
+        }
+    }
+    var frameTick by remember { mutableStateOf(0L) }
+    var elapsedSec by remember { mutableStateOf(0f) }
+    val currentSpeed by rememberUpdatedState(speedMultiplier.coerceIn(0.2f, 4.0f))
+    val currentTargetFps by rememberUpdatedState(targetFps.coerceIn(10, 120))
+
+    LaunchedEffect(Unit) {
+        var lastUpdateNanos = 0L
+        while (true) {
+            withFrameNanos { nanos ->
+                if (lastUpdateNanos == 0L) {
+                    lastUpdateNanos = nanos
+                } else {
+                    val minFrameIntervalNanos = 1_000_000_000L / currentTargetFps.toLong()
+                    val elapsedNanos = nanos - lastUpdateNanos
+                    if (elapsedNanos >= minFrameIntervalNanos) {
+                        val dt = (elapsedNanos / 1_000_000_000f).coerceIn(0f, 0.1f)
+                        val scaledDt = dt * currentSpeed
+                        elapsedSec += scaledDt
+                        for (f in flakes) {
+                            f.yNorm += f.speedNorm * scaledDt
+                            if (f.yNorm > 1.04f) {
+                                f.yNorm = -0.04f
+                            }
+                        }
+                        lastUpdateNanos = nanos
+                        frameTick = nanos
+                    }
+                }
+            }
+        }
+    }
+
+    val activeCount = amount.toInt().coerceIn(10, maxFlakes)
+    val darkRimColor = Color(0xFF1E3A5A)
+    val lightBodyColor = Color(0xFF72ACE3)
+    val darkGlowColor = Color(0xFF9AD0FF)
+    val photoShadowColor = Color(0xFF0E1D30)
+    val brightSnowColor = Color(0xFFF6FAFF)
+
+    Canvas(modifier = modifier.fillMaxSize()) {
+        // Read frameTick so Canvas redraws each animation frame
+        @Suppress("UNUSED_EXPRESSION")
+        frameTick
+
+        val w = size.width
+        val h = size.height
+        val densityPx = density
+        val count = activeCount.coerceAtMost(flakes.size)
+
+        val scaleFactor = sizeMultiplier.coerceIn(0.4f, 3.0f)
+
+        for (i in 0 until count) {
+            val f = flakes[i]
+            val sway = kotlin.math.sin((elapsedSec * f.driftFreq + f.phase).toDouble()).toFloat() * f.driftAmpNorm
+            val cx = ((f.xNorm + sway) % 1f).let { if (it < 0f) it + 1f else it } * w
+            val cy = f.yNorm * h
+            val r = f.radiusDp * densityPx * scaleFactor
+            val center = Offset(cx, cy)
+
+            if (isLightBackground) {
+                drawCircle(
+                    color = darkRimColor.copy(alpha = f.alpha * 0.45f),
+                    radius = r * 1.28f,
+                    center = center
+                )
+                drawCircle(
+                    color = lightBodyColor.copy(alpha = f.alpha * 0.78f),
+                    radius = r,
+                    center = center
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = f.alpha * 0.90f),
+                    radius = r * 0.45f,
+                    center = center
+                )
+            } else {
+                if (isPhotoBackground) {
+                    drawCircle(
+                        color = photoShadowColor.copy(alpha = f.alpha * 0.42f),
+                        radius = r * 1.38f,
+                        center = Offset(cx, cy + 0.6f * densityPx)
+                    )
+                } else {
+                    drawCircle(
+                        color = darkRimColor.copy(alpha = f.alpha * 0.25f),
+                        radius = r * 1.35f,
+                        center = center
+                    )
+                    drawCircle(
+                        color = darkGlowColor.copy(alpha = f.alpha * 0.22f),
+                        radius = r * 1.6f,
+                        center = center
+                    )
+                }
+                drawCircle(
+                    color = brightSnowColor.copy(alpha = f.alpha * 0.90f),
+                    radius = r,
+                    center = center
+                )
+            }
+
+            if (f.isCrystal && r >= 2.6f * densityPx) {
+                val arm = r * 1.85f
+                val strokeColor = if (isLightBackground) {
+                    darkRimColor.copy(alpha = f.alpha * 0.45f)
+                } else {
+                    brightSnowColor.copy(alpha = f.alpha * 0.75f)
+                }
+                val strokeW = (0.9f * densityPx * scaleFactor.coerceIn(0.7f, 1.8f)).coerceAtLeast(1f)
+                val rotBase = elapsedSec * 0.35f + f.phase
+                for (ray in 0 until 3) {
+                    val angle = rotBase + ray * (Math.PI.toFloat() / 3f)
+                    val dx = kotlin.math.cos(angle.toDouble()).toFloat() * arm
+                    val dy = kotlin.math.sin(angle.toDouble()).toFloat() * arm
+                    drawLine(
+                        color = strokeColor,
+                        start = Offset(cx - dx, cy - dy),
+                        end = Offset(cx + dx, cy + dy),
+                        strokeWidth = strokeW
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun GarlandOverlay(
+    speedMultiplier: Float = 1.0f,
+    sizeMultiplier: Float = 1.0f,
+    targetFps: Int = 60,
+    isLightBackground: Boolean,
+    modifier: Modifier = Modifier
+) {
+    val currentSpeed by rememberUpdatedState(speedMultiplier.coerceIn(0.25f, 3.5f))
+    val currentTargetFps by rememberUpdatedState(targetFps.coerceIn(10, 120))
+    var phaseSec by remember { mutableStateOf(0f) }
+
+    LaunchedEffect(Unit) {
+        var lastUpdateNanos = 0L
+        while (true) {
+            withFrameNanos { nanos ->
+                if (lastUpdateNanos == 0L) {
+                    lastUpdateNanos = nanos
+                } else {
+                    val minFrameIntervalNanos = 1_000_000_000L / currentTargetFps.toLong()
+                    val elapsedNanos = nanos - lastUpdateNanos
+                    if (elapsedNanos >= minFrameIntervalNanos) {
+                        val dt = (elapsedNanos / 1_000_000_000f).coerceIn(0f, 0.1f)
+                        phaseSec += dt * currentSpeed
+                        lastUpdateNanos = nanos
+                    }
+                }
+            }
+        }
+    }
+
+    val palette = remember(isLightBackground) {
+        if (isLightBackground) {
+            listOf(
+                Color(0xFFE53935), // rich red
+                Color(0xFFFB8C00), // warm amber
+                Color(0xFF2E7D32), // emerald green
+                Color(0xFF1E88E5), // sapphire blue
+                Color(0xFF8E24AA), // royal violet
+                Color(0xFFD81B60)  // raspberry pink
+            )
+        } else {
+            listOf(
+                Color(0xFFFF4D5A), // coral red
+                Color(0xFFFFC940), // warm gold
+                Color(0xFF3EE577), // mint green
+                Color(0xFF33C9FF), // ice cyan
+                Color(0xFFB878FF), // bright lavender
+                Color(0xFFFF62B0)  // soft magenta
+            )
+        }
+    }
+    val wireColor = if (isLightBackground) Color(0xFF36413C).copy(alpha = 0.72f) else Color(0xFF5D7A66).copy(alpha = 0.78f)
+    val capColor = if (isLightBackground) Color(0xFF262D2A) else Color(0xFF535F59)
+    val scaleFactor = sizeMultiplier.coerceIn(0.5f, 1.8f)
+    val canvasHeight = (30f + 16f * scaleFactor).dp
+
+    Canvas(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(canvasHeight)
+    ) {
+        val w = size.width
+        val densityPx = density
+        val widthDp = w / densityPx
+        if (widthDp <= 1f) return@Canvas
+
+        // Responsive number of gentle swags for phones, foldables, and tablets
+        val numSwags = kotlin.math.round(widthDp / 185f).toInt().coerceIn(2, 8)
+        val swagWidth = w / numSwags
+        val swagWidthDp = widthDp / numSwags
+
+        val peakY = 2f * densityPx
+        val droopDp = (10f + (swagWidthDp - 140f) * 0.04f).coerceIn(10f, 15f)
+        val droop = droopDp * densityPx
+        val cordLen = (2.6f + 0.8f * scaleFactor) * densityPx
+        val bulbRx = (3.3f * scaleFactor) * densityPx
+        val bulbRy = (4.5f * scaleFactor) * densityPx
+        val capW = bulbRx * 1.15f
+        val capH = (2.4f * scaleFactor) * densityPx
+        val wireStroke = (1.5f * densityPx).coerceAtLeast(1.2f)
+
+        val effectiveSpacingDp = maxOf(36f, 3.6f * (4.2f * scaleFactor))
+        val bulbsPerSwag = kotlin.math.round(swagWidthDp / effectiveSpacingDp).toInt().coerceIn(3, 8)
+
+        // Draw continuous sagging wire path across the entire width
+        val wirePath = androidx.compose.ui.graphics.Path().apply {
+            moveTo(0f, peakY)
+            for (s in 0 until numSwags) {
+                val x0 = s * swagWidth
+                val xMid = x0 + swagWidth * 0.5f
+                val x1 = x0 + swagWidth
+                quadraticBezierTo(xMid, peakY + 2f * droop, x1, peakY)
+            }
+        }
+        drawPath(
+            path = wirePath,
+            color = wireColor,
+            style = androidx.compose.ui.graphics.drawscope.Stroke(
+                width = wireStroke,
+                cap = androidx.compose.ui.graphics.StrokeCap.Round
+            )
+        )
+
+        val colorStepFloat = phaseSec * 0.9f
+        val baseIdx = kotlin.math.floor(colorStepFloat).toInt()
+        val frac = colorStepFloat - baseIdx
+        // Smooth ease-in-out crossfade between consecutive colors
+        val smoothFrac = frac * frac * (3f - 2f * frac)
+
+        var globalBulbIdx = 0
+        for (s in 0 until numSwags) {
+            val x0 = s * swagWidth
+            for (b in 0 until bulbsPerSwag) {
+                val t = if (bulbsPerSwag == 1) 0.5f else 0.11f + (0.78f * b / (bulbsPerSwag - 1))
+                val attachX = x0 + swagWidth * t
+                val attachY = peakY + 4f * droop * t * (1f - t)
+                val capTopY = attachY + cordLen
+                val bulbCenterY = capTopY + capH + bulbRy * 0.85f
+
+                val c1 = palette[((globalBulbIdx + baseIdx) % palette.size + palette.size) % palette.size]
+                val c2 = palette[((globalBulbIdx + baseIdx + 1) % palette.size + palette.size) % palette.size]
+                val bulbColor = androidx.compose.ui.graphics.lerp(c1, c2, smoothFrac)
+                val twinkle = 0.86f + 0.14f * kotlin.math.sin((phaseSec * 2.4f + globalBulbIdx * 1.37f).toDouble()).toFloat()
+
+                // Tiny hanging lead from wire to socket cap
+                drawLine(
+                    color = wireColor,
+                    start = Offset(attachX, attachY),
+                    end = Offset(attachX, capTopY),
+                    strokeWidth = (1.1f * densityPx).coerceAtLeast(1f)
+                )
+
+                // Soft outer glow halo
+                val glowAlpha = if (isLightBackground) 0.24f * twinkle else 0.30f * twinkle
+                drawCircle(
+                    color = bulbColor.copy(alpha = glowAlpha),
+                    radius = bulbRy * 1.95f,
+                    center = Offset(attachX, bulbCenterY)
+                )
+                drawCircle(
+                    color = bulbColor.copy(alpha = glowAlpha * 1.25f),
+                    radius = bulbRy * 1.32f,
+                    center = Offset(attachX, bulbCenterY)
+                )
+
+                // Subtle rim on light backgrounds so bright amber/cyan stay crisp
+                if (isLightBackground) {
+                    drawOval(
+                        color = Color(0xFF1F2A26).copy(alpha = 0.22f),
+                        topLeft = Offset(attachX - bulbRx - 0.6f * densityPx, bulbCenterY - bulbRy - 0.4f * densityPx),
+                        size = androidx.compose.ui.geometry.Size(
+                            (bulbRx + 0.6f * densityPx) * 2f,
+                            (bulbRy + 0.4f * densityPx) * 2f
+                        )
+                    )
+                }
+
+                // Glowing bulb body
+                drawOval(
+                    color = bulbColor.copy(alpha = (0.90f * twinkle).coerceIn(0f, 1f)),
+                    topLeft = Offset(attachX - bulbRx, bulbCenterY - bulbRy),
+                    size = androidx.compose.ui.geometry.Size(bulbRx * 2f, bulbRy * 2f)
+                )
+
+                // Warm inner highlight glint
+                drawOval(
+                    color = Color.White.copy(alpha = 0.62f * twinkle),
+                    topLeft = Offset(attachX - bulbRx * 0.48f, bulbCenterY - bulbRy * 0.62f),
+                    size = androidx.compose.ui.geometry.Size(bulbRx * 0.72f, bulbRy * 0.72f)
+                )
+
+                // Socket cap above bulb
+                drawRoundRect(
+                    color = capColor,
+                    topLeft = Offset(attachX - capW * 0.5f, capTopY),
+                    size = androidx.compose.ui.geometry.Size(capW, capH + 0.6f * densityPx),
+                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.2f * densityPx, 1.2f * densityPx)
+                )
+
+                globalBulbIdx++
+            }
+        }
+    }
+}
+
 object IntroVideoPreviewTrigger {
     var requestReplay by mutableStateOf(false)
 }
@@ -907,55 +1258,6 @@ fun BsuirIntroVideoSplash(
     }
 }
 
-private data class AppThemeProfile(
-    val isDarkTheme: Boolean,
-    val customPrimaryColor: Int = -1,
-    val customBackgroundColor: Int = -1,
-    val customParticleColor: Int = -1,
-    val bgMode: String = "Solid",
-    val bgImageUri: String? = null,
-    val bgBlur: Float = 0f,
-    val bgDim: Float = 0f,
-    val styleType: StyleType = StyleType.Minimal
-)
-
-private fun loadThemeProfile(
-    prefs: android.content.SharedPreferences,
-    prefix: String,
-    defaultDark: Boolean
-): AppThemeProfile = AppThemeProfile(
-    isDarkTheme = prefs.getBoolean("${prefix}isDarkTheme", defaultDark),
-    customPrimaryColor = prefs.getInt("${prefix}customPrimaryColor", -1),
-    customBackgroundColor = prefs.getInt("${prefix}customBackgroundColor", -1),
-    customParticleColor = prefs.getInt("${prefix}customParticleColor", -1),
-    bgMode = prefs.getString("${prefix}bgMode", "Solid") ?: "Solid",
-    bgImageUri = prefs.getString("${prefix}bgImageUri", null),
-    bgBlur = prefs.getFloat("${prefix}bgBlur", 0f),
-    bgDim = prefs.getFloat("${prefix}bgDim", 0f),
-    styleType = when (prefs.getString("${prefix}styleType", "Minimal")) {
-        "Techno" -> StyleType.Techno
-        else -> StyleType.Minimal
-    }
-)
-
-private fun saveThemeProfile(
-    prefs: android.content.SharedPreferences,
-    prefix: String,
-    profile: AppThemeProfile
-) {
-    prefs.edit()
-        .putBoolean("${prefix}isDarkTheme", profile.isDarkTheme)
-        .putInt("${prefix}customPrimaryColor", profile.customPrimaryColor)
-        .putInt("${prefix}customBackgroundColor", profile.customBackgroundColor)
-        .putInt("${prefix}customParticleColor", profile.customParticleColor)
-        .putString("${prefix}bgMode", profile.bgMode)
-        .putString("${prefix}bgImageUri", profile.bgImageUri)
-        .putFloat("${prefix}bgBlur", profile.bgBlur)
-        .putFloat("${prefix}bgDim", profile.bgDim)
-        .putString("${prefix}styleType", profile.styleType.name)
-        .apply()
-}
-
 @OptIn(ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 @Composable
 fun MinimalistApp() {
@@ -974,16 +1276,9 @@ fun MinimalistApp() {
     var selectedSubgroup by remember { mutableStateOf(groupPrefs.getInt("subgroup", 0)) }
 
     var isDarkTheme by remember { mutableStateOf(sharedPreferences.getBoolean("isDarkTheme", true)) }
-    var systemSplitThemeEnabled by remember {
-        mutableStateOf(sharedPreferences.getBoolean("system_split_theme_enabled", false))
+    var systemDynamicThemeEnabled by remember {
+        mutableStateOf(sharedPreferences.getBoolean("system_dynamic_theme_enabled", false))
     }
-    var splitLightProfile by remember {
-        mutableStateOf(loadThemeProfile(sharedPreferences, "sys_light_", defaultDark = false))
-    }
-    var splitDarkProfile by remember {
-        mutableStateOf(loadThemeProfile(sharedPreferences, "sys_dark_", defaultDark = true))
-    }
-    var editingSplitDarkSlot by remember { mutableStateOf<Boolean?>(null) }
 
     var particlesEnabled by remember { mutableStateOf(sharedPreferences.getBoolean("particlesEnabled", true)) }
     var particleSizeMultiplier by remember { mutableStateOf(sharedPreferences.getFloat("particleSizeMultiplier", 1f)) }
@@ -1118,6 +1413,15 @@ fun MinimalistApp() {
     var bgContrast by remember { mutableStateOf(sharedPreferences.getFloat("bgContrast", 1f)) }
     var bgSaturation by remember { mutableStateOf(sharedPreferences.getFloat("bgSaturation", 1f)) }
     var bgWarmth by remember { mutableStateOf(sharedPreferences.getFloat("bgWarmth", 0f)) }
+    var snowfallEnabled by remember { mutableStateOf(sharedPreferences.getBoolean("snowfall_enabled", false)) }
+    var snowfallAmount by remember { mutableStateOf(sharedPreferences.getFloat("snowfall_amount", 60f)) }
+    var snowfallSize by remember { mutableStateOf(sharedPreferences.getFloat("snowfall_size", 1.0f)) }
+    var snowfallFps by remember { mutableStateOf(sharedPreferences.getFloat("snowfall_fps", 60f)) }
+    var snowfallSpeed by remember { mutableStateOf(sharedPreferences.getFloat("snowfall_speed", 1.0f)) }
+    var garlandEnabled by remember { mutableStateOf(sharedPreferences.getBoolean("garland_enabled", false)) }
+    var garlandSpeed by remember { mutableStateOf(sharedPreferences.getFloat("garland_speed", 1.0f)) }
+    var garlandSize by remember { mutableStateOf(sharedPreferences.getFloat("garland_size", 1.0f)) }
+    var garlandFps by remember { mutableStateOf(sharedPreferences.getFloat("garland_fps", 60f)) }
 
     androidx.compose.runtime.DisposableEffect(sharedPreferences) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
@@ -1126,6 +1430,15 @@ fun MinimalistApp() {
                 "bgContrast" -> bgContrast = sp.getFloat("bgContrast", 1f)
                 "bgSaturation" -> bgSaturation = sp.getFloat("bgSaturation", 1f)
                 "bgWarmth" -> bgWarmth = sp.getFloat("bgWarmth", 0f)
+                "snowfall_enabled" -> snowfallEnabled = sp.getBoolean("snowfall_enabled", false)
+                "snowfall_amount" -> snowfallAmount = sp.getFloat("snowfall_amount", 60f)
+                "snowfall_size" -> snowfallSize = sp.getFloat("snowfall_size", 1.0f)
+                "snowfall_speed" -> snowfallSpeed = sp.getFloat("snowfall_speed", 1.0f)
+                "snowfall_fps" -> snowfallFps = sp.getFloat("snowfall_fps", 60f)
+                "garland_enabled" -> garlandEnabled = sp.getBoolean("garland_enabled", false)
+                "garland_speed" -> garlandSpeed = sp.getFloat("garland_speed", 1.0f)
+                "garland_size" -> garlandSize = sp.getFloat("garland_size", 1.0f)
+                "garland_fps" -> garlandFps = sp.getFloat("garland_fps", 60f)
             }
         }
         sharedPreferences.registerOnSharedPreferenceChangeListener(listener)
@@ -1155,48 +1468,55 @@ fun MinimalistApp() {
     ) }
     androidx.compose.runtime.LaunchedEffect(navMode) { sharedPreferences.edit().putString("navMode", navMode.name).apply() }
 
+    val isTechnoStyle = styleType == StyleType.Techno
     val systemIsDark = androidx.compose.foundation.isSystemInDarkTheme()
-    val activeSplitSlotIsDark = editingSplitDarkSlot ?: systemIsDark
-    val activeProfile = if (systemSplitThemeEnabled) {
-        if (activeSplitSlotIsDark) splitDarkProfile else splitLightProfile
+    val effectiveIsDarkTheme = if (systemDynamicThemeEnabled && !isTechnoStyle) systemIsDark else isDarkTheme
+    val activeDynamicColorScheme = if (systemDynamicThemeEnabled && !isTechnoStyle) {
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+            if (effectiveIsDarkTheme) androidx.compose.material3.dynamicDarkColorScheme(context)
+            else androidx.compose.material3.dynamicLightColorScheme(context)
+        } else {
+            if (effectiveIsDarkTheme) {
+                androidx.compose.material3.darkColorScheme(
+                    primary = Color(0xFFD0BCFF),
+                    secondary = Color(0xFFCCC2DC),
+                    tertiary = Color(0xFFEFB8C8)
+                )
+            } else {
+                androidx.compose.material3.lightColorScheme(
+                    primary = Color(0xFF6650A4),
+                    secondary = Color(0xFF625B71),
+                    tertiary = Color(0xFF7D5260)
+                )
+            }
+        }
     } else {
         null
     }
 
-    val effectiveIsDarkTheme = activeProfile?.isDarkTheme ?: isDarkTheme
-    val effectivePrimaryColor = if (activeProfile != null) {
-        activeProfile.customPrimaryColor.takeIf { it != -1 }?.let { Color(it) }
-    } else customPrimaryColor
-    val effectiveBackgroundColor = if (activeProfile != null) {
-        activeProfile.customBackgroundColor.takeIf { it != -1 }?.let { Color(it) }
-    } else customBackgroundColor
-    val effectiveParticleColor = if (activeProfile != null) {
-        activeProfile.customParticleColor.takeIf { it != -1 }?.let { Color(it) }
-    } else customParticleColor
-    val effectiveBgMode = activeProfile?.bgMode ?: bgMode
-    val effectiveBgImageUri = if (activeProfile != null) activeProfile.bgImageUri else bgImageUri
-    val effectiveBgBlur = activeProfile?.bgBlur ?: bgBlur
-    val effectiveBgDim = activeProfile?.bgDim ?: bgDim
-    val effectiveStyleType = activeProfile?.styleType ?: styleType
-
-    val isTechnoStyle = effectiveStyleType == StyleType.Techno
-
     val actualBg = if (isTechnoStyle) Color(0xFF000000)
-        else effectiveBackgroundColor ?: if (effectiveIsDarkTheme) AppleTokens.Tile1 else AppleTokens.Parchment
+        else if (activeDynamicColorScheme != null) activeDynamicColorScheme.background
+        else customBackgroundColor ?: if (effectiveIsDarkTheme) AppleTokens.Tile1 else AppleTokens.Parchment
 
     val MinBg = if (isTechnoStyle) Color.Transparent
-        else if (effectiveBgMode == "Solid") actualBg else Color.Transparent
+        else if (bgMode == "Solid") actualBg else Color.Transparent
 
     val MinCardBg = if (isTechnoStyle) Color.Transparent
+        else if (activeDynamicColorScheme != null) {
+            androidx.compose.ui.graphics.lerp(activeDynamicColorScheme.surface, activeDynamicColorScheme.surfaceVariant, 0.55f)
+        }
         else if (effectiveIsDarkTheme) AppleTokens.Tile2 else AppleTokens.CanvasWhite
 
     val MinBorder = if (isTechnoStyle) Color(0xFF00FF41).copy(alpha = 0.25f)
+        else if (activeDynamicColorScheme != null) activeDynamicColorScheme.outlineVariant
         else if (effectiveIsDarkTheme) AppleTokens.HairlineDark else AppleTokens.HairlineLight
 
-    val MinTextPrimary = if (isTechnoStyle) Color(0xFF00FF41)
-        else effectivePrimaryColor ?: if (effectiveIsDarkTheme) AppleTokens.BodyOnDark else AppleTokens.Ink
+    val MinTextPrimary = if (styleType == StyleType.Techno) Color(0xFF00FF41)
+        else if (activeDynamicColorScheme != null) activeDynamicColorScheme.onBackground
+        else customPrimaryColor ?: if (effectiveIsDarkTheme) AppleTokens.BodyOnDark else AppleTokens.Ink
 
-    val MinTextSecondary = if (isTechnoStyle) Color(0xFF00AA22)
+    val MinTextSecondary = if (styleType == StyleType.Techno) Color(0xFF00AA22)
+        else if (activeDynamicColorScheme != null) activeDynamicColorScheme.onSurfaceVariant
         else if (effectiveIsDarkTheme) AppleTokens.BodyMutedDark else AppleTokens.InkSecondary
 
     val view = androidx.compose.ui.platform.LocalView.current
@@ -1222,8 +1542,9 @@ fun MinimalistApp() {
         }
     }
     // Apple signature single interactive blue accent: Action Blue (#0066cc) / Sky Link Blue on dark (#2997ff)
-    val MinAccent = if (isTechnoStyle) Color(0xFF00FF41)
-        else effectivePrimaryColor ?: if (effectiveIsDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue
+    val MinAccent = if (styleType == StyleType.Techno) Color(0xFF00FF41)
+        else if (activeDynamicColorScheme != null) activeDynamicColorScheme.primary
+        else customPrimaryColor ?: if (effectiveIsDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue
 
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val items = listOf("Расписание", "Оценки", "Заметки", "Профиль")
@@ -1322,48 +1643,48 @@ fun MinimalistApp() {
             modifier = rootModifier
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
-            if (effectiveBgMode == "Gallery" && effectiveBgImageUri != null) {
-                val imageModel = remember(effectiveBgImageUri) {
-                    val cleanPath = effectiveBgImageUri?.substringBefore("?")
+            if (bgMode == "Gallery" && bgImageUri != null) {
+                val imageModel = remember(bgImageUri) {
+                    val cleanPath = bgImageUri?.substringBefore("?")
                     val targetFile = if (cleanPath != null) java.io.File(cleanPath) else null
-                    if (targetFile != null && targetFile.exists()) targetFile else effectiveBgImageUri
+                    if (targetFile != null && targetFile.exists()) targetFile else bgImageUri
                 }
-                androidx.compose.runtime.key(effectiveBgImageUri) {
+                androidx.compose.runtime.key(bgImageUri) {
                     coil.compose.AsyncImage(
                         model = ImageRequest.Builder(context)
                             .data(imageModel)
-                            .memoryCacheKey(effectiveBgImageUri)
-                            .diskCacheKey(effectiveBgImageUri)
+                            .memoryCacheKey(bgImageUri)
+                            .diskCacheKey(bgImageUri)
                             .crossfade(false)
                             .memoryCachePolicy(coil.request.CachePolicy.DISABLED)
                             .diskCachePolicy(coil.request.CachePolicy.DISABLED)
                             .build(),
                         contentDescription = null,
-                        modifier = Modifier.fillMaxSize().let { if (effectiveBgBlur > 0f) it.blur((effectiveBgBlur * 50).dp) else it },
+                        modifier = Modifier.fillMaxSize().let { if (bgBlur > 0f) it.blur((bgBlur * 50).dp) else it },
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
                             buildBgColorMatrix(bgBrightness, bgContrast, bgSaturation, bgWarmth)
                         )
                     )
                 }
-                if (effectiveBgDim > 0f) {
-                    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = effectiveBgDim)))
+                if (bgDim > 0f) {
+                    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = bgDim)))
                 }
-            } else if (effectiveBgMode == "Solid" || (effectiveBgMode == "Gallery" && effectiveBgImageUri == null)) {
-                Box(modifier = Modifier.fillMaxSize().background(if (isTechnoStyle) Color.Transparent else actualBg))
+            } else if (bgMode == "Solid" || (bgMode == "Gallery" && bgImageUri == null)) {
+                Box(modifier = Modifier.fillMaxSize().background(if (styleType == StyleType.Techno) Color.Transparent else actualBg))
 
-            } else if (effectiveBgMode == "Gradient" && !isTechnoStyle) {
+            } else if (bgMode == "Gradient" && styleType != StyleType.Techno) {
                 DynamicGradientBackground(accentColor = MinAccent, bgColor = if (effectiveIsDarkTheme) Color(0xFF101116) else Color(0xFFFAFAFA), isDarkTheme = effectiveIsDarkTheme)
-                if (effectiveBgDim > 0f) {
-                    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = effectiveBgDim)))
+                if (bgDim > 0f) {
+                    Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = bgDim)))
                 }
             }
             // Techno: scanline overlay
-            if (isTechnoStyle) {
+            if (styleType == StyleType.Techno) {
                 ScanlineOverlay()
             }
             }
-
+            
             Scaffold(
                 bottomBar = {
                     if (navMode == NavigationMode.Buttons) {
@@ -1375,7 +1696,7 @@ fun MinimalistApp() {
                             contentAlignment = Alignment.BottomCenter
                         ) {
                             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                if (isTechnoStyle) {
+                                if (styleType == StyleType.Techno) {
                                     // ASCII terminal nav bar
                                     Row(
                                         modifier = Modifier
@@ -1476,7 +1797,7 @@ fun MinimalistApp() {
                                         }
                                     }
                                 } // end else (Minimal nav bar)
-                                if (!isTechnoStyle) {
+                                if (styleType == StyleType.Minimal) {
                                     Spacer(modifier = Modifier.height(8.dp))
                                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp), verticalAlignment = Alignment.CenterVertically) {
                                         items.indices.forEach { index ->
@@ -1540,137 +1861,89 @@ fun MinimalistApp() {
                             }
                         }
                     ) {
-                        val updateSplitProfile = { transform: (AppThemeProfile) -> AppThemeProfile ->
-                            if (activeSplitSlotIsDark) {
-                                val next = transform(splitDarkProfile)
-                                splitDarkProfile = next
-                                saveThemeProfile(sharedPreferences, "sys_dark_", next)
-                            } else {
-                                val next = transform(splitLightProfile)
-                                splitLightProfile = next
-                                saveThemeProfile(sharedPreferences, "sys_light_", next)
-                            }
-                        }
                         when (page) {
                             0 -> MinScheduleScreen(MinBg, actualBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, effectiveIsDarkTheme, selectedGroup, { selectedGroup = it }, selectedSubgroup, { selectedSubgroup = it; groupPrefs.edit().putInt("subgroup", it).apply() })
                             1 -> MinMarksScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, effectiveIsDarkTheme, onBack = {})
                             2 -> MinNotesScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, selectedGroup = selectedGroup, isDarkTheme = effectiveIsDarkTheme)
-                            3 -> MinProfileScreen(
-                                MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary,
-                                effectiveIsDarkTheme, MinAccent, particlesEnabled, particleSizeMultiplier,
-                                transitionsEnabled, transitionType, transitionSpeedMultiplier, fontFamily,
-                                textSizeMultiplier, effectiveBgMode, effectiveBgImageUri, effectiveBgBlur,
-                                effectiveBgDim, bgEmoji, effectiveParticleColor,
-                                onThemeToggle = {
-                                    if (systemSplitThemeEnabled) {
-                                        updateSplitProfile { p ->
-                                            p.copy(
-                                                isDarkTheme = !p.isDarkTheme,
-                                                customPrimaryColor = -1,
-                                                customBackgroundColor = -1,
-                                                customParticleColor = -1
-                                            )
-                                        }
-                                    } else {
-                                        isDarkTheme = !isDarkTheme
-                                        customPrimaryColor = null
-                                        customBackgroundColor = null
-                                        customParticleColor = null
-                                        sharedPreferences.edit().remove("customPrimaryColor").remove("customBackgroundColor").remove("customParticleColor").apply()
-                                    }
-                                },
-                                onAccentChange = { c ->
-                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(customPrimaryColor = c.toArgb()) }
-                                    else customPrimaryColor = c
-                                },
-                                onParticlesToggle = { particlesEnabled = it },
-                                onParticleSizeChange = { particleSizeMultiplier = it },
-                                onTransitionsToggle = { transitionsEnabled = it },
-                                onTransitionTypeChange = { transitionType = it },
-                                onTransitionSpeedChange = { transitionSpeedMultiplier = it },
-                                onFontChange = { fontFamily = it },
-                                onTextSizeChange = { textSizeMultiplier = it },
-                                onPrimaryColorChange = { c ->
-                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(customPrimaryColor = c?.toArgb() ?: -1) }
-                                    else customPrimaryColor = c
-                                },
-                                onBackgroundColorChange = { c ->
-                                    if (systemSplitThemeEnabled) {
-                                        updateSplitProfile { p ->
-                                            p.copy(
-                                                customBackgroundColor = c?.toArgb() ?: -1,
-                                                isDarkTheme = if (c != null) c.luminance() < 0.5f else p.isDarkTheme
-                                            )
-                                        }
-                                    } else {
-                                        customBackgroundColor = c
-                                        if (c != null) isDarkTheme = c.luminance() < 0.5f
-                                    }
-                                },
-                                onBgModeChange = { m ->
-                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(bgMode = m) }
-                                    else bgMode = m
-                                },
-                                onBgImageUriChange = { uri ->
-                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(bgImageUri = uri) }
-                                    else bgImageUri = uri
-                                },
-                                onBgBlurChange = { b ->
-                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(bgBlur = b) }
-                                    else bgBlur = b
-                                },
-                                onBgDimChange = { d ->
-                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(bgDim = d) }
-                                    else bgDim = d
-                                },
-                                onBgEmojiChange = { bgEmoji = it },
-                                onParticleColorChange = { c ->
-                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(customParticleColor = c?.toArgb() ?: -1) }
-                                    else customParticleColor = c
-                                },
-                                onStyleChange = { st ->
-                                    if (systemSplitThemeEnabled) updateSplitProfile { it.copy(styleType = st) }
-                                    else styleType = st
-                                },
-                                navMode = navMode,
-                                onNavModeChange = { navMode = it },
-                                systemSplitThemeEnabled = systemSplitThemeEnabled,
-                                editingSplitDarkSlot = activeSplitSlotIsDark,
-                                systemIsDark = systemIsDark,
-                                onSystemSplitThemeChange = { enabled ->
-                                    if (enabled && !sharedPreferences.getBoolean("sys_split_initialized", false)) {
-                                        val currentSnap = AppThemeProfile(
-                                            isDarkTheme = isDarkTheme,
-                                            customPrimaryColor = customPrimaryColor?.toArgb() ?: -1,
-                                            customBackgroundColor = customBackgroundColor?.toArgb() ?: -1,
-                                            customParticleColor = customParticleColor?.toArgb() ?: -1,
-                                            bgMode = bgMode,
-                                            bgImageUri = bgImageUri,
-                                            bgBlur = bgBlur,
-                                            bgDim = bgDim,
-                                            styleType = styleType
-                                        )
-                                        if (isDarkTheme) {
-                                            splitDarkProfile = currentSnap
-                                            splitLightProfile = AppThemeProfile(isDarkTheme = false)
-                                        } else {
-                                            splitLightProfile = currentSnap
-                                            splitDarkProfile = AppThemeProfile(isDarkTheme = true)
-                                        }
-                                        saveThemeProfile(sharedPreferences, "sys_dark_", splitDarkProfile)
-                                        saveThemeProfile(sharedPreferences, "sys_light_", splitLightProfile)
-                                        sharedPreferences.edit().putBoolean("sys_split_initialized", true).apply()
-                                    }
-                                    systemSplitThemeEnabled = enabled
-                                    sharedPreferences.edit().putBoolean("system_split_theme_enabled", enabled).apply()
-                                    editingSplitDarkSlot = if (enabled) systemIsDark else null
-                                },
-                                onEditingSplitSlotChange = { slot -> editingSplitDarkSlot = slot }
-                            )
+                            3 -> MinProfileScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, effectiveIsDarkTheme, MinAccent, particlesEnabled, particleSizeMultiplier, transitionsEnabled, transitionType, transitionSpeedMultiplier, fontFamily, textSizeMultiplier, bgMode, bgImageUri, bgBlur, bgDim, bgEmoji, customParticleColor, {
+                                if (systemDynamicThemeEnabled) {
+                                    systemDynamicThemeEnabled = false
+                                    sharedPreferences.edit().putBoolean("system_dynamic_theme_enabled", false).apply()
+                                }
+                                isDarkTheme = !isDarkTheme
+                                customPrimaryColor = null
+                                customBackgroundColor = null
+                                customParticleColor = null
+                                sharedPreferences.edit().remove("customPrimaryColor").remove("customBackgroundColor").remove("customParticleColor").apply()
+                            }, { customPrimaryColor = it }, { particlesEnabled = it }, { particleSizeMultiplier = it }, { transitionsEnabled = it }, { transitionType = it }, { transitionSpeedMultiplier = it }, { fontFamily = it }, { textSizeMultiplier = it }, {
+                                if (it != null && systemDynamicThemeEnabled) {
+                                    systemDynamicThemeEnabled = false
+                                    sharedPreferences.edit().putBoolean("system_dynamic_theme_enabled", false).apply()
+                                }
+                                customPrimaryColor = it
+                            }, {
+                                if (it != null && systemDynamicThemeEnabled) {
+                                    systemDynamicThemeEnabled = false
+                                    sharedPreferences.edit().putBoolean("system_dynamic_theme_enabled", false).apply()
+                                }
+                                customBackgroundColor = it
+                                if (it != null) {
+                                    isDarkTheme = it.luminance() < 0.5f
+                                }
+                            }, { bgMode = it }, { bgImageUri = it }, { bgBlur = it }, { bgDim = it }, { bgEmoji = it }, { customParticleColor = it }, { styleType = it },
+                            navMode = navMode,
+                            onNavModeChange = { navMode = it },
+                            systemDynamicThemeEnabled = systemDynamicThemeEnabled,
+                            onSystemDynamicThemeChange = { enabled ->
+                                systemDynamicThemeEnabled = enabled
+                                sharedPreferences.edit().putBoolean("system_dynamic_theme_enabled", enabled).apply()
+                                if (enabled && styleType == StyleType.Techno) {
+                                    styleType = StyleType.Minimal
+                                }
+                            })
                         }
                     }
                 }
             }
+        }
+
+        if (snowfallEnabled) {
+            val isPhotoBg = bgMode == "Gallery" && bgImageUri != null && styleType != StyleType.Techno
+            val snowBgIsLight = when {
+                styleType == StyleType.Techno -> false
+                isPhotoBg -> false
+                bgMode == "Gradient" -> !effectiveIsDarkTheme
+                else -> actualBg.luminance() > 0.50f
+            }
+            SnowfallOverlay(
+                amount = snowfallAmount,
+                sizeMultiplier = snowfallSize,
+                speedMultiplier = snowfallSpeed,
+                targetFps = snowfallFps.toInt(),
+                isLightBackground = snowBgIsLight,
+                isPhotoBackground = isPhotoBg,
+                modifier = Modifier.fillMaxSize().zIndex(200f)
+            )
+        }
+
+        if (garlandEnabled) {
+            val isPhotoBgForGarland = bgMode == "Gallery" && bgImageUri != null && styleType != StyleType.Techno
+            val garlandBgIsLight = when {
+                styleType == StyleType.Techno -> false
+                isPhotoBgForGarland -> false
+                bgMode == "Gradient" -> !effectiveIsDarkTheme
+                else -> actualBg.luminance() > 0.50f
+            }
+            GarlandOverlay(
+                speedMultiplier = garlandSpeed,
+                sizeMultiplier = garlandSize,
+                targetFps = garlandFps.toInt(),
+                isLightBackground = garlandBgIsLight,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .zIndex(210f)
+            )
         }
 
         if (navMode == NavigationMode.Hold) {
@@ -1719,7 +1992,7 @@ fun MinimalistApp() {
 
     val currentDensity = androidx.compose.ui.platform.LocalDensity.current
     val currentTypography = androidx.compose.material3.MaterialTheme.typography
-    val activeFontFamily = if (isTechnoStyle) vt323FontFamily else fontFamily
+    val activeFontFamily = if (styleType == StyleType.Techno) vt323FontFamily else fontFamily
     val appTypography = androidx.compose.material3.Typography(
         displayLarge = currentTypography.displayLarge.copy(fontFamily = activeFontFamily),
         displayMedium = currentTypography.displayMedium.copy(fontFamily = activeFontFamily),
@@ -1739,13 +2012,16 @@ fun MinimalistApp() {
     )
 
     CompositionLocalProvider(
-        LocalStyleType provides effectiveStyleType,
+        LocalStyleType provides styleType,
         androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density = currentDensity.density, fontScale = currentDensity.fontScale * textSizeMultiplier),
         androidx.compose.material3.LocalTextStyle provides androidx.compose.material3.LocalTextStyle.current.copy(fontFamily = activeFontFamily)
     ) {
-        androidx.compose.material3.MaterialTheme(typography = appTypography) {
+        androidx.compose.material3.MaterialTheme(
+            colorScheme = activeDynamicColorScheme ?: androidx.compose.material3.MaterialTheme.colorScheme,
+            typography = appTypography
+        ) {
             Box(modifier = Modifier.fillMaxSize()) {
-                if (isTechnoStyle) {
+                if (styleType == StyleType.Techno) {
                     MatrixRainLayer { appContent() }
                 } else {
                     appContent()
@@ -2647,6 +2923,26 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         ) ?: anchorIdx
     }
 
+    fun formatRailDayIndexDate(dayIdx: Int): String {
+        val cal = java.util.Calendar.getInstance()
+        cal.add(java.util.Calendar.DAY_OF_MONTH, -7 + dayIdx)
+        return "%02d.%02d.%04d".format(
+            cal.get(java.util.Calendar.DAY_OF_MONTH),
+            cal.get(java.util.Calendar.MONTH) + 1,
+            cal.get(java.util.Calendar.YEAR)
+        )
+    }
+
+    val weeklyDayLessonsMap = remember(weeklyRows) {
+        weeklyRows.filterIsInstance<WeeklyScheduleRow.LessonRow>()
+            .groupBy({ it.dateFormatted }, { it.lesson })
+    }
+
+    val fullWeeklyDayLessonsMap = remember(fullWeeklyRows) {
+        fullWeeklyRows.filterIsInstance<FullWeeklyRow.LessonRow>()
+            .groupBy({ it.weekNum to it.dayOfWeek }, { it.lesson })
+    }
+
     LaunchedEffect(weeklyScrollScheduleEnabled, isSessionMode, weeklyRows) {
         if (weeklyScrollScheduleEnabled && !isSessionMode && weeklyRows.isNotEmpty()) {
             snapshotFlow { scheduleListState.firstVisibleItemIndex to scheduleListState.isScrollInProgress }
@@ -2749,9 +3045,6 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
             val type = object : com.google.gson.reflect.TypeToken<List<Note>>() {}.type
             com.google.gson.Gson().fromJson<List<Note>>(notesPrefs.getString("notes_data", "[]"), type) ?: emptyList()
         } catch (e: Exception) { emptyList() }
-    }
-    val subjectsWithNotes = remember(allScheduleNotes) {
-        allScheduleNotes.map { it.subject }.toSet()
     }
 
     val hasSportLessonToday = remember(filteredLessons) {
@@ -3625,10 +3918,20 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             val matchedDayIdx = remember(row.weekNum, row.dayOfWeek, selectedDayIndex) {
                                 findRailDayIndexForFullWeek(row.weekNum, row.dayOfWeek, selectedDayIndex)
                             }
-                            val matchedNotePreview = remember(allScheduleNotes, displayLesson.title, row.isTodayDay) {
-                                val forSubject = allScheduleNotes.filter { it.subject.equals(displayLesson.title, ignoreCase = true) }
-                                val pinned = forSubject.firstOrNull { it.isPinned }
-                                pinned?.text
+                            val matchedDateFormatted = remember(matchedDayIdx) {
+                                formatRailDayIndexDate(matchedDayIdx)
+                            }
+                            val dayLessonsForPair = fullWeeklyDayLessonsMap[row.weekNum to row.dayOfWeek].orEmpty()
+                            val matchedNotePreview = remember(
+                                allScheduleNotes,
+                                displayLesson.title,
+                                displayLesson.startTime,
+                                displayLesson.lessonType,
+                                displayLesson.subgroup,
+                                matchedDateFormatted,
+                                dayLessonsForPair
+                            ) {
+                                findLessonNotePreview(allScheduleNotes, displayLesson, matchedDateFormatted, dayLessonsForPair)
                             }
                             MinLessonCard(
                                 lesson = displayLesson,
@@ -3637,7 +3940,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 MinBorder = MinBorder,
                                 MinAccent = MinAccent,
                                 MinCardBg = MinCardBg,
-                                hasNotes = subjectsWithNotes.contains(displayLesson.title),
+                                hasNotes = matchedNotePreview != null,
                                 notePreview = matchedNotePreview,
                                 isDarkTheme = isDarkTheme,
                                 currentTimeMillis = currentTimeMillis,
@@ -3750,11 +4053,17 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                         } else {
                             row.lesson
                         }
-                        val matchedNotePreview = remember(allScheduleNotes, displayLesson.title, row.dateFormatted) {
-                            val forSubject = allScheduleNotes.filter { it.subject.equals(displayLesson.title, ignoreCase = true) }
-                            val exactDay = forSubject.firstOrNull { it.date == row.dateFormatted }
-                            val pinned = forSubject.firstOrNull { it.isPinned }
-                            (exactDay ?: pinned)?.text
+                        val dayLessonsForDate = weeklyDayLessonsMap[row.dateFormatted].orEmpty()
+                        val matchedNotePreview = remember(
+                            allScheduleNotes,
+                            displayLesson.title,
+                            displayLesson.startTime,
+                            displayLesson.lessonType,
+                            displayLesson.subgroup,
+                            row.dateFormatted,
+                            dayLessonsForDate
+                        ) {
+                            findLessonNotePreview(allScheduleNotes, displayLesson, row.dateFormatted, dayLessonsForDate)
                         }
                         MinLessonCard(
                             lesson = displayLesson,
@@ -3763,7 +4072,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             MinBorder = MinBorder,
                             MinAccent = MinAccent,
                             MinCardBg = MinCardBg,
-                            hasNotes = subjectsWithNotes.contains(displayLesson.title),
+                            hasNotes = matchedNotePreview != null,
                             notePreview = matchedNotePreview,
                             isDarkTheme = isDarkTheme,
                             currentTimeMillis = currentTimeMillis,
@@ -3829,7 +4138,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
             }
         } else {
             filteredLessons.forEachIndexed { idx, lesson ->
-                item {
+                item(key = "${selectedDateFormatted}_${idx}_${lesson.title}_${lesson.startTime}_${lesson.lessonType}_${lesson.subgroup}") {
                     val parallaxDepth = 1f + (idx % 3) * 0.35f
                     Box(
                         modifier = Modifier
@@ -3843,11 +4152,16 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 }
                             }
                     ) {
-                        val matchedNotePreview = remember(allScheduleNotes, lesson.title, selectedDateFormatted) {
-                            val forSubject = allScheduleNotes.filter { it.subject.equals(lesson.title, ignoreCase = true) }
-                            val exactDay = forSubject.firstOrNull { it.date == selectedDateFormatted }
-                            val pinned = forSubject.firstOrNull { it.isPinned }
-                            (exactDay ?: pinned)?.text
+                        val matchedNotePreview = remember(
+                            allScheduleNotes,
+                            lesson.title,
+                            lesson.startTime,
+                            lesson.lessonType,
+                            lesson.subgroup,
+                            selectedDateFormatted,
+                            filteredLessons
+                        ) {
+                            findLessonNotePreview(allScheduleNotes, lesson, selectedDateFormatted, filteredLessons)
                         }
                         MinLessonCard(
                             lesson = lesson,
@@ -3856,7 +4170,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             MinBorder = MinBorder,
                             MinAccent = MinAccent,
                             MinCardBg = MinCardBg,
-                            hasNotes = subjectsWithNotes.contains(lesson.title),
+                            hasNotes = matchedNotePreview != null,
                             notePreview = matchedNotePreview,
                             isDarkTheme = isDarkTheme,
                             currentTimeMillis = currentTimeMillis,
@@ -3949,6 +4263,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         var targetTimeStr by remember(targetLesson) {
             mutableStateOf(targetLesson.startTime.ifBlank { "09:00" })
         }
+        var targetLessonTypeStr by remember(targetLesson) {
+            mutableStateOf(targetLesson.lessonType)
+        }
 
         Dialog(onDismissRequest = { noteLessonToAdd = null }) {
             Column(
@@ -3995,6 +4312,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                     AppHapticManager.playClick()
                                     targetDateStr = nextLessonTarget.dateFormatted
                                     targetTimeStr = nextLessonTarget.timeFormatted
+                                    targetLessonTypeStr = nextLessonTarget.lessonType
                                 }
                                 .padding(horizontal = 12.dp, vertical = 7.dp),
                             verticalAlignment = Alignment.CenterVertically,
@@ -4020,6 +4338,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 AppHapticManager.playClick()
                                 targetDateStr = currentDayStr
                                 targetTimeStr = targetLesson.startTime.ifBlank { "09:00" }
+                                targetLessonTypeStr = targetLesson.lessonType
                             }
                             .padding(horizontal = 12.dp, vertical = 7.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -4098,10 +4417,10 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             .clickable(enabled = noteText.isNotBlank()) {
                                 AppHapticManager.playClick()
                                 val resolvedType = when {
-                                    targetLesson.lessonType.contains("ЛР", true) -> "ЛР"
-                                    targetLesson.lessonType.contains("ПЗ", true) -> "ПЗ"
-                                    targetLesson.lessonType.contains("ЛК", true) -> "ЛК"
-                                    else -> targetLesson.lessonType.take(4).trim()
+                                    targetLessonTypeStr.contains("ЛР", true) -> "ЛР"
+                                    targetLessonTypeStr.contains("ПЗ", true) -> "ПЗ"
+                                    targetLessonTypeStr.contains("ЛК", true) -> "ЛК"
+                                    else -> targetLessonTypeStr.take(4).trim()
                                 }
                                 val newNote = Note(
                                     subject = targetLesson.title,
@@ -4370,13 +4689,39 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                         Spacer(modifier = Modifier.height(10.dp))
                     }
 
-                    if (lesson.dateLesson != null) {
+                    val isInfoLesson = lesson.isAnnouncement || lesson.lessonType.equals("Инфо", ignoreCase = true)
+                    if (lesson.dateLesson != null && !isInfoLesson) {
                         Text("Дата", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color(0xFFAAAAAA), textAlign = TextAlign.Center)
                         Text(formatExamDateHeader(lesson.dateLesson), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White, textAlign = TextAlign.Center)
                         Spacer(modifier = Modifier.height(10.dp))
                     } else {
-                        Text("Учебные недели", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color(0xFFAAAAAA), textAlign = TextAlign.Center)
-                        Text(lesson.weeks.joinToString(", "), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White, textAlign = TextAlign.Center)
+                        if (lesson.weeks.isNotEmpty()) {
+                            Text("Учебные недели", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color(0xFFAAAAAA), textAlign = TextAlign.Center)
+                            Text(lesson.weeks.joinToString(", "), fontSize = 18.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White, textAlign = TextAlign.Center)
+                        }
+
+                        val formatShortLessonDate: (String?) -> String? = { raw ->
+                            val trimmed = raw?.trim()?.takeIf { it.isNotBlank() }
+                            if (trimmed == null) null else {
+                                val parts = trimmed.split(".")
+                                if (parts.size >= 2) "${parts[0].padStart(2, '0')}.${parts[1].padStart(2, '0')}" else trimmed
+                            }
+                        }
+                        val firstDateStr = formatShortLessonDate(lesson.startLessonDate?.takeIf { it.isNotBlank() } ?: lesson.dateLesson)
+                        val lastDateStr = formatShortLessonDate(lesson.endLessonDate?.takeIf { it.isNotBlank() } ?: lesson.dateLesson)
+                        val datesDisplay = when {
+                            firstDateStr != null && lastDateStr != null && firstDateStr != lastDateStr -> "$firstDateStr - $lastDateStr"
+                            firstDateStr != null -> firstDateStr
+                            lastDateStr != null -> lastDateStr
+                            else -> null
+                        }
+                        if (datesDisplay != null) {
+                            if (lesson.weeks.isNotEmpty()) {
+                                Spacer(modifier = Modifier.height(10.dp))
+                            }
+                            Text("Даты", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color(0xFFAAAAAA), textAlign = TextAlign.Center)
+                            Text(datesDisplay, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White, textAlign = TextAlign.Center)
+                        }
                         
                         val upcomingDates = remember(lesson) {
                             val dates = mutableListOf<Pair<Int, String>>()
@@ -5505,6 +5850,93 @@ data class Note(
     val calendarEventId: Long? = null,
     val reminderAtMillis: Long? = null
 )
+
+private fun normalizeNoteLessonType(raw: String?): String {
+    val upper = raw.orEmpty().trim().uppercase()
+    return when {
+        upper.contains("ЛР") || upper.contains("ЛАБ") -> "ЛР"
+        upper.contains("ПЗ") || upper.contains("ПРАК") || upper.contains("СЕМИНАР") -> "ПЗ"
+        upper.contains("ЛК") || upper.contains("ЛЕКЦ") -> "ЛК"
+        else -> upper
+    }
+}
+
+private fun parseNoteTimeMinutesOrNull(raw: String?): Int? {
+    val trimmed = raw?.trim()?.takeIf { it.isNotBlank() } ?: return null
+    val parts = trimmed.split(":")
+    if (parts.size < 2) return null
+    val h = parts[0].trim().toIntOrNull() ?: return null
+    val m = parts[1].trim().toIntOrNull() ?: return null
+    return h * 60 + m
+}
+
+/**
+ * Matches a schedule lesson card to notes strictly for that subject, date, and (when specified)
+ * pair time or lesson type. Unlinked ("Общее") notes and pinned notes on other dates never bleed across.
+ */
+fun findLessonNotePreview(
+    notes: List<Note>,
+    lesson: Lesson,
+    dateFormatted: String,
+    dayLessons: List<Lesson>
+): String? {
+    val lessonSubject = lesson.title.trim()
+    if (lessonSubject.isBlank() || dateFormatted.isBlank()) return null
+
+    val sameDaySubjectNotes = notes.filter { note ->
+        val noteSubj = note.subject.trim()
+        noteSubj.isNotBlank() &&
+            !noteSubj.equals("Общее", ignoreCase = true) &&
+            !noteSubj.equals("Все", ignoreCase = true) &&
+            noteSubj.equals(lessonSubject, ignoreCase = true) &&
+            note.date.trim() == dateFormatted.trim()
+    }
+    if (sameDaySubjectNotes.isEmpty()) return null
+
+    val sameSubjectDayLessons = dayLessons.filter {
+        it.title.trim().equals(lessonSubject, ignoreCase = true)
+    }
+    val lessonTimeMin = parseNoteTimeMinutesOrNull(lesson.startTime)
+    val lessonTypeShort = normalizeNoteLessonType(lesson.lessonType)
+
+    val matchingNotes = sameDaySubjectNotes.filter { note ->
+        val noteTimeMin = parseNoteTimeMinutesOrNull(note.time)
+        val noteTypeShort = normalizeNoteLessonType(note.lessonType)
+
+        val matchesAnyTimeToday = noteTimeMin != null &&
+            sameSubjectDayLessons.any { parseNoteTimeMinutesOrNull(it.startTime) == noteTimeMin }
+        val matchesAnyTypeToday = noteTypeShort.isNotBlank() &&
+            sameSubjectDayLessons.any { normalizeNoteLessonType(it.lessonType) == noteTypeShort }
+
+        when {
+            matchesAnyTimeToday -> {
+                if (lessonTimeMin != noteTimeMin) return@filter false
+                if (noteTypeShort.isNotBlank()) {
+                    val sameTimeMatchesType = sameSubjectDayLessons.any {
+                        parseNoteTimeMinutesOrNull(it.startTime) == noteTimeMin &&
+                            normalizeNoteLessonType(it.lessonType) == noteTypeShort
+                    }
+                    !sameTimeMatchesType || lessonTypeShort == noteTypeShort
+                } else {
+                    true
+                }
+            }
+            matchesAnyTypeToday -> {
+                lessonTypeShort == noteTypeShort
+            }
+            else -> {
+                noteTypeShort.isBlank() || lessonTypeShort.isBlank() || lessonTypeShort == noteTypeShort
+            }
+        }
+    }
+
+    return matchingNotes
+        .sortedByDescending { it.isPinned }
+        .firstOrNull()
+        ?.text
+        ?.trim()
+        ?.takeIf { it.isNotBlank() }
+}
 
 data class AcademicMarkInfo(
     val mark: Int,
@@ -10590,7 +11022,7 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
 
     fun saveNotes(list: List<Note>) { notes = list; prefs.edit().putString("notes_data", gson.toJson(list)).apply() }
 
-    val allSubjects = remember(predefinedSubjects) { predefinedSubjects.ifEmpty { listOf("Общее") } }
+    val allSubjects = remember(predefinedSubjects) { listOf("Общее") + predefinedSubjects.filter { it != "Общее" } }
     val subjects = remember(notes, allSubjects) {
         val list = mutableListOf("Все")
         if (notes.any { it.isPinned }) list.add("Закрепленные")
@@ -11821,7 +12253,7 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                 newReminderCustomMode = false
                 showReminderModeOptions = false
                 newNoteLessonType = if (selectedLessonTypeFilter != "Все") selectedLessonTypeFilter else ""
-                newNoteSubject = if (selectedSubject != "Все" && selectedSubject != "Закрепленные" && selectedSubject != "События") selectedSubject else allSubjects.firstOrNull() ?: "Общее"
+                newNoteSubject = if (selectedSubject != "Все" && selectedSubject != "Закрепленные" && selectedSubject != "События") selectedSubject else "Общее"
                 val nextTarget = findNextLessonForSubject(context, selectedGroup, newNoteSubject)
                 if (nextTarget != null) {
                     selectedDay = nextTarget.day
@@ -12473,7 +12905,7 @@ fun MinNotesCalendar(
 }
 
 @Composable
-fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTextSecondary: Color, isDarkTheme: Boolean, currentAccent: Color, particlesEnabled: Boolean, particleSizeMultiplier: Float, transitionsEnabled: Boolean, transitionType: TransitionType, transitionSpeedMultiplier: Float, fontFamily: androidx.compose.ui.text.font.FontFamily, textSizeMultiplier: Float, bgMode: String, bgImageUri: String?, bgBlur: Float, bgDim: Float, bgEmoji: String, customParticleColor: Color?, onThemeToggle: () -> Unit, onAccentChange: (Color) -> Unit, onParticlesToggle: (Boolean) -> Unit, onParticleSizeChange: (Float) -> Unit, onTransitionsToggle: (Boolean) -> Unit, onTransitionTypeChange: (TransitionType) -> Unit, onTransitionSpeedChange: (Float) -> Unit, onFontChange: (androidx.compose.ui.text.font.FontFamily) -> Unit, onTextSizeChange: (Float) -> Unit, onPrimaryColorChange: (Color?) -> Unit, onBackgroundColorChange: (Color?) -> Unit, onBgModeChange: (String) -> Unit, onBgImageUriChange: (String?) -> Unit, onBgBlurChange: (Float) -> Unit, onBgDimChange: (Float) -> Unit, onBgEmojiChange: (String) -> Unit, onParticleColorChange: (Color?) -> Unit, onStyleChange: (StyleType) -> Unit, navMode: NavigationMode = NavigationMode.Hold, onNavModeChange: (NavigationMode) -> Unit = {}, systemSplitThemeEnabled: Boolean = false, editingSplitDarkSlot: Boolean = false, systemIsDark: Boolean = false, onSystemSplitThemeChange: (Boolean) -> Unit = {}, onEditingSplitSlotChange: (Boolean?) -> Unit = {}) {
+fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTextSecondary: Color, isDarkTheme: Boolean, currentAccent: Color, particlesEnabled: Boolean, particleSizeMultiplier: Float, transitionsEnabled: Boolean, transitionType: TransitionType, transitionSpeedMultiplier: Float, fontFamily: androidx.compose.ui.text.font.FontFamily, textSizeMultiplier: Float, bgMode: String, bgImageUri: String?, bgBlur: Float, bgDim: Float, bgEmoji: String, customParticleColor: Color?, onThemeToggle: () -> Unit, onAccentChange: (Color) -> Unit, onParticlesToggle: (Boolean) -> Unit, onParticleSizeChange: (Float) -> Unit, onTransitionsToggle: (Boolean) -> Unit, onTransitionTypeChange: (TransitionType) -> Unit, onTransitionSpeedChange: (Float) -> Unit, onFontChange: (androidx.compose.ui.text.font.FontFamily) -> Unit, onTextSizeChange: (Float) -> Unit, onPrimaryColorChange: (Color?) -> Unit, onBackgroundColorChange: (Color?) -> Unit, onBgModeChange: (String) -> Unit, onBgImageUriChange: (String?) -> Unit, onBgBlurChange: (Float) -> Unit, onBgDimChange: (Float) -> Unit, onBgEmojiChange: (String) -> Unit, onParticleColorChange: (Color?) -> Unit, onStyleChange: (StyleType) -> Unit, navMode: NavigationMode = NavigationMode.Hold, onNavModeChange: (NavigationMode) -> Unit = {}, systemDynamicThemeEnabled: Boolean = false, onSystemDynamicThemeChange: (Boolean) -> Unit = {}) {
     var showCustomization by remember { mutableStateOf(false) }
     var showGradebook by remember { mutableStateOf(false) }
     var showMarks by remember { mutableStateOf(false) }
@@ -12811,12 +13243,8 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
     }
 
     if (showCustomization) {
-        androidx.activity.compose.BackHandler(onBack = {
-            onEditingSplitSlotChange(null)
-            showCustomization = false
-        })
-        MinCustomizationView(MinBg, MinBorder, MinTextPrimary, MinTextSecondary, isDarkTheme, currentAccent, particlesEnabled, particleSizeMultiplier, transitionsEnabled, transitionType, transitionSpeedMultiplier, fontFamily, textSizeMultiplier, bgMode, bgImageUri, bgBlur, bgDim, bgEmoji, customParticleColor, onThemeToggle, onAccentChange, onParticlesToggle, onParticleSizeChange, onTransitionsToggle, onTransitionTypeChange, onTransitionSpeedChange, onFontChange, onTextSizeChange, onPrimaryColorChange, onBackgroundColorChange, onBgModeChange, onBgImageUriChange, onBgBlurChange, onBgDimChange, onBgEmojiChange, onParticleColorChange, onStyleChange, navMode = navMode, onNavModeChange = onNavModeChange, systemSplitThemeEnabled = systemSplitThemeEnabled, editingSplitDarkSlot = editingSplitDarkSlot, systemIsDark = systemIsDark, onSystemSplitThemeChange = onSystemSplitThemeChange, onEditingSplitSlotChange = onEditingSplitSlotChange) {
-            onEditingSplitSlotChange(null)
+        androidx.activity.compose.BackHandler(onBack = { showCustomization = false })
+        MinCustomizationView(MinBg, MinBorder, MinTextPrimary, MinTextSecondary, isDarkTheme, currentAccent, particlesEnabled, particleSizeMultiplier, transitionsEnabled, transitionType, transitionSpeedMultiplier, fontFamily, textSizeMultiplier, bgMode, bgImageUri, bgBlur, bgDim, bgEmoji, customParticleColor, onThemeToggle, onAccentChange, onParticlesToggle, onParticleSizeChange, onTransitionsToggle, onTransitionTypeChange, onTransitionSpeedChange, onFontChange, onTextSizeChange, onPrimaryColorChange, onBackgroundColorChange, onBgModeChange, onBgImageUriChange, onBgBlurChange, onBgDimChange, onBgEmojiChange, onParticleColorChange, onStyleChange, navMode = navMode, onNavModeChange = onNavModeChange, systemDynamicThemeEnabled = systemDynamicThemeEnabled, onSystemDynamicThemeChange = onSystemDynamicThemeChange) {
             showCustomization = false
         }
     } else if (showGradebook) {
@@ -13645,69 +14073,80 @@ fun MinGenericApiScreen(
 ) {
     var itemsList by remember { mutableStateOf<List<Map<String, String>>>(emptyList()) }
     var rawText by remember { mutableStateOf("Загрузка...") }
+    var isRefreshing by remember { mutableStateOf(false) }
     val context = androidx.compose.ui.platform.LocalContext.current
+    val scope = rememberCoroutineScope()
     val prefs = remember { context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
     val cacheKey = "cache_${url.hashCode()}"
-    
-    LaunchedEffect(url) {
-        val cachedBody = prefs.getString(cacheKey, null)
-        val parser = { bodyStr: String ->
-            val list = mutableListOf<Map<String, String>>()
-            val jsonStr = bodyStr.trim()
-            
-            fun flattenJson(obj: org.json.JSONObject): Map<String, String> {
-                val map = mutableMapOf<String, String>()
-                val keys = obj.keys()
-                while(keys.hasNext()) {
-                    val k = keys.next()
-                    val v = obj.opt(k)
-                    if (v is org.json.JSONObject) {
-                        val subKeys = v.keys()
-                        while(subKeys.hasNext()) {
-                            val sk = subKeys.next()
-                            map["$k.$sk"] = v.optString(sk)
-                        }
-                    } else if (v !is org.json.JSONArray && v != null && v.toString() != "null") {
-                        map[k] = v.toString()
-                    }
-                }
-                return map
-            }
 
-            if (jsonStr.startsWith("[")) {
-                val array = org.json.JSONArray(jsonStr)
-                for (i in 0 until array.length()) {
-                    val obj = array.optJSONObject(i)
-                    if (obj != null) list.add(flattenJson(obj))
-                }
-            } else if (jsonStr.startsWith("{")) {
-                val obj = org.json.JSONObject(jsonStr)
-                val contentArray = obj.optJSONArray("content") ?: obj.optJSONArray("items")
-                if (contentArray != null) {
-                    for (i in 0 until contentArray.length()) {
-                        val item = contentArray.optJSONObject(i)
-                        if (item != null) list.add(flattenJson(item))
+    val parser: (String) -> List<Map<String, String>> = { bodyStr ->
+        val list = mutableListOf<Map<String, String>>()
+        val jsonStr = bodyStr.trim()
+
+        fun flattenJson(obj: org.json.JSONObject): Map<String, String> {
+            val map = mutableMapOf<String, String>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val v = obj.opt(k)
+                if (v is org.json.JSONObject) {
+                    val subKeys = v.keys()
+                    while (subKeys.hasNext()) {
+                        val sk = subKeys.next()
+                        map["$k.$sk"] = v.optString(sk)
                     }
-                } else {
-                    list.add(flattenJson(obj))
+                } else if (v !is org.json.JSONArray && v != null && v.toString() != "null") {
+                    map[k] = v.toString()
                 }
             }
-            list
+            return map
         }
 
-        if (cachedBody != null) {
+        if (jsonStr.startsWith("[")) {
+            val array = org.json.JSONArray(jsonStr)
+            for (i in 0 until array.length()) {
+                val obj = array.optJSONObject(i)
+                if (obj != null) list.add(flattenJson(obj))
+            }
+        } else if (jsonStr.startsWith("{")) {
+            val obj = org.json.JSONObject(jsonStr)
+            val contentArray = obj.optJSONArray("content") ?: obj.optJSONArray("items")
+            if (contentArray != null) {
+                for (i in 0 until contentArray.length()) {
+                    val item = contentArray.optJSONObject(i)
+                    if (item != null) list.add(flattenJson(item))
+                }
+            } else {
+                list.add(flattenJson(obj))
+            }
+        }
+        list
+    }
+
+    suspend fun loadData(isUserRefresh: Boolean) {
+        val cachedBody = prefs.getString(cacheKey, null)
+        var hasCachedData = itemsList.isNotEmpty()
+        if (!cachedBody.isNullOrBlank()) {
             try {
                 itemsList = parser(cachedBody)
                 rawText = ""
-            } catch (e: Exception) {}
+                hasCachedData = true
+            } catch (_: Exception) {}
+        }
+
+        if (isUserRefresh) {
+            isRefreshing = true
+        } else if (!hasCachedData) {
+            rawText = "Загрузка..."
+        } else {
+            isRefreshing = true
         }
 
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             try {
                 val token = prefs.getString("auth_token", "") ?: ""
-                val client = com.example.schedule.NetworkClient.client
                 val request = NetworkClient.buildGetRequest(url, token)
-                client.newCall(request).execute().use { response ->
+                com.example.schedule.NetworkClient.executeWithAuth(request, context).use { response ->
                     val body = response.body?.string()
                     if (response.isSuccessful && body != null) {
                         prefs.edit().putString(cacheKey, body).apply()
@@ -13716,39 +14155,104 @@ fun MinGenericApiScreen(
                                 itemsList = parser(body)
                                 rawText = ""
                             } catch (e: Exception) {
-                                rawText = "Ошибка парсинга:\n$body"
+                                if (!hasCachedData) {
+                                    rawText = "Ошибка парсинга:\n$body"
+                                } else if (isUserRefresh) {
+                                    android.widget.Toast.makeText(context, "Ошибка обновления данных", android.widget.Toast.LENGTH_SHORT).show()
+                                }
                             }
+                            isRefreshing = false
                         }
-                    } else if (cachedBody == null) {
+                    } else {
                         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                            if (response.code == 404 || response.code == 403 || response.code == 405) {
-                                rawText = ""
-                            } else {
-                                rawText = "Ошибка: ${response.code}\n${body ?: ""}"
+                            if (!hasCachedData) {
+                                if (response.code == 404 || response.code == 403 || response.code == 405) {
+                                    rawText = ""
+                                } else {
+                                    rawText = "Ошибка: ${response.code}\n${body ?: ""}"
+                                }
+                            } else if (isUserRefresh) {
+                                android.widget.Toast.makeText(context, "Ошибка обновления (${response.code})", android.widget.Toast.LENGTH_SHORT).show()
                             }
+                            isRefreshing = false
                         }
                     }
                 }
-            } catch(e: Exception) {
-                if (cachedBody == null) {
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
-                        rawText = "Исключение: ${e.message}"
+            } catch (e: Exception) {
+                kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Main) {
+                    if (!hasCachedData) {
+                        rawText = "Нет подключения к интернету"
+                    } else if (isUserRefresh) {
+                        android.widget.Toast.makeText(context, "Нет подключения к интернету", android.widget.Toast.LENGTH_SHORT).show()
                     }
+                    isRefreshing = false
                 }
             }
         }
     }
-    
+
+    LaunchedEffect(url) {
+        loadData(isUserRefresh = false)
+    }
+
+    val refreshRotation = if (isRefreshing) {
+        val infiniteTransition = rememberInfiniteTransition(label = "genericApiRefresh")
+        val angle by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(850, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "genericApiRefreshAngle"
+        )
+        angle
+    } else {
+        0f
+    }
+
     androidx.compose.foundation.lazy.LazyColumn(
         modifier = androidx.compose.ui.Modifier.fillMaxSize().background(MinBg),
         contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 24.dp, vertical = 40.dp),
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(16.dp)
     ) {
         item {
-            androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
-                androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.KeyboardArrowLeft, contentDescription = "Назад", tint = MinTextPrimary, modifier = androidx.compose.ui.Modifier.size(32.dp).clickable { onBack() })
+            androidx.compose.foundation.layout.Row(
+                modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
+                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+            ) {
+                androidx.compose.material3.Icon(
+                    androidx.compose.material.icons.Icons.Outlined.KeyboardArrowLeft,
+                    contentDescription = "Назад",
+                    tint = MinTextPrimary,
+                    modifier = androidx.compose.ui.Modifier
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .clickable { onBack() }
+                )
                 androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.width(8.dp))
-                androidx.compose.material3.Text(title, fontSize = 33.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MinTextPrimary)
+                androidx.compose.material3.Text(
+                    title,
+                    fontSize = 33.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    color = MinTextPrimary,
+                    modifier = androidx.compose.ui.Modifier.weight(1f)
+                )
+                androidx.compose.material3.Icon(
+                    androidx.compose.material.icons.Icons.Outlined.Refresh,
+                    contentDescription = "Обновить",
+                    tint = if (isRefreshing) currentAccent else MinTextSecondary,
+                    modifier = androidx.compose.ui.Modifier
+                        .size(24.dp)
+                        .clip(CircleShape)
+                        .rotate(refreshRotation)
+                        .clickable {
+                            if (!isRefreshing) {
+                                AppHapticManager.playClick()
+                                scope.launch { loadData(isUserRefresh = true) }
+                            }
+                        }
+                )
             }
             androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(16.dp))
         }
@@ -13950,16 +14454,105 @@ fun InfoDialog(
 
 @Composable
 fun MinCustomizationView(
-    MinBg: androidx.compose.ui.graphics.Color, MinBorder: androidx.compose.ui.graphics.Color, MinTextPrimary: androidx.compose.ui.graphics.Color, MinTextSecondary: androidx.compose.ui.graphics.Color, isDarkTheme: Boolean, currentAccent: androidx.compose.ui.graphics.Color, particlesEnabled: Boolean, particleSizeMultiplier: Float, transitionsEnabled: Boolean, transitionType: TransitionType, transitionSpeedMultiplier: Float, fontFamily: androidx.compose.ui.text.font.FontFamily, textSizeMultiplier: Float, bgMode: String, bgImageUri: String?, bgBlur: Float, bgDim: Float, bgEmoji: String, customParticleColor: androidx.compose.ui.graphics.Color?, onThemeToggle: () -> Unit, onAccentChange: (androidx.compose.ui.graphics.Color) -> Unit, onParticlesToggle: (Boolean) -> Unit, onParticleSizeChange: (Float) -> Unit, onTransitionsToggle: (Boolean) -> Unit, onTransitionTypeChange: (TransitionType) -> Unit, onTransitionSpeedChange: (Float) -> Unit, onFontChange: (androidx.compose.ui.text.font.FontFamily) -> Unit, onTextSizeChange: (Float) -> Unit, onPrimaryColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onBackgroundColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onBgModeChange: (String) -> Unit, onBgImageUriChange: (String?) -> Unit, onBgBlurChange: (Float) -> Unit, onBgDimChange: (Float) -> Unit, onBgEmojiChange: (String) -> Unit, onParticleColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onStyleChange: (StyleType) -> Unit, navMode: NavigationMode = NavigationMode.Hold, onNavModeChange: (NavigationMode) -> Unit = {}, systemSplitThemeEnabled: Boolean = false, editingSplitDarkSlot: Boolean = false, systemIsDark: Boolean = false, onSystemSplitThemeChange: (Boolean) -> Unit = {}, onEditingSplitSlotChange: (Boolean?) -> Unit = {}, onBack: () -> Unit
+    MinBg: androidx.compose.ui.graphics.Color, MinBorder: androidx.compose.ui.graphics.Color, MinTextPrimary: androidx.compose.ui.graphics.Color, MinTextSecondary: androidx.compose.ui.graphics.Color, isDarkTheme: Boolean, currentAccent: androidx.compose.ui.graphics.Color, particlesEnabled: Boolean, particleSizeMultiplier: Float, transitionsEnabled: Boolean, transitionType: TransitionType, transitionSpeedMultiplier: Float, fontFamily: androidx.compose.ui.text.font.FontFamily, textSizeMultiplier: Float, bgMode: String, bgImageUri: String?, bgBlur: Float, bgDim: Float, bgEmoji: String, customParticleColor: androidx.compose.ui.graphics.Color?, onThemeToggle: () -> Unit, onAccentChange: (androidx.compose.ui.graphics.Color) -> Unit, onParticlesToggle: (Boolean) -> Unit, onParticleSizeChange: (Float) -> Unit, onTransitionsToggle: (Boolean) -> Unit, onTransitionTypeChange: (TransitionType) -> Unit, onTransitionSpeedChange: (Float) -> Unit, onFontChange: (androidx.compose.ui.text.font.FontFamily) -> Unit, onTextSizeChange: (Float) -> Unit, onPrimaryColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onBackgroundColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onBgModeChange: (String) -> Unit, onBgImageUriChange: (String?) -> Unit, onBgBlurChange: (Float) -> Unit, onBgDimChange: (Float) -> Unit, onBgEmojiChange: (String) -> Unit, onParticleColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onStyleChange: (StyleType) -> Unit, navMode: NavigationMode = NavigationMode.Hold, onNavModeChange: (NavigationMode) -> Unit = {}, systemDynamicThemeEnabled: Boolean = false, onSystemDynamicThemeChange: (Boolean) -> Unit = {}, onBack: () -> Unit
 ) {
-    DisposableEffect(Unit) {
-        onDispose { onEditingSplitSlotChange(null) }
-    }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val context = androidx.compose.ui.platform.LocalContext.current
+    val customPrefs = androidx.compose.runtime.remember { context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
+    var savedCustomPalettesStr by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(customPrefs.getString("saved_palettes", "") ?: "") }
+    val savedCustomPalettes = androidx.compose.runtime.remember(savedCustomPalettesStr) {
+        savedCustomPalettesStr.split(";").filter { it.isNotEmpty() }.mapNotNull {
+            try {
+                val parts = it.split(",")
+                Pair(Color(parts[0].toULong()), Color(parts[1].toULong()))
+            } catch (e: Exception) { null }
+        }
+    }
+    var paletteIndexToDelete by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf<Int?>(null) }
     var showPrimaryStrip by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var showBackgroundStrip by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
     var showAccentStrip by androidx.compose.runtime.remember { androidx.compose.runtime.mutableStateOf(false) }
+
+    androidx.activity.compose.BackHandler(enabled = paletteIndexToDelete != null) {
+        paletteIndexToDelete = null
+    }
+
+    if (paletteIndexToDelete != null) {
+        val targetIndex = paletteIndexToDelete!!
+        val deleteDialogBg = if (MinTextPrimary.luminance() > 0.5f) AppleTokens.Tile2 else AppleTokens.CanvasWhite
+
+        Dialog(onDismissRequest = { paletteIndexToDelete = null }) {
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .shadow(elevation = if (isDarkTheme) 24.dp else 12.dp, shape = RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(deleteDialogBg)
+                    .border(1.dp, MinBorder, RoundedCornerShape(24.dp))
+                    .padding(22.dp)
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(16.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        Text(
+                            "Удалить сочетание цветов?",
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MinTextPrimary
+                        )
+                        Text(
+                            "Вы уверены, что хотите удалить это сохранённое сочетание цветов?",
+                            fontSize = 14.sp,
+                            color = MinTextSecondary,
+                            lineHeight = 19.sp
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                AppHapticManager.playClick()
+                                paletteIndexToDelete = null
+                            },
+                            modifier = Modifier.weight(1f).height(46.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = MinTextPrimary.copy(alpha = 0.08f),
+                                contentColor = MinTextPrimary
+                            )
+                        ) {
+                            Text("Отмена", fontWeight = FontWeight.Bold)
+                        }
+
+                        Button(
+                            onClick = {
+                                AppHapticManager.playClick()
+                                val updatedStr = savedCustomPalettes
+                                    .filterIndexed { idx, _ -> idx != targetIndex }
+                                    .joinToString(";") { "${it.first.value},${it.second.value}" }
+                                customPrefs.edit().putString("saved_palettes", updatedStr).apply()
+                                savedCustomPalettesStr = updatedStr
+                                paletteIndexToDelete = null
+                            },
+                            modifier = Modifier.weight(1.1f).height(46.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = Color(0xFFFF3B30),
+                                contentColor = Color.White
+                            )
+                        ) {
+                            Text("Удалить", fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+        }
+    }
 
     if (showPrimaryStrip) {
         ColorPickerDialog(
@@ -14010,7 +14603,7 @@ fun MinCustomizationView(
                         onThemeToggle()
                     })
                     androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(8.dp))
-                    AutoResizedText(if (isDarkTheme) "Темная" else "Светлая", fontSize = 17.sp, minFontSize = 10.sp, color = MinTextSecondary, maxLines = 1)
+                    AutoResizedText(if (systemDynamicThemeEnabled) "Авто" else if (isDarkTheme) "Темная" else "Светлая", fontSize = 17.sp, minFontSize = 10.sp, color = MinTextSecondary, maxLines = 1)
                 }
 
                 androidx.compose.foundation.layout.Column(horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally, modifier = androidx.compose.ui.Modifier.weight(1f)) {
@@ -14041,64 +14634,6 @@ fun MinCustomizationView(
                     })
                 }
             }
-            androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(18.dp))
-            androidx.compose.foundation.layout.Row(
-                modifier = androidx.compose.ui.Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp),
-                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                androidx.compose.foundation.layout.Column(modifier = androidx.compose.ui.Modifier.weight(1f).padding(end = 12.dp)) {
-                    androidx.compose.material3.Text(
-                        "Отдельная тема под систему",
-                        fontSize = 17.sp,
-                        fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                        color = MinTextPrimary
-                    )
-                    androidx.compose.material3.Text(
-                        if (systemSplitThemeEnabled) "Свои темы для светлой и тёмной темы Android" else "Настроить разные темы для светлой и тёмной ОС",
-                        fontSize = 13.sp,
-                        color = MinTextSecondary
-                    )
-                }
-                androidx.compose.material3.Switch(
-                    checked = systemSplitThemeEnabled,
-                    onCheckedChange = { enabled ->
-                        AppHapticManager.playClick()
-                        onSystemSplitThemeChange(enabled)
-                    },
-                    colors = androidx.compose.material3.SwitchDefaults.colors(
-                        checkedThumbColor = currentAccent,
-                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
-                        checkedBorderColor = currentAccent,
-                        uncheckedThumbColor = MinTextSecondary,
-                        uncheckedTrackColor = MinBg,
-                        uncheckedBorderColor = MinBorder
-                    )
-                )
-            }
-            androidx.compose.animation.AnimatedVisibility(visible = systemSplitThemeEnabled) {
-                androidx.compose.foundation.layout.Column(
-                    modifier = androidx.compose.ui.Modifier
-                        .fillMaxWidth()
-                        .padding(top = 10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    AppleSegmentedControl(
-                        items = listOf("Светлая тема ОС", "Тёмная тема ОС"),
-                        selectedIndex = if (editingSplitDarkSlot) 1 else 0,
-                        onSelectIndex = { idx -> onEditingSplitSlotChange(idx == 1) },
-                        isDarkTheme = isDarkTheme,
-                        accentColor = currentAccent
-                    )
-                    androidx.compose.material3.Text(
-                        text = "Сейчас в Android: ${if (systemIsDark) "Тёмная" else "Светлая"} • Выберите вкладку, чтобы настроить её оформление",
-                        fontSize = 12.sp,
-                        color = MinTextSecondary
-                    )
-                }
-            }
             androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(20.dp))
             androidx.compose.material3.HorizontalDivider(color = MinBorder, thickness = 1.dp)
             androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(24.dp))
@@ -14109,18 +14644,13 @@ fun MinCustomizationView(
             Text("Сочетания цветов", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = MinTextSecondary)
             Spacer(modifier = Modifier.height(16.dp))
             Row(modifier = Modifier.fillMaxWidth().horizontalScroll(androidx.compose.foundation.rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(16.dp)) {
-                val context = androidx.compose.ui.platform.LocalContext.current
-                val customPrefs = remember { context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
-                var savedCustomPalettesStr by remember { mutableStateOf(customPrefs.getString("saved_palettes", "") ?: "") }
-                val savedCustomPalettes = remember(savedCustomPalettesStr) {
-                    savedCustomPalettesStr.split(";").filter { it.isNotEmpty() }.mapNotNull { 
-                        try {
-                            val parts = it.split(",")
-                            Pair(Color(parts[0].toULong()), Color(parts[1].toULong()))
-                        } catch (e: Exception) { null }
+                val baseViewConfig = androidx.compose.ui.platform.LocalViewConfiguration.current
+                val veryLongPressViewConfig = androidx.compose.runtime.remember(baseViewConfig) {
+                    object : androidx.compose.ui.platform.ViewConfiguration by baseViewConfig {
+                        override val longPressTimeoutMillis: Long get() = 1100L
                     }
                 }
-                
+
                 Box(
                     modifier = Modifier
                         .size(60.dp)
@@ -14136,21 +14666,31 @@ fun MinCustomizationView(
                     Icon(Icons.Outlined.Add, contentDescription = "Add custom", tint = MinTextPrimary)
                 }
 
-                savedCustomPalettes.forEach { palette ->
-                    Box(
-                        modifier = Modifier
-                            .size(60.dp)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(palette.second)
-                            .border(1.dp, MinTextSecondary.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                            .clickable {
-                                AppHapticManager.playClick()
-                                onPrimaryColorChange(palette.first)
-                                onBackgroundColorChange(palette.second)
-                            },
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Box(modifier = Modifier.size(24.dp).clip(CircleShape).background(palette.first))
+                androidx.compose.runtime.CompositionLocalProvider(
+                    androidx.compose.ui.platform.LocalViewConfiguration provides veryLongPressViewConfig
+                ) {
+                    savedCustomPalettes.forEachIndexed { index, palette ->
+                        Box(
+                            modifier = Modifier
+                                .size(60.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(palette.second)
+                                .border(1.dp, MinTextSecondary.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                                .combinedClickable(
+                                    onClick = {
+                                        AppHapticManager.playClick()
+                                        onPrimaryColorChange(palette.first)
+                                        onBackgroundColorChange(palette.second)
+                                    },
+                                    onLongClick = {
+                                        AppHapticManager.playClick()
+                                        paletteIndexToDelete = index
+                                    }
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(modifier = Modifier.size(24.dp).clip(CircleShape).background(palette.first))
+                        }
                     }
                 }
 
@@ -14237,22 +14777,11 @@ fun MinCustomizationView(
                             .apply()
                     }
 
-                    val origFileName = if (systemSplitThemeEnabled) {
-                        if (editingSplitDarkSlot) "custom_background_orig_dark.png" else "custom_background_orig_light.png"
-                    } else {
-                        "custom_background_orig.png"
-                    }
-                    val outFileName = if (systemSplitThemeEnabled) {
-                        if (editingSplitDarkSlot) "custom_background_dark.png" else "custom_background_light.png"
-                    } else {
-                        "custom_background.png"
-                    }
-
                     val launcher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
                         if (uri != null) {
                             scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                                 try {
-                                    val origFile = java.io.File(context.filesDir, origFileName)
+                                    val origFile = java.io.File(context.filesDir, "custom_background_orig.png")
                                     context.contentResolver.openInputStream(uri)?.use { input ->
                                         origFile.outputStream().use { output ->
                                             input.copyTo(output)
@@ -14290,7 +14819,7 @@ fun MinCustomizationView(
                             OutlinedButton(
                                 onClick = {
                                     AppHapticManager.playClick()
-                                    val origFile = java.io.File(context.filesDir, origFileName)
+                                    val origFile = java.io.File(context.filesDir, "custom_background_orig.png")
                                     editorSourcePath = if (origFile.exists()) origFile.absolutePath else bgImageUri
                                 },
                                 border = androidx.compose.foundation.BorderStroke(1.5.dp, currentAccent),
@@ -14313,7 +14842,6 @@ fun MinCustomizationView(
                             MinTextPrimary = MinTextPrimary,
                             MinTextSecondary = MinTextSecondary,
                             MinAccent = currentAccent,
-                            outputFileName = outFileName,
                             onDismiss = { editorSourcePath = null },
                             onApply = { savedPath, b, c, s, w ->
                                 saveColorGrade(b, c, s, w)
@@ -15060,6 +15588,426 @@ fun MinCustomizationView(
                         uncheckedBorderColor = MinBorder
                     )
                 )
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        "Тема и цвета Android",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MinTextPrimary,
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+                    )
+                    Text(
+                        if (systemDynamicThemeEnabled) "Системная тема и динамическая палитра устройства" else "Повторять тему и палитру устройства",
+                        fontSize = 13.sp,
+                        color = MinTextSecondary
+                    )
+                }
+                Switch(
+                    checked = systemDynamicThemeEnabled,
+                    onCheckedChange = { enabled ->
+                        AppHapticManager.playClick()
+                        onSystemDynamicThemeChange(enabled)
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = currentAccent,
+                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                        checkedBorderColor = currentAccent,
+                        uncheckedThumbColor = MinTextSecondary,
+                        uncheckedTrackColor = MinBg,
+                        uncheckedBorderColor = MinBorder
+                    )
+                )
+            }
+            var snowfallEnabled by remember {
+                mutableStateOf(displayPrefs.getBoolean("snowfall_enabled", false))
+            }
+            var snowfallAmount by remember {
+                mutableStateOf(displayPrefs.getFloat("snowfall_amount", 60f))
+            }
+            var snowfallSize by remember {
+                mutableStateOf(displayPrefs.getFloat("snowfall_size", 1.0f))
+            }
+            var snowfallSpeed by remember {
+                mutableStateOf(displayPrefs.getFloat("snowfall_speed", 1.0f))
+            }
+            var snowfallFps by remember {
+                mutableStateOf(displayPrefs.getFloat("snowfall_fps", 60f))
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        "Снегопад",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MinTextPrimary,
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+                    )
+                    Text(
+                        if (snowfallEnabled) "Снег на фоне во всех разделах" else "Падающие снежинки на заднем фоне",
+                        fontSize = 13.sp,
+                        color = MinTextSecondary
+                    )
+                }
+                Switch(
+                    checked = snowfallEnabled,
+                    onCheckedChange = { enabled ->
+                        AppHapticManager.playClick()
+                        snowfallEnabled = enabled
+                        displayPrefs.edit().putBoolean("snowfall_enabled", enabled).apply()
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = currentAccent,
+                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                        checkedBorderColor = currentAccent,
+                        uncheckedThumbColor = MinTextSecondary,
+                        uncheckedTrackColor = MinBg,
+                        uncheckedBorderColor = MinBorder
+                    )
+                )
+            }
+            AnimatedVisibility(visible = snowfallEnabled) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp, bottom = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Количество снега",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MinTextSecondary
+                        )
+                        Text(
+                            "${snowfallAmount.toInt()}",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = currentAccent
+                        )
+                    }
+                    Slider(
+                        value = snowfallAmount,
+                        onValueChange = { value ->
+                            snowfallAmount = value
+                            displayPrefs.edit().putFloat("snowfall_amount", value).apply()
+                        },
+                        valueRange = 15f..150f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = currentAccent,
+                            activeTrackColor = currentAccent,
+                            inactiveTrackColor = MinBorder
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Размер снежинок",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MinTextSecondary
+                        )
+                        Text(
+                            "${(snowfallSize * 100).toInt()}%",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = currentAccent
+                        )
+                    }
+                    Slider(
+                        value = snowfallSize,
+                        onValueChange = { value ->
+                            snowfallSize = value
+                            displayPrefs.edit().putFloat("snowfall_size", value).apply()
+                        },
+                        valueRange = 0.5f..2.2f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = currentAccent,
+                            activeTrackColor = currentAccent,
+                            inactiveTrackColor = MinBorder
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Скорость падения",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MinTextSecondary
+                        )
+                        Text(
+                            String.format(java.util.Locale.US, "%.1f×", snowfallSpeed),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = currentAccent
+                        )
+                    }
+                    Slider(
+                        value = snowfallSpeed,
+                        onValueChange = { value ->
+                            snowfallSpeed = value
+                            displayPrefs.edit().putFloat("snowfall_speed", value).apply()
+                        },
+                        valueRange = 0.3f..3.0f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = currentAccent,
+                            activeTrackColor = currentAccent,
+                            inactiveTrackColor = MinBorder
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Кадров в секунду",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MinTextSecondary
+                        )
+                        Text(
+                            "${snowfallFps.toInt()} FPS",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = currentAccent
+                        )
+                    }
+                    Slider(
+                        value = snowfallFps,
+                        onValueChange = { value ->
+                            val roundedFps = kotlin.math.round(value).coerceIn(15f, 120f)
+                            snowfallFps = roundedFps
+                            displayPrefs.edit().putFloat("snowfall_fps", roundedFps).apply()
+                        },
+                        valueRange = 15f..120f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = currentAccent,
+                            activeTrackColor = currentAccent,
+                            inactiveTrackColor = MinBorder
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            AppHapticManager.playClick()
+                            snowfallAmount = 60f
+                            snowfallSize = 1.0f
+                            snowfallSpeed = 1.0f
+                            snowfallFps = 60f
+                            displayPrefs.edit()
+                                .putFloat("snowfall_amount", 60f)
+                                .putFloat("snowfall_size", 1.0f)
+                                .putFloat("snowfall_speed", 1.0f)
+                                .putFloat("snowfall_fps", 60f)
+                                .apply()
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MinBorder)
+                    ) {
+                        Text("Сбросить настройки", color = MinTextPrimary, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            var garlandEnabled by remember {
+                mutableStateOf(displayPrefs.getBoolean("garland_enabled", false))
+            }
+            var garlandSpeed by remember {
+                mutableStateOf(displayPrefs.getFloat("garland_speed", 1.0f))
+            }
+            var garlandSize by remember {
+                mutableStateOf(displayPrefs.getFloat("garland_size", 1.0f))
+            }
+            var garlandFps by remember {
+                mutableStateOf(displayPrefs.getFloat("garland_fps", 60f))
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        "Гирлянда",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MinTextPrimary,
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+                    )
+                    Text(
+                        if (garlandEnabled) "Разноцветные фонарики вверху экрана" else "Украсить верх экрана гирляндой",
+                        fontSize = 13.sp,
+                        color = MinTextSecondary
+                    )
+                }
+                Switch(
+                    checked = garlandEnabled,
+                    onCheckedChange = { enabled ->
+                        AppHapticManager.playClick()
+                        garlandEnabled = enabled
+                        displayPrefs.edit().putBoolean("garland_enabled", enabled).apply()
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = currentAccent,
+                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                        checkedBorderColor = currentAccent,
+                        uncheckedThumbColor = MinTextSecondary,
+                        uncheckedTrackColor = MinBg,
+                        uncheckedBorderColor = MinBorder
+                    )
+                )
+            }
+            AnimatedVisibility(visible = garlandEnabled) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp, bottom = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Скорость переключения",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MinTextSecondary
+                        )
+                        Text(
+                            String.format(java.util.Locale.US, "%.1f×", garlandSpeed),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = currentAccent
+                        )
+                    }
+                    Slider(
+                        value = garlandSpeed,
+                        onValueChange = { value ->
+                            garlandSpeed = value
+                            displayPrefs.edit().putFloat("garland_speed", value).apply()
+                        },
+                        valueRange = 0.3f..3.0f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = currentAccent,
+                            activeTrackColor = currentAccent,
+                            inactiveTrackColor = MinBorder
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Размер фонариков",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MinTextSecondary
+                        )
+                        Text(
+                            "${(garlandSize * 100).toInt()}%",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = currentAccent
+                        )
+                    }
+                    Slider(
+                        value = garlandSize,
+                        onValueChange = { value ->
+                            garlandSize = value
+                            displayPrefs.edit().putFloat("garland_size", value).apply()
+                        },
+                        valueRange = 0.5f..1.8f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = currentAccent,
+                            activeTrackColor = currentAccent,
+                            inactiveTrackColor = MinBorder
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Кадров в секунду",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MinTextSecondary
+                        )
+                        Text(
+                            "${garlandFps.toInt()} FPS",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = currentAccent
+                        )
+                    }
+                    Slider(
+                        value = garlandFps,
+                        onValueChange = { value ->
+                            val roundedFps = kotlin.math.round(value).coerceIn(15f, 120f)
+                            garlandFps = roundedFps
+                            displayPrefs.edit().putFloat("garland_fps", roundedFps).apply()
+                        },
+                        valueRange = 15f..120f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = currentAccent,
+                            activeTrackColor = currentAccent,
+                            inactiveTrackColor = MinBorder
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            AppHapticManager.playClick()
+                            garlandSpeed = 1.0f
+                            garlandSize = 1.0f
+                            garlandFps = 60f
+                            displayPrefs.edit()
+                                .putFloat("garland_speed", 1.0f)
+                                .putFloat("garland_size", 1.0f)
+                                .putFloat("garland_fps", 60f)
+                                .apply()
+                        },
+                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MinBorder)
+                    ) {
+                        Text("Сбросить настройки", color = MinTextPrimary, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
             Spacer(modifier = Modifier.height(16.dp))
             HorizontalDivider(color = MinBorder, thickness = 1.dp)
