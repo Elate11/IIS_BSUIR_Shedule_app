@@ -117,7 +117,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.ui.text.input.ImeAction
-import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.items
@@ -3219,92 +3218,6 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
         }
     }
     val scrollState = rememberScrollState()
-    val passwordFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
-    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
-
-    fun submitLogin() {
-        val prefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
-        if (gradebookNumber.isBlank() || password.isBlank()) {
-            errorMessage = "Пожалуйста, заполните все поля"
-            return
-        }
-        keyboardController?.hide()
-        isLoading = true
-        errorMessage = null
-        scope.launch(Dispatchers.IO) {
-            try {
-                NetworkClient.init(context)
-                val loginJson = org.json.JSONObject()
-                loginJson.put("username", gradebookNumber.trim())
-                loginJson.put("password", password)
-                val body = loginJson.toString().toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull())
-                val request = Request.Builder()
-                    .url("https://iis.bsuir.by/api/v1/auth/login")
-                    .addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
-                    .addHeader("Accept", "application/json, text/plain, */*")
-                    .post(body)
-                    .build()
-                NetworkClient.client.newCall(request).execute().use { response ->
-                    val responseBody = response.body?.string()
-                    withContext(Dispatchers.Main) {
-                        isLoading = false
-                        if (response.isSuccessful) {
-                            var extractedToken = ""
-                            if (responseBody != null) {
-                                try {
-                                    val json = org.json.JSONObject(responseBody)
-                                    val lgGroup = json.optString("group", "").ifBlank {
-                                        json.optJSONObject("studentGroup")?.optString("name", "") ?: ""
-                                    }
-                                    prefs.edit().apply {
-                                        putString("login_fio", json.optString("fio"))
-                                        if (lgGroup.isNotBlank()) {
-                                            putString("login_group", lgGroup)
-                                            putString("selectedGroup", lgGroup)
-                                        }
-                                        putString("login_photo", json.optString("photoUrl"))
-                                    }.apply()
-                                } catch (_: Exception) {}
-                            }
-                            val cookies = response.headers("Set-Cookie")
-                            for (cookie in cookies) {
-                                if (cookie.contains("SESSION") || cookie.contains("JSESSIONID") || cookie.contains("jwt") || cookie.contains("token")) {
-                                    extractedToken = cookie.substringBefore(";")
-                                    break
-                                }
-                            }
-                            if (extractedToken.isEmpty()) extractedToken = responseBody ?: ""
-                            SecureAuthStorage.setSavedPassword(context, password)
-                            SecureAuthStorage.setAuthToken(context, extractedToken)
-                            prefs.edit()
-                                .remove("saved_password")
-                                .remove("auth_token")
-                                .putString("gradebook_number", gradebookNumber.trim())
-                                .apply()
-                            fetchAndStoreStudentProfile(context)
-                            onLoginSuccess(gradebookNumber.trim(), extractedToken)
-                        } else {
-                            when (response.code) {
-                                400, 401, 403, 404 -> errorMessage = "Неверный логин или пароль"
-                                500, 502, 503 -> errorMessage = "Ошибка сервера (${response.code})"
-                                else -> errorMessage = "Ошибка: ${response.code}"
-                            }
-                        }
-                    }
-                }
-            } catch (_: java.io.IOException) {
-                withContext(Dispatchers.Main) {
-                    isLoading = false
-                    errorMessage = "Отсутствует подключение к сети"
-                }
-            } catch (e: Exception) {
-                withContext(Dispatchers.Main) {
-                    isLoading = false
-                    errorMessage = "Ошибка: ${e.localizedMessage ?: "неизвестная ошибка"}"
-                }
-            }
-        }
-    }
 
     Box(
         modifier = Modifier
@@ -3322,44 +3235,20 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
-            val brandAccent = if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue
-            Box(
-                modifier = Modifier
-                    .size(64.dp)
-                    .clip(RoundedCornerShape(18.dp))
-                    .background(brandAccent.copy(alpha = if (isDarkTheme) 0.14f else 0.10f))
-                    .border(1.dp, brandAccent.copy(alpha = 0.28f), RoundedCornerShape(18.dp)),
-                contentAlignment = Alignment.Center
-            ) {
-                androidx.compose.foundation.Image(
-                    painter = androidx.compose.ui.res.painterResource(id = R.drawable.bsuir_logo),
-                    contentDescription = "ИИС БГУИР",
-                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(brandAccent),
-                    modifier = Modifier.size(38.dp)
-                )
-            }
-            Spacer(modifier = Modifier.height(16.dp))
             Text(
                 "ИИС БГУИР",
                 style = AppleTypography.captionStrong(),
-                color = brandAccent,
+                color = if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue,
                 letterSpacing = 1.sp
             )
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(8.dp))
             Text(
                 "Личный кабинет",
                 style = AppleTypography.displayLg(),
                 color = if (isDarkTheme) AppleTokens.BodyOnDark else AppleTokens.Ink,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(6.dp))
-            Text(
-                "Расписание, зачётка и сервисы студента",
-                style = AppleTypography.caption(),
-                color = if (isDarkTheme) AppleTokens.InkSecondary else AppleTokens.InkMuted48,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(30.dp))
+            Spacer(modifier = Modifier.height(36.dp))
 
             val loginInputColors = LocalAppInputColors.current
             val loginFieldBg = if (loginInputColors.containerColor != Color.Unspecified) loginInputColors.containerColor else if (isDarkTheme) AppleTokens.Tile2 else AppleTokens.CanvasWhite
@@ -3367,95 +3256,146 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
 
             OutlinedTextField(
                 value = gradebookNumber,
-                onValueChange = {
-                    gradebookNumber = it
-                    if (errorMessage != null) errorMessage = null
-                },
-                enabled = !isLoading,
+                onValueChange = { gradebookNumber = it },
                 label = { Text("Номер зачетки", style = AppleTypography.caption()) },
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 textStyle = AppleTypography.bodyStrong().copy(fontSize = 18.sp, color = loginFieldText),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = loginFieldText,
                     unfocusedTextColor = loginFieldText,
-                    focusedBorderColor = brandAccent,
+                    focusedBorderColor = if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue,
                     unfocusedBorderColor = if (isDarkTheme) AppleTokens.HairlineDark else AppleTokens.HairlineLight,
                     focusedContainerColor = loginFieldBg,
                     unfocusedContainerColor = loginFieldBg,
-                    focusedLabelColor = brandAccent,
+                    focusedLabelColor = if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue,
                     unfocusedLabelColor = if (isDarkTheme) AppleTokens.InkSecondary else AppleTokens.InkMuted48
                 ),
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Text,
-                    imeAction = ImeAction.Next
-                ),
-                keyboardActions = KeyboardActions(
-                    onNext = { passwordFocusRequester.requestFocus() }
-                ),
                 shape = RoundedCornerShape(AppleTokens.RadiusLg)
             )
             Spacer(modifier = Modifier.height(14.dp))
 
             OutlinedTextField(
                 value = password,
-                onValueChange = {
-                    password = it
-                    if (errorMessage != null) errorMessage = null
-                },
-                enabled = !isLoading,
+                onValueChange = { password = it },
                 label = { Text("Пароль", style = AppleTypography.caption()) },
                 visualTransformation = if (passwordVisible) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 4.dp)
-                    .focusRequester(passwordFocusRequester),
+                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 trailingIcon = {
                     val icon = if (passwordVisible) androidx.compose.material.icons.Icons.Outlined.Visibility else androidx.compose.material.icons.Icons.Outlined.VisibilityOff
                     androidx.compose.material3.IconButton(onClick = {
                         AppHapticManager.playClick()
                         passwordVisible = !passwordVisible
                     }) {
-                        androidx.compose.material3.Icon(
-                            icon,
-                            contentDescription = if (passwordVisible) "Скрыть пароль" else "Показать пароль",
-                            tint = if (isDarkTheme) AppleTokens.InkSecondary else AppleTokens.InkMuted48
-                        )
+                        androidx.compose.material3.Icon(icon, contentDescription = null, tint = if (isDarkTheme) AppleTokens.InkSecondary else AppleTokens.InkMuted48)
                     }
                 },
                 textStyle = AppleTypography.bodyStrong().copy(fontSize = 18.sp, color = loginFieldText),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = loginFieldText,
                     unfocusedTextColor = loginFieldText,
-                    focusedBorderColor = brandAccent,
+                    focusedBorderColor = if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue,
                     unfocusedBorderColor = if (isDarkTheme) AppleTokens.HairlineDark else AppleTokens.HairlineLight,
                     focusedContainerColor = loginFieldBg,
                     unfocusedContainerColor = loginFieldBg,
-                    focusedLabelColor = brandAccent,
+                    focusedLabelColor = if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue,
                     unfocusedLabelColor = if (isDarkTheme) AppleTokens.InkSecondary else AppleTokens.InkMuted48
                 ),
                 singleLine = true,
-                keyboardOptions = KeyboardOptions(
-                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
-                    imeAction = ImeAction.Done
-                ),
-                keyboardActions = KeyboardActions(
-                    onDone = { submitLogin() }
-                ),
                 shape = RoundedCornerShape(AppleTokens.RadiusLg)
             )
-            Spacer(modifier = Modifier.height(22.dp))
+            Spacer(modifier = Modifier.height(24.dp))
 
             errorMessage?.let { errText ->
                 Text(errText, color = Color(0xFFFF453A), style = AppleTypography.caption(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                Spacer(modifier = Modifier.height(14.dp))
+                Spacer(modifier = Modifier.height(16.dp))
             }
 
             AppleButtonPrimary(
-                text = if (isLoading) "Выполняется вход..." else "Войти",
-                onClick = { submitLogin() },
+                text = if (isLoading) "Вход..." else "Войти",
+                onClick = {
+                    val prefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
+                    if (gradebookNumber.isBlank() || password.isBlank()) {
+                        errorMessage = "Пожалуйста, заполните все поля"
+                        return@AppleButtonPrimary
+                    }
+                    isLoading = true
+                    errorMessage = null
+                    scope.launch(Dispatchers.IO) {
+                        try {
+                            NetworkClient.init(context)
+                            val loginJson = org.json.JSONObject()
+                            loginJson.put("username", gradebookNumber.trim())
+                            loginJson.put("password", password)
+                            val body = loginJson.toString().toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull())
+                            val request = Request.Builder()
+                                .url("https://iis.bsuir.by/api/v1/auth/login")
+                                .addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
+                                .addHeader("Accept", "application/json, text/plain, */*")
+                                .post(body)
+                                .build()
+                            NetworkClient.client.newCall(request).execute().use { response ->
+                                val responseBody = response.body?.string()
+                                withContext(Dispatchers.Main) {
+                                    isLoading = false
+                                    if (response.isSuccessful) {
+                                        var extractedToken = ""
+                                        if (responseBody != null) {
+                                            try {
+                                                val json = org.json.JSONObject(responseBody)
+                                                val lgGroup = json.optString("group", "").ifBlank {
+                                                    json.optJSONObject("studentGroup")?.optString("name", "") ?: ""
+                                                }
+                                                prefs.edit().apply {
+                                                    putString("login_fio", json.optString("fio"))
+                                                    if (lgGroup.isNotBlank()) {
+                                                        putString("login_group", lgGroup)
+                                                        putString("selectedGroup", lgGroup)
+                                                    }
+                                                    putString("login_photo", json.optString("photoUrl"))
+                                                }.apply()
+                                            } catch (_: Exception) {}
+                                        }
+                                        val cookies = response.headers("Set-Cookie")
+                                        for (cookie in cookies) {
+                                            if (cookie.contains("SESSION") || cookie.contains("JSESSIONID") || cookie.contains("jwt") || cookie.contains("token")) {
+                                                extractedToken = cookie.substringBefore(";")
+                                                break
+                                            }
+                                        }
+                                        if (extractedToken.isEmpty()) extractedToken = responseBody ?: ""
+                                        SecureAuthStorage.setSavedPassword(context, password)
+                                        SecureAuthStorage.setAuthToken(context, extractedToken)
+                                        prefs.edit()
+                                            .remove("saved_password")
+                                            .remove("auth_token")
+                                            .putString("gradebook_number", gradebookNumber.trim())
+                                            .apply()
+                                        fetchAndStoreStudentProfile(context)
+                                        onLoginSuccess(gradebookNumber.trim(), extractedToken)
+                                    } else {
+                                        when (response.code) {
+                                            400, 401, 403, 404 -> errorMessage = "Неверный логин или пароль"
+                                            500, 502, 503 -> errorMessage = "Ошибка сервера (${response.code})"
+                                            else -> errorMessage = "Ошибка: ${response.code}"
+                                        }
+                                    }
+                                }
+                            }
+                        } catch (_: java.io.IOException) {
+                            withContext(Dispatchers.Main) {
+                                isLoading = false
+                                errorMessage = "Отсутствует подключение к сети"
+                            }
+                        } catch (e: Exception) {
+                            withContext(Dispatchers.Main) {
+                                isLoading = false
+                                errorMessage = "Ошибка: ${e.localizedMessage}"
+                            }
+                        }
+                    }
+                },
                 enabled = !isLoading,
-                isLoading = isLoading,
                 isDarkTheme = isDarkTheme,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             )
@@ -3469,14 +3409,6 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
                 },
                 isDarkTheme = isDarkTheme,
                 modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
-            Text(
-                "Сессия шифруется локально через AndroidKeyStore",
-                style = AppleTypography.caption().copy(fontSize = 11.5.sp),
-                color = if (isDarkTheme) AppleTokens.InkSecondary.copy(alpha = 0.7f) else AppleTokens.InkMuted48,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
             }
         }

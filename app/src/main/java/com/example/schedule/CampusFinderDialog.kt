@@ -372,11 +372,9 @@ fun CampusFinderScreen(
                 val emp = selectedTeacher
                 if (emp != null) {
                     if (loadingTeacher) {
-                        AppleSkeletonList(
-                            count = 4,
-                            isDarkTheme = isDarkTheme,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
-                        )
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = MinAccent, strokeWidth = 2.dp)
+                        }
                     } else {
                         val sched = teacherSchedule?.let {
                             if (!it.schedules.isNullOrEmpty()) it.schedules else it.nextSchedules
@@ -783,11 +781,9 @@ fun CampusFinderScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     if (scanningRooms) {
-                        AppleSkeletonList(
-                            count = 5,
-                            isDarkTheme = isDarkTheme,
-                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
-                        )
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = MinAccent, strokeWidth = 2.dp)
+                        }
                     } else {
                         val filtered = remember(rooms, selectedBuilding, roomQuery) {
                             rooms.filter { r ->
@@ -1000,32 +996,20 @@ private fun MinimalSearchBar(
                 value = query,
                 onValueChange = onQueryChange,
                 singleLine = true,
-                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                    imeAction = androidx.compose.ui.text.input.ImeAction.Search
-                ),
                 textStyle = TextStyle(fontSize = 15.sp, color = resolvedText),
                 cursorBrush = SolidColor(resolvedText),
                 modifier = Modifier.fillMaxWidth()
             )
         }
         if (query.isNotEmpty()) {
-            Box(
+            Icon(
+                Icons.Outlined.Close,
+                contentDescription = "Очистить",
+                tint = resolvedSecondary,
                 modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .clickable {
-                        AppHapticManager.playClick()
-                        onQueryChange("")
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    Icons.Outlined.Close,
-                    contentDescription = "Очистить поиск",
-                    tint = resolvedSecondary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
+                    .size(18.dp)
+                    .clickable { onQueryChange("") }
+            )
         }
     }
 }

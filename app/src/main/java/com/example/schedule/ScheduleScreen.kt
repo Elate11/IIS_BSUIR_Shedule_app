@@ -390,9 +390,6 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         mutableStateOf(localTarget)
     }
     var isScheduleLoadError by remember(effectiveGroup, scheduleRefreshTrigger) { mutableStateOf(false) }
-    var isScheduleInitialLoading by remember(effectiveGroup, scheduleRefreshTrigger) {
-        mutableStateOf(lessons.isEmpty())
-    }
     var isSessionMode by remember { mutableStateOf(false) }
     var sessionExams by remember(effectiveGroup) { mutableStateOf(dataManager.getExams(effectiveGroup)) }
     var sessionPeriod by remember(effectiveGroup) { mutableStateOf(dataManager.getSessionPeriod(effectiveGroup)) }
@@ -531,7 +528,6 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
 
     LaunchedEffect(effectiveGroup, scheduleRefreshTrigger) {
         isScheduleLoadError = false
-        if (lessons.isEmpty()) isScheduleInitialLoading = true
         try {
             BsuirApi.initCache(context)
             val realLoginGrp = prefs.getString("login_group", null)?.takeIf { it.isNotBlank() && it != "114001" }
@@ -644,7 +640,6 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 isScheduleLoadError = true
             }
         } finally {
-            isScheduleInitialLoading = false
             isScheduleRefreshing = false
         }
     }
@@ -1309,36 +1304,15 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        val chevronRotation by animateFloatAsState(
-                            targetValue = if (expanded) 180f else 0f,
-                            animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
-                            label = "headerChevron"
-                        )
                         Spacer(modifier = Modifier.width(6.dp))
                         Icon(
-                            imageVector = Icons.Outlined.KeyboardArrowDown,
-                            contentDescription = if (expanded) "Свернуть выбор группы" else "Выбрать группу",
+                            imageVector = if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = null,
                             tint = MinTextSecondary,
-                            modifier = Modifier
-                                .size(26.dp)
-                                .graphicsLayer { rotationZ = chevronRotation }
+                            modifier = Modifier.size(26.dp)
                         )
                     }
                 }
-
-                AppleOfflineBanner(
-                    visible = isOfflineCacheMode && !isScheduleInitialLoading,
-                    lastSyncLabel = lastSyncTimeLabel,
-                    accentColor = MinAccent,
-                    textPrimary = MinTextPrimary,
-                    textSecondary = MinTextSecondary,
-                    isDarkTheme = isDarkTheme,
-                    onRetry = {
-                        isScheduleRefreshing = true
-                        scheduleRefreshTrigger++
-                    },
-                    modifier = Modifier.padding(top = 8.dp)
-                )
 
                 // Expandable panel
                 AnimatedVisibility(
@@ -1895,30 +1869,49 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     }
                 }
             }
-        } else if (isScheduleInitialLoading && lessons.isEmpty()) {
-            item {
-                AppleSkeletonList(
-                    count = 4,
-                    isDarkTheme = isDarkTheme,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
-            }
         } else if (isScheduleLoadError && lessons.isEmpty()) {
             item {
-                AppleEmptyState(
-                    icon = Icons.Outlined.WifiOff,
-                    title = "Ошибка загрузки",
-                    subtitle = "Не удалось загрузить расписание.\nПроверьте подключение к интернету.",
-                    textPrimary = if (styleType == StyleType.Techno) Color(0xFF00FF41) else MinTextPrimary,
-                    textSecondary = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.7f) else MinTextSecondary,
-                    accentColor = if (styleType == StyleType.Techno) Color(0xFF00FF41) else MinAccent,
-                    isDarkTheme = isDarkTheme,
-                    actionText = "Повторить",
-                    onAction = {
-                        isScheduleRefreshing = true
-                        scheduleRefreshTrigger++
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 60.dp, start = 20.dp, end = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = "Ошибка загрузки",
+                        color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else MinTextPrimary,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Не удалось загрузить расписание.\nПроверьте подключение к интернету",
+                        color = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.7f) else MinTextSecondary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(16.dp))
+                    androidx.compose.material3.Button(
+                        onClick = {
+                            AppHapticManager.playClick()
+                            scheduleRefreshTrigger++
+                        },
+                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                            containerColor = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.2f) else MinAccent
+                        )
+                    ) {
+                        Text(
+                            text = "Повторить",
+                            color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else Color.White,
+                            fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null
+                        )
                     }
-                )
+                }
             }
         } else if (fullWeeklyScheduleEnabled) {
             if (fullWeeklyRows.isEmpty()) {
@@ -2211,19 +2204,31 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
             }
         } else if (filteredLessons.isEmpty()) {
             item {
-                AppleEmptyState(
-                    icon = Icons.Outlined.WbSunny,
-                    title = "Отличный день",
-                    subtitle = "На этот день пар не найдено",
-                    textPrimary = if (styleType == StyleType.Techno) Color(0xFF00FF41) else MinTextPrimary,
-                    textSecondary = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.7f) else MinTextSecondary,
-                    accentColor = if (styleType == StyleType.Techno) Color(0xFF00FF41) else MinAccent,
-                    isDarkTheme = isDarkTheme,
-                    actionText = if (selectedDayIndex != 7) "Вернуться на сегодня" else null,
-                    onAction = if (selectedDayIndex != 7) {
-                        { selectedDayIndex = 7 }
-                    } else null
-                )
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 60.dp, start = 20.dp, end = 20.dp),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        "Отличный день",
+                        color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else MinTextPrimary,
+                        fontSize = 24.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null,
+                        textAlign = TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        "Пар не найдено",
+                        color = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.7f) else MinTextSecondary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null,
+                        textAlign = TextAlign.Center
+                    )
+                }
             }
         } else {
             filteredLessons.forEachIndexed { idx, lesson ->

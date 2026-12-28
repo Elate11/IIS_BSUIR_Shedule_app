@@ -494,7 +494,9 @@ fun MinStudyCertificatesAndSheetsScreen(
 
         if (isLoading && certificates.isEmpty() && markSheets.isEmpty()) {
             item {
-                AppleSkeletonList(count = 4, isDarkTheme = isDarkTheme)
+                Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = currentAccent)
+                }
             }
         } else if (selectedTab == 0) {
             if (certificates.isEmpty()) {
@@ -2015,7 +2017,9 @@ fun MinDormitoryAndPrivilegesScreen(
 
         if (isLoading && dormItems.isEmpty() && privilegeItems.isEmpty()) {
             item {
-                AppleSkeletonList(count = 4, isDarkTheme = isDarkTheme)
+                Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = currentAccent)
+                }
             }
         } else if (selectedTab == 0) {
             if (dormItems.isEmpty()) {
@@ -2251,7 +2255,9 @@ fun MinPenaltiesAndIncentivesScreen(
 
         if (isLoading && itemsList.isEmpty()) {
             item {
-                AppleSkeletonList(count = 4, isDarkTheme = isDarkTheme)
+                Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = currentAccent)
+                }
             }
         } else if (itemsList.isEmpty()) {
             item {
@@ -2610,7 +2616,9 @@ fun MinHeadmanJournalScreen(
 
         if (isLoading) {
             item {
-                AppleSkeletonList(count = 4, isDarkTheme = isDarkTheme)
+                Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+                    CircularProgressIndicator(color = currentAccent)
+                }
             }
         } else {
             items(students.size) { idx ->

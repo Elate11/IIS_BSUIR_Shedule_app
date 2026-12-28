@@ -1564,7 +1564,17 @@ fun MinMarksScreen(
             // 6. Loading Indicator
             if (isLoading && subjectsList.isEmpty()) {
                 item {
-                    AppleSkeletonList(count = 4, isDarkTheme = isDarkTheme)
+                    androidx.compose.foundation.layout.Box(
+                        modifier = androidx.compose.ui.Modifier
+                            .fillMaxWidth()
+                            .height(220.dp),
+                        contentAlignment = androidx.compose.ui.Alignment.Center
+                    ) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            color = appleAccent,
+                            modifier = androidx.compose.ui.Modifier.size(36.dp)
+                        )
+                    }
                 }
             } else if (filteredSubjects.isEmpty()) {
                 item {
@@ -2336,7 +2346,12 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
 
         if (isLoading) {
             item {
-                AppleSkeletonList(count = 4, isDarkTheme = isDarkTheme)
+                androidx.compose.foundation.layout.Box(
+                    modifier = androidx.compose.ui.Modifier.fillMaxWidth().height(250.dp),
+                    contentAlignment = androidx.compose.ui.Alignment.Center
+                ) {
+                    androidx.compose.material3.CircularProgressIndicator(color = currentAccent)
+                }
             }
         } else if (isNotAuthorized) {
             item {
@@ -3898,7 +3913,12 @@ fun MinGroupScreen(
 
         if (isLoading && students.isEmpty()) {
             item {
-                AppleSkeletonList(count = 5, isDarkTheme = isDarkTheme)
+                androidx.compose.foundation.layout.Box(
+                    modifier = androidx.compose.ui.Modifier.fillMaxWidth().height(200.dp),
+                    contentAlignment = androidx.compose.ui.Alignment.Center
+                ) {
+                    androidx.compose.material3.CircularProgressIndicator(color = currentAccent)
+                }
             }
         } else if (errorMessage != null && students.isEmpty()) {
             item {
@@ -4544,7 +4564,9 @@ fun MinGradebookScreen(
 
         if (isLoading) {
             item {
-                AppleSkeletonList(count = 4, isDarkTheme = isDarkTheme)
+                Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
+                    androidx.compose.material3.CircularProgressIndicator(color = MinTextPrimary)
+                }
             }
         } else if (errorMessage != null && semesters.isEmpty()) {
             item {

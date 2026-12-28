@@ -1,20 +1,7 @@
 package com.example.schedule
 
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
-import androidx.compose.animation.core.tween
-import androidx.compose.animation.expandVertically
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
-import androidx.compose.animation.shrinkVertically
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.material.icons.outlined.CloudOff
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -279,15 +266,13 @@ fun AppleButtonPrimary(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
-    isLoading: Boolean = false,
     isDarkTheme: Boolean = false,
     icon: ImageVector? = null
 ) {
-    val effectiveEnabled = enabled && !isLoading
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && effectiveEnabled) 0.95f else 1f,
+        targetValue = if (isPressed && enabled) 0.95f else 1f,
         animationSpec = spring(dampingRatio = 0.7f, stiffness = 400f),
         label = "btnScale"
     )
@@ -311,12 +296,10 @@ fun AppleButtonPrimary(
 
     Surface(
         onClick = {
-            if (!isLoading) {
-                AppHapticManager.playClick()
-                onClick()
-            }
+            AppHapticManager.playClick()
+            onClick()
         },
-        enabled = effectiveEnabled,
+        enabled = enabled,
         shape = RoundedCornerShape(AppleTokens.RadiusPill),
         color = bgColor,
         contentColor = contentColor,
@@ -330,14 +313,7 @@ fun AppleButtonPrimary(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
-            if (isLoading) {
-                androidx.compose.material3.CircularProgressIndicator(
-                    modifier = Modifier.size(16.dp),
-                    color = contentColor,
-                    strokeWidth = 2.dp
-                )
-                Spacer(modifier = Modifier.width(8.dp))
-            } else if (icon != null) {
+            if (icon != null) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
@@ -1420,15 +1396,6 @@ fun ApplePullToRefreshContainer(
         }
     }
 
-    var crossedThreshold by remember { mutableStateOf(false) }
-    LaunchedEffect(animatedOffset >= triggerDistance, isRefreshing) {
-        val reached = animatedOffset >= triggerDistance && !isRefreshing
-        if (reached && !crossedThreshold) {
-            AppHapticManager.playClick()
-        }
-        crossedThreshold = reached
-    }
-
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -1465,233 +1432,6 @@ fun ApplePullToRefreshContainer(
 
         // Main content displaced smoothly downwards by animatedOffset
         content(animatedOffset.dp)
-    }
-}
-
-/**
- * Production shimmer skeleton card list for async loading states across the app.
- */
-@Composable
-fun AppleSkeletonList(
-    count: Int = 4,
-    isDarkTheme: Boolean = true,
-    modifier: Modifier = Modifier
-) {
-    val transition = rememberInfiniteTransition(label = "skeletonShimmer")
-    val shimmerX by transition.animateFloat(
-        initialValue = -0.5f,
-        targetValue = 1.6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1250, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "skeletonShimmerX"
-    )
-    val baseColor = if (isDarkTheme) Color.White.copy(alpha = 0.06f) else Color.Black.copy(alpha = 0.055f)
-    val highlightColor = if (isDarkTheme) Color.White.copy(alpha = 0.14f) else Color.Black.copy(alpha = 0.11f)
-    val cardBg = if (isDarkTheme) Color.White.copy(alpha = 0.04f) else Color.Black.copy(alpha = 0.025f)
-    val borderColor = if (isDarkTheme) AppleTokens.HairlineDark else AppleTokens.HairlineLight
-
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(vertical = 8.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
-    ) {
-        repeat(count) { idx ->
-            val brush = Brush.linearGradient(
-                colors = listOf(baseColor, highlightColor, baseColor),
-                start = Offset(shimmerX * 600f - 240f, 0f),
-                end = Offset(shimmerX * 600f + 240f, 140f)
-            )
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(AppleTokens.RadiusLg))
-                    .background(cardBg)
-                    .border(0.75.dp, borderColor, RoundedCornerShape(AppleTokens.RadiusLg))
-                    .padding(horizontal = 14.dp, vertical = 14.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    Box(
-                        modifier = Modifier
-                            .width(46.dp)
-                            .height(14.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(brush)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .width(34.dp)
-                            .height(10.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(brush)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .width(3.dp)
-                        .height(34.dp)
-                        .clip(RoundedCornerShape(2.dp))
-                        .background(brush)
-                )
-                Column(
-                    modifier = Modifier.weight(1f),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(if (idx % 2 == 0) 0.72f else 0.58f)
-                            .height(15.dp)
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(brush)
-                    )
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth(if (idx % 2 == 0) 0.48f else 0.62f)
-                            .height(11.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .background(brush)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .width(42.dp)
-                        .height(22.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(brush)
-                )
-            }
-        }
-    }
-}
-
-/**
- * Calm, intentional empty or error state with icon badge and optional action pill.
- */
-@Composable
-fun AppleEmptyState(
-    icon: ImageVector,
-    title: String,
-    subtitle: String,
-    textPrimary: Color,
-    textSecondary: Color,
-    accentColor: Color,
-    isDarkTheme: Boolean = true,
-    actionText: String? = null,
-    onAction: (() -> Unit)? = null,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .padding(horizontal = 24.dp, vertical = 48.dp),
-        horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.Center
-    ) {
-        Box(
-            modifier = Modifier
-                .size(64.dp)
-                .clip(CircleShape)
-                .background(accentColor.copy(alpha = if (isDarkTheme) 0.14f else 0.10f)),
-            contentAlignment = Alignment.Center
-        ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = null,
-                tint = accentColor,
-                modifier = Modifier.size(30.dp)
-            )
-        }
-        Spacer(modifier = Modifier.height(16.dp))
-        Text(
-            text = title,
-            style = AppleTypography.bodyStrong().copy(fontSize = 20.sp),
-            color = textPrimary,
-            textAlign = TextAlign.Center
-        )
-        Spacer(modifier = Modifier.height(6.dp))
-        Text(
-            text = subtitle,
-            style = AppleTypography.body().copy(fontSize = 14.sp),
-            color = textSecondary,
-            textAlign = TextAlign.Center
-        )
-        if (!actionText.isNullOrBlank() && onAction != null) {
-            Spacer(modifier = Modifier.height(18.dp))
-            AppleButtonSecondaryPill(
-                text = actionText,
-                onClick = onAction,
-                isDarkTheme = isDarkTheme
-            )
-        }
-    }
-}
-
-/**
- * Compact, non-intrusive offline cache indicator with one-tap retry.
- */
-@Composable
-fun AppleOfflineBanner(
-    visible: Boolean,
-    lastSyncLabel: String,
-    accentColor: Color,
-    textPrimary: Color,
-    textSecondary: Color,
-    isDarkTheme: Boolean,
-    onRetry: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    AnimatedVisibility(
-        visible = visible,
-        enter = expandVertically() + fadeIn(),
-        exit = shrinkVertically() + fadeOut(),
-        modifier = modifier
-    ) {
-        val warnColor = Color(0xFFFF9F0A)
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(bottom = 10.dp)
-                .clip(RoundedCornerShape(14.dp))
-                .background(warnColor.copy(alpha = if (isDarkTheme) 0.14f else 0.10f))
-                .border(0.75.dp, warnColor.copy(alpha = 0.35f), RoundedCornerShape(14.dp))
-                .clickable {
-                    AppHapticManager.playClick()
-                    onRetry()
-                }
-                .padding(horizontal = 12.dp, vertical = 9.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp)
-        ) {
-            Icon(
-                imageVector = Icons.Outlined.CloudOff,
-                contentDescription = "Офлайн режим",
-                tint = warnColor,
-                modifier = Modifier.size(16.dp)
-            )
-            Text(
-                text = if (lastSyncLabel.isNotBlank()) {
-                    "Офлайн-кэш · обновлено в $lastSyncLabel"
-                } else {
-                    "Офлайн-режим · данные из кэша"
-                },
-                style = AppleTypography.caption().copy(fontSize = 12.5.sp),
-                color = textPrimary,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            Text(
-                text = "Обновить",
-                style = AppleTypography.captionStrong().copy(fontSize = 12.5.sp),
-                color = accentColor,
-                maxLines = 1,
-                softWrap = false
-            )
-        }
     }
 }
 
