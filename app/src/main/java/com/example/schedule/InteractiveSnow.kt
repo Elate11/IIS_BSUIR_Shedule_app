@@ -144,22 +144,26 @@ private object SnowPhysicsBridge {
         }
     }
 
-    fun consumeSnowAtLocked(xPx: Float, radiusPx: Float, strength: Float): Float {
+    /**
+     * Consumes snow from the bottom drift and returns the exact collected 2D area in px²
+     * so a rolled snowball's area (π·r²) matches the exact amount of snow gathered.
+     */
+    fun consumeSnowAreaAtLocked(xPx: Float, radiusPx: Float, strength: Float): Float {
         val w = canvasWidth.coerceAtLeast(100f)
         val colW = w / (DRIFT_COLS - 1)
         val cCenter = (xPx / colW).toInt()
         val span = (radiusPx / colW).toInt().coerceAtLeast(1)
-        var consumed = 0f
+        var consumedArea = 0f
         for (i in (cCenter - span).coerceAtLeast(0)..(cCenter + span).coerceAtMost(DRIFT_COLS - 1)) {
             val dist = abs(i - cCenter).toFloat() / span.toFloat()
             val factor = (1f - dist * dist).coerceAtLeast(0f)
             val take = (driftHeights[i] * strength * factor).coerceAtMost(driftHeights[i])
             if (take > 0f) {
                 driftHeights[i] = (driftHeights[i] - take).coerceAtLeast(0f)
-                consumed += take
+                consumedArea += take * colW
             }
         }
-        return consumed
+        return consumedArea
     }
 
     fun spawnDustLocked(x: Float, y: Float, vxBase: Float, vyBase: Float, count: Int) {
@@ -234,8 +238,9 @@ fun Modifier.snowTouchPassthrough(enabled: Boolean): Modifier {
 
             val startX = down.position.x
             val startY = down.position.y
-            val minBallRadius = 5.5f * dPx
-            val maxBallRadius = 64f * dPx
+            val minBallRadius = 3.5f * dPx
+            val maxBallRadius = 96f * dPx
+            var collectedSeedArea = 0f
 
             var activeBall: OrganicSnowball? = null
             var startedOnBall = false
@@ -340,29 +345,41 @@ fun Modifier.snowTouchPassthrough(enabled: Boolean): Modifier {
                         ball.x = safeCoerce(gxPos, ball.radius, curW - ball.radius)
                         ball.y = safeCoerce(gyPos, ball.radius, curH - ball.radius)
                         if (gyPos + ball.radius >= localGround - 28f * dPx) {
-                            val gathered = SnowPhysicsBridge.consumeSnowAtLocked(gxPos, ball.radius.coerceAtLeast(24f * dPx), 0.28f)
                             ball.angle += delta.x / ball.radius.coerceAtLeast(minBallRadius)
                             if (ball.radius < maxBallRadius) {
-                                val growth = (gathered * 0.42f + step * 0.052f) / (1f + ball.radius / (42f * dPx))
-                                ball.radius = safeCoerce(ball.radius + growth, minBallRadius, maxBallRadius)
-                                if (Random.nextFloat() < 0.48f) {
-                                    SnowPhysicsBridge.spawnDustLocked(gxPos, localGround, lastVx * 0.35f, -40f, 1)
+                                val gatheredArea = SnowPhysicsBridge.consumeSnowAreaAtLocked(
+                                    gxPos,
+                                    ball.radius.coerceAtLeast(22f * dPx),
+                                    0.32f
+                                )
+                                if (gatheredArea > 0.01f) {
+                                    // Exact area conservation: π·r_new² = π·r_old² + gatheredArea
+                                    val newR = sqrt(ball.radius * ball.radius + gatheredArea / Math.PI.toFloat())
+                                    ball.radius = safeCoerce(newR, minBallRadius, maxBallRadius)
+                                    if (Random.nextFloat() < 0.45f) {
+                                        SnowPhysicsBridge.spawnDustLocked(gxPos, localGround, lastVx * 0.35f, -40f, 1)
+                                    }
                                 }
                             }
                         }
                     } else if (inSnowZone) {
-                        val swept = SnowPhysicsBridge.consumeSnowAtLocked(gxPos, 30f * dPx, 0.46f)
-                        if (swept > 0.14f) {
-                            SnowPhysicsBridge.spawnDustLocked(gxPos, minOf(gyPos, localGround), lastVx * 0.45f, -60f, 2)
+                        val sweptArea = SnowPhysicsBridge.consumeSnowAreaAtLocked(gxPos, 26f * dPx, 0.52f)
+                        if (sweptArea > 0.01f) {
+                            collectedSeedArea += sweptArea
+                            if (Random.nextFloat() < 0.55f) {
+                                SnowPhysicsBridge.spawnDustLocked(gxPos, minOf(gyPos, localGround), lastVx * 0.45f, -60f, 2)
+                            }
                         }
-                        if (totalDrag > 20f * dPx && SnowPhysicsBridge.snowballs.size < SnowPhysicsBridge.MAX_SNOWBALLS && (swept > 0.06f || totalDrag > 36f * dPx)) {
+                        val seedRadius = sqrt(collectedSeedArea / Math.PI.toFloat())
+                        if (seedRadius >= minBallRadius && SnowPhysicsBridge.snowballs.size < SnowPhysicsBridge.MAX_SNOWBALLS) {
+                            val initR = safeCoerce(seedRadius, minBallRadius, maxBallRadius)
                             val sb = OrganicSnowball(
                                 id = SnowPhysicsBridge.nextBallId++,
-                                x = safeCoerce(gxPos, minBallRadius, curW - minBallRadius),
-                                y = (localGround - minBallRadius).coerceAtLeast(minBallRadius),
+                                x = safeCoerce(gxPos, initR, curW - initR),
+                                y = (localGround - initR).coerceAtLeast(initR),
                                 vx = 0f,
                                 vy = 0f,
-                                radius = minBallRadius,
+                                radius = initR,
                                 angle = 0f,
                                 grabbed = true
                             )
@@ -611,8 +628,8 @@ fun InteractiveSnowOverlay(
                         val colW = w / (driftCols - 1)
                         val maxDriftPx = (h * currentDriftRatio).coerceIn(28f * densityPx, h * 0.45f)
                         val fillBoost = safeCoerce(currentDriftRatio / 0.16f, 0.75f, 2.6f) * currentAccumSpeed
-                        val minBallRadius = 5.5f * densityPx
-                        val maxBallRadius = 64f * densityPx
+                        val minBallRadius = 3.5f * densityPx
+                        val maxBallRadius = 96f * densityPx
 
                         val (gx, gy) = gravityState.value
                         val aspectXY = (h / w).coerceIn(0.6f, 2.5f)
@@ -772,9 +789,11 @@ fun InteractiveSnowOverlay(
                                             if (rollPx > 0.25f) {
                                                 sb.angle += (sb.vx * dt) / sb.radius.coerceAtLeast(minBallRadius)
                                                 if (sb.radius < maxBallRadius) {
-                                                    val gathered = SnowPhysicsBridge.consumeSnowAtLocked(sb.x, sb.radius * 0.95f, 0.14f)
-                                                    val growth = (gathered * 0.36f + rollPx * 0.028f) / (1f + sb.radius / (38f * densityPx))
-                                                    sb.radius = safeCoerce(sb.radius + growth, minBallRadius, maxBallRadius)
+                                                    val gatheredArea = SnowPhysicsBridge.consumeSnowAreaAtLocked(sb.x, sb.radius * 0.95f, 0.16f)
+                                                    if (gatheredArea > 0.01f) {
+                                                        val newR = sqrt(sb.radius * sb.radius + gatheredArea / Math.PI.toFloat())
+                                                        sb.radius = safeCoerce(newR, minBallRadius, maxBallRadius)
+                                                    }
                                                 }
                                                 if (rollPx > 2.0f && Random.nextFloat() < 0.28f) {
                                                     SnowPhysicsBridge.spawnDustLocked(
