@@ -2355,48 +2355,207 @@ fun MinCustomizationView(
 
             Spacer(modifier = Modifier.height(10.dp))
 
-            // Built-in fonts horizontal list
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            // Dropdown selector for all built-in + imported fonts
+            var fontDropdownExpanded by remember { mutableStateOf(false) }
+            val totalFontsCount = CustomFontManager.builtInOptions.size + importedCustomFonts.size
+            val activeFontLabel = remember(activeFontId, importedCustomFonts) {
+                CustomFontManager.getActiveFontLabel()
+            }
+
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                CustomFontManager.builtInOptions.forEach { opt ->
-                    val isSel = activeFontId == opt.id
-                    val optFamily = remember(opt.id) { CustomFontManager.resolveFontFamily(opt.id) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(MinTextPrimary.copy(alpha = 0.05f))
+                        .border(
+                            1.dp,
+                            if (fontDropdownExpanded) currentAccent.copy(alpha = 0.6f) else MinBorder,
+                            RoundedCornerShape(14.dp)
+                        )
+                        .clickable {
+                            AppHapticManager.playClick()
+                            fontDropdownExpanded = !fontDropdownExpanded
+                        }
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            "Выбранный шрифт ($totalFontsCount доступно)",
+                            fontSize = 11.5.sp,
+                            color = MinTextSecondary
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            activeFontLabel,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = currentAccent,
+                            fontFamily = CustomFontManager.activeFontFamily,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Icon(
+                        imageVector = if (fontDropdownExpanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                        contentDescription = null,
+                        tint = MinTextSecondary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                AnimatedVisibility(visible = fontDropdownExpanded) {
                     Column(
                         modifier = Modifier
-                            .widthIn(min = 112.dp)
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (isSel) currentAccent.copy(alpha = 0.16f) else MinTextPrimary.copy(alpha = 0.04f))
-                            .border(
-                                if (isSel) 2.dp else 1.dp,
-                                if (isSel) currentAccent else MinBorder,
-                                RoundedCornerShape(14.dp)
-                            )
-                            .clickable {
-                                AppHapticManager.playClick()
-                                val family = CustomFontManager.selectFont(context, opt.id)
-                                onFontChange(family)
-                            }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                            .background(MinTextPrimary.copy(alpha = 0.04f))
+                            .border(1.dp, MinBorder, RoundedCornerShape(14.dp))
+                            .verticalScroll(rememberScrollState())
+                            .padding(6.dp),
                         verticalArrangement = Arrangement.spacedBy(2.dp)
                     ) {
+                        if (importedCustomFonts.isNotEmpty()) {
+                            Text(
+                                "Мои загруженные (${importedCustomFonts.size})",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MinTextSecondary,
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                            )
+                            importedCustomFonts.forEach { entry ->
+                                val isSel = activeFontId == entry.id
+                                val entryFamily = remember(entry.filePath) {
+                                    CustomFontManager.loadFontFamilyFromFile(entry.filePath) ?: CustomFontManager.activeFontFamily
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isSel) currentAccent.copy(alpha = 0.14f) else Color.Transparent)
+                                        .clickable {
+                                            AppHapticManager.playClick()
+                                            val family = CustomFontManager.selectFont(context, entry.id)
+                                            onFontChange(family)
+                                            fontDropdownExpanded = false
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            entry.displayName,
+                                            fontSize = 15.sp,
+                                            fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                            color = if (isSel) currentAccent else MinTextPrimary,
+                                            fontFamily = entryFamily,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            "Аа Бб Вв 012345",
+                                            fontSize = 12.sp,
+                                            color = MinTextSecondary,
+                                            fontFamily = entryFamily,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        if (isSel) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.Check,
+                                                contentDescription = null,
+                                                tint = currentAccent,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = {
+                                                AppHapticManager.playClick()
+                                                CustomFontManager.deleteCustomFont(context, entry.id)
+                                                onFontChange(CustomFontManager.activeFontFamily)
+                                            },
+                                            modifier = Modifier.size(32.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Outlined.DeleteOutline,
+                                                contentDescription = "Удалить шрифт",
+                                                tint = MinTextSecondary,
+                                                modifier = Modifier.size(17.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            HorizontalDivider(
+                                color = MinBorder.copy(alpha = 0.5f),
+                                thickness = 0.5.dp,
+                                modifier = Modifier.padding(vertical = 4.dp)
+                            )
+                        }
+
                         Text(
-                            opt.label,
-                            fontSize = 15.sp,
+                            "Встроенные шрифты (${CustomFontManager.builtInOptions.size})",
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = if (isSel) currentAccent else MinTextPrimary,
-                            fontFamily = optFamily,
-                            maxLines = 1
-                        )
-                        Text(
-                            opt.subtitle,
-                            fontSize = 11.sp,
                             color = MinTextSecondary,
-                            maxLines = 1
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                         )
+                        CustomFontManager.builtInOptions.forEach { opt ->
+                            val isSel = activeFontId == opt.id
+                            val optFamily = remember(opt.id) { CustomFontManager.resolveFontFamily(opt.id) }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isSel) currentAccent.copy(alpha = 0.14f) else Color.Transparent)
+                                    .clickable {
+                                        AppHapticManager.playClick()
+                                        val family = CustomFontManager.selectFont(context, opt.id)
+                                        onFontChange(family)
+                                        fontDropdownExpanded = false
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                                    Text(
+                                        opt.label,
+                                        fontSize = 15.5.sp,
+                                        fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isSel) currentAccent else MinTextPrimary,
+                                        fontFamily = optFamily,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        "${opt.subtitle} · Аа Бб 123",
+                                        fontSize = 12.sp,
+                                        color = MinTextSecondary,
+                                        fontFamily = optFamily,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (isSel) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Check,
+                                        contentDescription = null,
+                                        tint = currentAccent,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                            }
+                        }
                     }
                 }
             }
@@ -2451,79 +2610,6 @@ fun MinCustomizationView(
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MinTextPrimary)
                     ) {
                         Text("Сбросить", fontSize = 13.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
-                    }
-                }
-            }
-
-            // User-imported custom fonts list
-            if (importedCustomFonts.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(10.dp))
-                Text(
-                    "Мои шрифты (${importedCustomFonts.size})",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MinTextSecondary
-                )
-                Spacer(modifier = Modifier.height(6.dp))
-                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    importedCustomFonts.forEach { entry ->
-                        val isSel = activeFontId == entry.id
-                        val entryFamily = remember(entry.filePath) {
-                            CustomFontManager.loadFontFamilyFromFile(entry.filePath) ?: CustomFontManager.activeFontFamily
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (isSel) currentAccent.copy(alpha = 0.14f) else MinTextPrimary.copy(alpha = 0.04f))
-                                .border(
-                                    if (isSel) 1.5.dp else 1.dp,
-                                    if (isSel) currentAccent else MinBorder,
-                                    RoundedCornerShape(12.dp)
-                                )
-                                .clickable {
-                                    AppHapticManager.playClick()
-                                    val family = CustomFontManager.selectFont(context, entry.id)
-                                    onFontChange(family)
-                                }
-                                .padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    entry.displayName,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isSel) currentAccent else MinTextPrimary,
-                                    fontFamily = entryFamily,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    "Аа Бб Вв 012345",
-                                    fontSize = 12.sp,
-                                    color = MinTextSecondary,
-                                    fontFamily = entryFamily,
-                                    maxLines = 1
-                                )
-                            }
-                            IconButton(
-                                onClick = {
-                                    AppHapticManager.playClick()
-                                    CustomFontManager.deleteCustomFont(context, entry.id)
-                                    onFontChange(CustomFontManager.activeFontFamily)
-                                },
-                                modifier = Modifier.size(36.dp)
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.DeleteOutline,
-                                    contentDescription = "Удалить шрифт",
-                                    tint = MinTextSecondary,
-                                    modifier = Modifier.size(19.dp)
-                                )
-                            }
-                        }
                     }
                 }
             }

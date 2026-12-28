@@ -7,7 +7,9 @@ import android.provider.OpenableColumns
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -26,17 +28,34 @@ data class BuiltInFontOption(
 )
 
 /**
- * Global custom font manager supporting both built-in fonts and user-imported .ttf / .otf files.
+ * Global custom font manager supporting 22 built-in fonts (12 Cyrillic Google Fonts,
+ * Google Sans, VT323, and native Android typeface families) plus user-imported .ttf / .otf files.
  * Persists selection & imported fonts across restarts and updates activeFontFamily reactively
- * for the entire app (MaterialTheme, LocalTextStyle, AppleTypography, inputs & dialogs).
+ * across the entire app (MaterialTheme, LocalTextStyle, AppleTypography, inputs & dialogs).
  */
 object CustomFontManager {
     const val FONT_GOOGLE_SANS = "google_sans"
+    const val FONT_INTER = "inter"
+    const val FONT_MONTSERRAT = "montserrat"
+    const val FONT_MANROPE = "manrope"
+    const val FONT_NUNITO = "nunito"
+    const val FONT_RUBIK = "rubik"
+    const val FONT_RALEWAY = "raleway"
+    const val FONT_COMFORTAA = "comfortaa"
+    const val FONT_PLAYFAIR = "playfair"
+    const val FONT_OSWALD = "oswald"
+    const val FONT_UNBOUNDED = "unbounded"
+    const val FONT_JETBRAINS_MONO = "jetbrains_mono"
+    const val FONT_CAVEAT = "caveat"
+    const val FONT_VT323 = "vt323"
     const val FONT_SYSTEM_SANS = "system_sans"
+    const val FONT_SYSTEM_LIGHT = "system_light"
+    const val FONT_SYSTEM_CONDENSED = "system_condensed"
+    const val FONT_SYSTEM_BLACK = "system_black"
     const val FONT_SERIF = "serif"
     const val FONT_MONOSPACE = "monospace"
+    const val FONT_CASUAL = "casual"
     const val FONT_CURSIVE = "cursive"
-    const val FONT_VT323 = "vt323"
 
     private const val PREF_ACTIVE_FONT_ID = "selected_app_font_id"
     private const val PREF_IMPORTED_FONTS = "imported_custom_fonts_json"
@@ -44,15 +63,32 @@ object CustomFontManager {
 
     val builtInOptions: List<BuiltInFontOption> = listOf(
         BuiltInFontOption(FONT_GOOGLE_SANS, "Google Sans", "Стандартный"),
+        BuiltInFontOption(FONT_INTER, "Inter", "Чистый современный UI"),
+        BuiltInFontOption(FONT_MONTSERRAT, "Montserrat", "Геометричный"),
+        BuiltInFontOption(FONT_MANROPE, "Manrope", "Современный гротеск"),
+        BuiltInFontOption(FONT_NUNITO, "Nunito", "Мягкий округлый"),
+        BuiltInFontOption(FONT_RUBIK, "Rubik", "Стильный нео-гротеск"),
+        BuiltInFontOption(FONT_RALEWAY, "Raleway", "Элегантный тонкий"),
+        BuiltInFontOption(FONT_COMFORTAA, "Comfortaa", "Плавный скруглённый"),
+        BuiltInFontOption(FONT_PLAYFAIR, "Playfair Display", "Журнальный с засечками"),
+        BuiltInFontOption(FONT_OSWALD, "Oswald", "Узкий акцентный"),
+        BuiltInFontOption(FONT_UNBOUNDED, "Unbounded", "Широкий дисплейный"),
+        BuiltInFontOption(FONT_JETBRAINS_MONO, "JetBrains Mono", "Моноширинный кодерский"),
+        BuiltInFontOption(FONT_CAVEAT, "Caveat", "Рукописный"),
+        BuiltInFontOption(FONT_VT323, "VT323", "Пиксельный техно"),
         BuiltInFontOption(FONT_SYSTEM_SANS, "Системный", "Шрифт Android"),
-        BuiltInFontOption(FONT_SERIF, "Serif", "С засечками"),
-        BuiltInFontOption(FONT_MONOSPACE, "Monospace", "Моноширинный"),
-        BuiltInFontOption(FONT_CURSIVE, "Курсив", "Рукописный"),
-        BuiltInFontOption(FONT_VT323, "VT323", "Пиксельный")
+        BuiltInFontOption(FONT_SYSTEM_LIGHT, "Android Light", "Тонкий системный"),
+        BuiltInFontOption(FONT_SYSTEM_CONDENSED, "Android Condensed", "Узкий системный"),
+        BuiltInFontOption(FONT_SYSTEM_BLACK, "Android Black", "Массивный жирный"),
+        BuiltInFontOption(FONT_SERIF, "Serif", "Классический с засечками"),
+        BuiltInFontOption(FONT_MONOSPACE, "Monospace", "Системный моно"),
+        BuiltInFontOption(FONT_CASUAL, "Casual", "Неформальный"),
+        BuiltInFontOption(FONT_CURSIVE, "Курсив", "Системный рукописный")
     )
 
     private var defaultGoogleSans: FontFamily = FontFamily.Default
     private val fileFontCache = mutableMapOf<String, FontFamily>()
+    private val builtInFontCache = mutableMapOf<String, FontFamily>()
 
     var activeFontId by mutableStateOf(FONT_GOOGLE_SANS)
         private set
@@ -73,19 +109,62 @@ object CustomFontManager {
         applySelectionInternal(savedId)
     }
 
+    fun getActiveFontLabel(): String {
+        builtInOptions.firstOrNull { it.id == activeFontId }?.let { return it.label }
+        importedFonts.firstOrNull { it.id == activeFontId }?.let { return it.displayName }
+        return "Google Sans"
+    }
+
+    private fun resFontFamily(resId: Int): FontFamily = FontFamily(
+        Font(resId, FontWeight.Light),
+        Font(resId, FontWeight.Normal),
+        Font(resId, FontWeight.Medium),
+        Font(resId, FontWeight.SemiBold),
+        Font(resId, FontWeight.Bold)
+    )
+
+    private fun systemTypefaceFamily(name: String, fallback: FontFamily = FontFamily.SansSerif): FontFamily {
+        return try {
+            FontFamily(Typeface.create(name, Typeface.NORMAL))
+        } catch (_: Throwable) {
+            fallback
+        }
+    }
+
     fun resolveFontFamily(id: String): FontFamily {
-        return when (id) {
+        builtInFontCache[id]?.let { return it }
+        val resolved = when (id) {
             FONT_GOOGLE_SANS -> defaultGoogleSans
+            FONT_INTER -> resFontFamily(R.font.font_inter)
+            FONT_MONTSERRAT -> resFontFamily(R.font.font_montserrat)
+            FONT_MANROPE -> resFontFamily(R.font.font_manrope)
+            FONT_NUNITO -> resFontFamily(R.font.font_nunito)
+            FONT_RUBIK -> resFontFamily(R.font.font_rubik)
+            FONT_RALEWAY -> resFontFamily(R.font.font_raleway)
+            FONT_COMFORTAA -> resFontFamily(R.font.font_comfortaa)
+            FONT_PLAYFAIR -> resFontFamily(R.font.font_playfair)
+            FONT_OSWALD -> resFontFamily(R.font.font_oswald)
+            FONT_UNBOUNDED -> resFontFamily(R.font.font_unbounded)
+            FONT_JETBRAINS_MONO -> resFontFamily(R.font.font_jetbrains_mono)
+            FONT_CAVEAT -> resFontFamily(R.font.font_caveat)
+            FONT_VT323 -> vt323FontFamily
             FONT_SYSTEM_SANS -> FontFamily.SansSerif
+            FONT_SYSTEM_LIGHT -> systemTypefaceFamily("sans-serif-light")
+            FONT_SYSTEM_CONDENSED -> systemTypefaceFamily("sans-serif-condensed")
+            FONT_SYSTEM_BLACK -> systemTypefaceFamily("sans-serif-black")
             FONT_SERIF -> FontFamily.Serif
             FONT_MONOSPACE -> FontFamily.Monospace
+            FONT_CASUAL -> systemTypefaceFamily("casual", FontFamily.Cursive)
             FONT_CURSIVE -> FontFamily.Cursive
-            FONT_VT323 -> vt323FontFamily
             else -> {
                 val entry = importedFonts.firstOrNull { it.id == id } ?: return defaultGoogleSans
-                loadFontFamilyFromFile(entry.filePath) ?: defaultGoogleSans
+                return loadFontFamilyFromFile(entry.filePath) ?: defaultGoogleSans
             }
         }
+        if (id != FONT_GOOGLE_SANS) {
+            builtInFontCache[id] = resolved
+        }
+        return resolved
     }
 
     fun loadFontFamilyFromFile(filePath: String): FontFamily? {
