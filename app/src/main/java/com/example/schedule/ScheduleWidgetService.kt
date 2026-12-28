@@ -1,5 +1,6 @@
 package com.example.schedule
 
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.graphics.Color
@@ -7,8 +8,6 @@ import android.view.View
 import android.widget.RemoteViews
 import android.widget.RemoteViewsService
 import kotlinx.coroutines.runBlocking
-import org.json.JSONArray
-import org.json.JSONObject
 
 class ScheduleWidgetService : RemoteViewsService() {
     override fun onGetViewFactory(intent: Intent): RemoteViewsFactory {
@@ -37,6 +36,7 @@ class ScheduleWidgetListFactory(
     private var primaryColor = Color.WHITE
     private var secondaryColor = Color.GRAY
     private var accentColor = Color.parseColor("#4ADE80")
+    private var widgetWidthDp = 300
 
     override fun onCreate() {
         loadData()
@@ -56,6 +56,13 @@ class ScheduleWidgetListFactory(
             ?: "510902"
         val subgroup = groupPrefs.getInt("subgroup", 0)
         val dayOffset = prefs.getInt("widget_day_offset", 0)
+        val appWidgetId = intent.getIntExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, AppWidgetManager.INVALID_APPWIDGET_ID)
+        val savedWidth = if (appWidgetId != AppWidgetManager.INVALID_APPWIDGET_ID) {
+            prefs.getInt("widget_width_dp_$appWidgetId", 0)
+        } else 0
+        widgetWidthDp = savedWidth.takeIf { it > 0 }
+            ?: intent.getIntExtra("widget_width_dp", 300).takeIf { it > 0 }
+            ?: 300
 
         isDarkTheme = prefs.getBoolean("isDarkTheme", true)
         val customPrimary = prefs.getInt("customPrimaryColor", -1)
@@ -222,10 +229,37 @@ class ScheduleWidgetListFactory(
         if (position < 0 || position >= items.size) return views
         val r = items[position]
 
-        views.setTextViewText(R.id.w_item_start, r.startTime)
-        views.setTextColor(R.id.w_item_start, if (r.isActiveNow) accentColor else primaryColor)
-        views.setTextViewText(R.id.w_item_end, r.endTime)
-        views.setTextColor(R.id.w_item_end, if (r.isActiveNow) accentColor else secondaryColor)
+        val contentWidthDp = (widgetWidthDp - 32f).coerceAtLeast(160f)
+        val startColor = if (r.isActiveNow) accentColor else primaryColor
+        val endColor = if (r.isActiveNow) accentColor else secondaryColor
+
+        views.setImageViewBitmap(
+            R.id.w_item_start,
+            CustomFontManager.renderWidgetTextBitmap(
+                context = context,
+                text = r.startTime,
+                textSizeSp = 17f,
+                color = startColor,
+                bold = true,
+                maxWidthDp = 60f,
+                ellipsize = false
+            )
+        )
+        views.setContentDescription(R.id.w_item_start, r.startTime)
+
+        views.setImageViewBitmap(
+            R.id.w_item_end,
+            CustomFontManager.renderWidgetTextBitmap(
+                context = context,
+                text = r.endTime,
+                textSizeSp = 14f,
+                color = endColor,
+                bold = false,
+                maxWidthDp = 60f,
+                ellipsize = false
+            )
+        )
+        views.setContentDescription(R.id.w_item_end, r.endTime)
 
         val typeColor = when {
             r.isActiveNow -> accentColor
@@ -234,11 +268,39 @@ class ScheduleWidgetListFactory(
             r.typeAbbrev.uppercase() == "ЛР" -> if (isDarkTheme) Color.parseColor("#FB923C") else Color.parseColor("#C2410C")
             else -> primaryColor
         }
-        views.setTextViewText(R.id.w_item_type, if (r.isActiveNow) "LIVE" else r.typeAbbrev)
-        views.setTextColor(R.id.w_item_type, typeColor)
+        val typeText = if (r.isActiveNow) "LIVE" else r.typeAbbrev
+        views.setImageViewBitmap(
+            R.id.w_item_type,
+            CustomFontManager.renderWidgetTextBitmap(
+                context = context,
+                text = typeText,
+                textSizeSp = 15f,
+                color = typeColor,
+                bold = true,
+                maxWidthDp = 46f,
+                ellipsize = false
+            )
+        )
+        views.setContentDescription(R.id.w_item_type, typeText)
 
-        views.setTextViewText(R.id.w_item_subj, r.subject)
-        views.setTextColor(R.id.w_item_subj, if (r.isActiveNow) accentColor else primaryColor)
+        val audColor = if (r.isActiveNow) accentColor else primaryColor
+        val audWidthDp = CustomFontManager.measureWidgetTextWidthDp(context, r.auditory, 16f, bold = true)
+            .coerceIn(24f, 104f)
+        val centerMaxWidthDp = (contentWidthDp - 60f - 46f - 12f - audWidthDp).coerceAtLeast(68f)
+
+        views.setImageViewBitmap(
+            R.id.w_item_subj,
+            CustomFontManager.renderWidgetTextBitmap(
+                context = context,
+                text = r.subject,
+                textSizeSp = 18f,
+                color = if (r.isActiveNow) accentColor else primaryColor,
+                bold = true,
+                maxWidthDp = centerMaxWidthDp,
+                ellipsize = true
+            )
+        )
+        views.setContentDescription(R.id.w_item_subj, r.subject)
 
         val detailLine = when {
             r.liveBadge != null && r.teacher.isNotBlank() && r.teacher != "Не указан" -> "${r.liveBadge} • ${r.teacher}"
@@ -248,14 +310,36 @@ class ScheduleWidgetListFactory(
         }
         if (detailLine.isNotBlank()) {
             views.setViewVisibility(R.id.w_item_teacher, View.VISIBLE)
-            views.setTextViewText(R.id.w_item_teacher, detailLine)
-            views.setTextColor(R.id.w_item_teacher, if (r.isActiveNow) accentColor else secondaryColor)
+            views.setImageViewBitmap(
+                R.id.w_item_teacher,
+                CustomFontManager.renderWidgetTextBitmap(
+                    context = context,
+                    text = detailLine,
+                    textSizeSp = 14f,
+                    color = if (r.isActiveNow) accentColor else secondaryColor,
+                    bold = false,
+                    maxWidthDp = centerMaxWidthDp,
+                    ellipsize = true
+                )
+            )
+            views.setContentDescription(R.id.w_item_teacher, detailLine)
         } else {
             views.setViewVisibility(R.id.w_item_teacher, View.GONE)
         }
 
-        views.setTextViewText(R.id.w_item_aud, r.auditory)
-        views.setTextColor(R.id.w_item_aud, if (r.isActiveNow) accentColor else primaryColor)
+        views.setImageViewBitmap(
+            R.id.w_item_aud,
+            CustomFontManager.renderWidgetTextBitmap(
+                context = context,
+                text = r.auditory,
+                textSizeSp = 16f,
+                color = audColor,
+                bold = true,
+                maxWidthDp = 104f,
+                ellipsize = true
+            )
+        )
+        views.setContentDescription(R.id.w_item_aud, r.auditory)
 
         val fillInIntent = Intent().apply {
             putExtra("selected_subject", r.subject)

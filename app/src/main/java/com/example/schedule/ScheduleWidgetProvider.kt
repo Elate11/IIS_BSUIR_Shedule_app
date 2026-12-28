@@ -207,6 +207,12 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                 val ids = manager.getAppWidgetIds(ComponentName(appContext, ScheduleWidgetProvider::class.java))
 
                 for (widgetId in ids) {
+                    val options = manager.getAppWidgetOptions(widgetId)
+                    val widgetWidthDp = options.getInt(AppWidgetManager.OPTION_APPWIDGET_MIN_WIDTH, 300)
+                        .takeIf { it > 0 } ?: 300
+                    prefs.edit().putInt("widget_width_dp_$widgetId", widgetWidthDp).apply()
+                    val contentWidthDp = (widgetWidthDp - 32f).coerceAtLeast(160f)
+
                     val views = RemoteViews(appContext.packageName, R.layout.widget_schedule)
                     if (widgetBgBitmap != null) {
                         views.setImageViewBitmap(R.id.widget_bg_image, widgetBgBitmap)
@@ -224,20 +230,81 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                         views.setViewVisibility(R.id.widget_bg_dim, View.GONE)
                     }
 
-                    views.setTextViewText(R.id.widget_title, targetGroup)
-                    views.setTextColor(R.id.widget_title, primaryColor)
+                    val subgroupText = if (subgroup == 0) "Все подгр." else "$subgroup подгр."
+                    val subgroupWidthDp = CustomFontManager.measureWidgetTextWidthDp(appContext, subgroupText, 15f, bold = true)
+                    val titleMaxWidthDp = (contentWidthDp - subgroupWidthDp - 48f).coerceAtLeast(80f)
+                    val subtitleMaxWidthDp = (contentWidthDp - 72f).coerceAtLeast(100f)
 
-                    views.setTextViewText(R.id.widget_subtitle, subtitle)
-                    views.setTextColor(R.id.widget_subtitle, secondaryColor)
+                    views.setImageViewBitmap(
+                        R.id.widget_title,
+                        CustomFontManager.renderWidgetTextBitmap(
+                            context = appContext,
+                            text = targetGroup,
+                            textSizeSp = 32f,
+                            color = primaryColor,
+                            bold = true,
+                            maxWidthDp = titleMaxWidthDp,
+                            ellipsize = true
+                        )
+                    )
+                    views.setContentDescription(R.id.widget_title, targetGroup)
+
+                    views.setImageViewBitmap(
+                        R.id.widget_subtitle,
+                        CustomFontManager.renderWidgetTextBitmap(
+                            context = appContext,
+                            text = subtitle,
+                            textSizeSp = 15f,
+                            color = secondaryColor,
+                            bold = true,
+                            maxWidthDp = subtitleMaxWidthDp,
+                            ellipsize = true
+                        )
+                    )
+                    views.setContentDescription(R.id.widget_subtitle, subtitle)
+
                     views.setTextColor(R.id.widget_prev_day_btn, primaryColor)
                     views.setTextColor(R.id.widget_next_day_btn, primaryColor)
 
-                    views.setTextViewText(R.id.widget_subgroup, if (subgroup == 0) "Все подгр." else "$subgroup подгр.")
-                    views.setTextColor(R.id.widget_subgroup, secondaryColor)
+                    views.setImageViewBitmap(
+                        R.id.widget_subgroup,
+                        CustomFontManager.renderWidgetTextBitmap(
+                            context = appContext,
+                            text = subgroupText,
+                            textSizeSp = 15f,
+                            color = secondaryColor,
+                            bold = true,
+                            maxWidthDp = 120f,
+                            ellipsize = false
+                        )
+                    )
+                    views.setContentDescription(R.id.widget_subgroup, subgroupText)
                     views.setTextColor(R.id.widget_refresh_btn, secondaryColor)
 
-                    views.setTextColor(R.id.widget_empty_title, primaryColor)
-                    views.setTextColor(R.id.widget_empty_sub, secondaryColor)
+                    views.setImageViewBitmap(
+                        R.id.widget_empty_title,
+                        CustomFontManager.renderWidgetTextBitmap(
+                            context = appContext,
+                            text = "Отличный день",
+                            textSizeSp = 22f,
+                            color = primaryColor,
+                            bold = true,
+                            maxWidthDp = contentWidthDp - 8f,
+                            ellipsize = true
+                        )
+                    )
+                    views.setImageViewBitmap(
+                        R.id.widget_empty_sub,
+                        CustomFontManager.renderWidgetTextBitmap(
+                            context = appContext,
+                            text = "Пар не найдено",
+                            textSizeSp = 16f,
+                            color = secondaryColor,
+                            bold = false,
+                            maxWidthDp = contentWidthDp - 8f,
+                            ellipsize = true
+                        )
+                    )
 
                     val openIntent = Intent(appContext, MainActivity::class.java)
                     val openPending = PendingIntent.getActivity(
@@ -290,11 +357,12 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                         todayIntent,
                         PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
                     )
-                    views.setOnClickPendingIntent(R.id.widget_subtitle, todayPending)
+                    views.setOnClickPendingIntent(R.id.widget_subtitle_container, todayPending)
 
                     // Set up RemoteViewsService for scrollable ListView
                     val serviceIntent = Intent(appContext, ScheduleWidgetService::class.java).apply {
                         putExtra(AppWidgetManager.EXTRA_APPWIDGET_ID, widgetId)
+                        putExtra("widget_width_dp", widgetWidthDp)
                         // Make intent URI unique so RemoteViewsFactory re-binds on update
                         data = Uri.parse(toUri(Intent.URI_INTENT_SCHEME) + "&time=${System.currentTimeMillis()}")
                     }

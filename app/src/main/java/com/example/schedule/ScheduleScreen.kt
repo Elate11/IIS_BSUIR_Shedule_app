@@ -2921,11 +2921,10 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
                         ) {
                             displayedGroups.forEach { grpName ->
-                                val isCurrent = grpName == selectedGroup
                                 Box(
                                     modifier = Modifier
                                         .clip(CircleShape)
-                                        .background(if (isCurrent) MinAccent else MinAccent.copy(alpha = 0.16f))
+                                        .background(MinAccent.copy(alpha = 0.16f))
                                         .clickable {
                                             onGroupSelected(grpName)
                                             selectedLessonForSheet = null
@@ -2935,8 +2934,8 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                     Text(
                                         text = grpName,
                                         fontSize = 14.sp,
-                                        fontWeight = if (isCurrent) FontWeight.SemiBold else FontWeight.Bold,
-                                        color = if (isCurrent) androidx.compose.ui.graphics.Color.White else MinAccent
+                                        fontWeight = FontWeight.Bold,
+                                        color = MinAccent
                                     )
                                 }
                             }

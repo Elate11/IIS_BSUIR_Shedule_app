@@ -1720,7 +1720,10 @@ fun MinimalistApp() {
             else -> StyleType.Minimal
         }
     ) }
-    androidx.compose.runtime.LaunchedEffect(styleType) { sharedPreferences.edit().putString("styleType", styleType.name).apply() }
+    androidx.compose.runtime.LaunchedEffect(styleType) {
+        sharedPreferences.edit().putString("styleType", styleType.name).apply()
+        ScheduleWidgetProvider.updateAllWidgets(context)
+    }
 
     var navMode by remember { mutableStateOf(
         when (sharedPreferences.getString("navMode", "Hold")) {

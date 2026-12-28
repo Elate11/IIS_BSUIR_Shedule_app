@@ -9,45 +9,43 @@
 
     <!-- Time Column -->
     <LinearLayout
-        android:layout_width="56dp"
+        android:layout_width="60dp"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
+        android:gravity="start|center_vertical"
         android:orientation="vertical">
 
-        <TextView
+        <ImageView
             android:id="@+id/w_item_start"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:singleLine="true"
-            android:text="09:00"
-            android:textColor="#FFFFFF"
-            android:textSize="17sp"
-            android:textStyle="bold" />
+            android:adjustViewBounds="true"
+            android:contentDescription="@null"
+            android:scaleType="centerInside" />
 
-        <TextView
+        <ImageView
             android:id="@+id/w_item_end"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:fontFamily="monospace"
-            android:singleLine="true"
-            android:text="10:20"
-            android:textColor="#9AA0A6"
-            android:textSize="14sp" />
+            android:adjustViewBounds="true"
+            android:contentDescription="@null"
+            android:scaleType="centerInside" />
     </LinearLayout>
 
     <!-- Lesson Type Pill / Label -->
-    <TextView
-        android:id="@+id/w_item_type"
-        android:layout_width="44dp"
+    <FrameLayout
+        android:layout_width="46dp"
         android:layout_height="wrap_content"
-        android:layout_marginEnd="6dp"
-        android:gravity="center"
-        android:singleLine="true"
-        android:text="ЛК"
-        android:textColor="#52A9FF"
-        android:textSize="15sp"
-        android:textStyle="bold" />
+        android:layout_marginEnd="6dp">
+
+        <ImageView
+            android:id="@+id/w_item_type"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="center"
+            android:adjustViewBounds="true"
+            android:contentDescription="@null"
+            android:scaleType="centerInside" />
+    </FrameLayout>
 
     <!-- Subject + Teacher -->
     <LinearLayout
@@ -58,38 +56,30 @@
         android:paddingStart="0dp"
         android:paddingEnd="6dp">
 
-        <TextView
+        <ImageView
             android:id="@+id/w_item_subj"
-            android:layout_width="match_parent"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="Предмет"
-            android:textColor="#FFFFFF"
-            android:textSize="18sp"
-            android:textStyle="bold" />
+            android:adjustViewBounds="true"
+            android:contentDescription="@null"
+            android:scaleType="centerInside" />
 
-        <TextView
+        <ImageView
             android:id="@+id/w_item_teacher"
-            android:layout_width="match_parent"
+            android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:ellipsize="end"
-            android:maxLines="1"
-            android:text="Преподаватель"
-            android:textColor="#9AA0A6"
-            android:textSize="14sp" />
+            android:adjustViewBounds="true"
+            android:contentDescription="@null"
+            android:scaleType="centerInside" />
     </LinearLayout>
 
     <!-- Auditory -->
-    <TextView
+    <ImageView
         android:id="@+id/w_item_aud"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:fontFamily="monospace"
-        android:singleLine="true"
-        android:text="611-2"
-        android:textColor="#FFFFFF"
-        android:textSize="16sp"
-        android:textStyle="bold" />
+        android:adjustViewBounds="true"
+        android:contentDescription="@null"
+        android:scaleType="centerInside" />
 
 </LinearLayout>

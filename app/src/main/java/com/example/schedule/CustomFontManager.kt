@@ -1,9 +1,16 @@
 package com.example.schedule
 
 import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.Canvas
+import android.graphics.Paint
 import android.graphics.Typeface
 import android.net.Uri
+import android.os.Build
 import android.provider.OpenableColumns
+import android.text.TextPaint
+import android.text.TextUtils
+import androidx.core.content.res.ResourcesCompat
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -14,6 +21,9 @@ import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
 import java.io.FileOutputStream
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.ceil
+import kotlin.math.roundToInt
 
 data class ImportedFontEntry(
     val id: String,
@@ -89,6 +99,7 @@ object CustomFontManager {
     private var defaultGoogleSans: FontFamily = FontFamily.Default
     private val fileFontCache = mutableMapOf<String, FontFamily>()
     private val builtInFontCache = mutableMapOf<String, FontFamily>()
+    private val androidTypefaceCache = ConcurrentHashMap<String, Typeface>()
 
     var activeFontId by mutableStateOf(FONT_GOOGLE_SANS)
         private set
@@ -180,9 +191,15 @@ object CustomFontManager {
     }
 
     fun selectFont(context: Context, id: String): FontFamily {
-        val prefs = context.applicationContext.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+        val appCtx = context.applicationContext
+        val prefs = appCtx.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
         prefs.edit().putString(PREF_ACTIVE_FONT_ID, id).apply()
-        return applySelectionInternal(id)
+        val family = applySelectionInternal(id)
+        try {
+            ScheduleWidgetProvider.updateAllWidgets(appCtx)
+        } catch (_: Throwable) {
+        }
+        return family
     }
 
     private fun applySelectionInternal(id: String): FontFamily {
@@ -266,12 +283,177 @@ object CustomFontManager {
         } catch (_: Throwable) {
         }
         fileFontCache.remove(target.filePath)
+        androidTypefaceCache.remove("$id|false")
+        androidTypefaceCache.remove("$id|true")
         val updated = importedFonts.filter { it.id != id }
         importedFonts = updated
         saveImportedList(appCtx, updated)
         if (activeFontId == id) {
             selectFont(appCtx, FONT_GOOGLE_SANS)
         }
+    }
+
+    /**
+     * Resolves the active app font ID directly from SharedPreferences (safe even in a cold
+     * AppWidget background process before MainActivity runs), matching MainActivity's Techno rule.
+     */
+    fun getActiveFontIdForWidget(context: Context): String {
+        val prefs = context.applicationContext.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+        val savedId = prefs.getString(PREF_ACTIVE_FONT_ID, FONT_GOOGLE_SANS) ?: FONT_GOOGLE_SANS
+        val isTechno = prefs.getString("styleType", "Minimal") == "Techno"
+        return if (isTechno && savedId == FONT_GOOGLE_SANS) FONT_VT323 else savedId
+    }
+
+    private fun applyWeight(base: Typeface, bold: Boolean): Typeface {
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                Typeface.create(base, if (bold) 700 else 400, false)
+            } else {
+                if (bold) Typeface.create(base, Typeface.BOLD) else base
+            }
+        } catch (_: Throwable) {
+            if (bold) Typeface.create(base, Typeface.BOLD) else base
+        }
+    }
+
+    private fun loadResTypeface(context: Context, resId: Int, bold: Boolean, applyBoldWeight: Boolean = true): Typeface {
+        val base = try {
+            ResourcesCompat.getFont(context, resId)
+        } catch (_: Throwable) {
+            null
+        } ?: return if (bold) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+        return if (applyBoldWeight) applyWeight(base, bold) else base
+    }
+
+    /**
+     * Resolves the Android [Typeface] for the currently active app font (works for all 22 built-in
+     * fonts and any user-imported .ttf / .otf file, including inside AppWidget RemoteViews).
+     */
+    fun resolveAndroidTypeface(context: Context, bold: Boolean = false): Typeface {
+        val appCtx = context.applicationContext
+        val fontId = getActiveFontIdForWidget(appCtx)
+        val cacheKey = "$fontId|$bold"
+        androidTypefaceCache[cacheKey]?.let { return it }
+
+        val style = if (bold) Typeface.BOLD else Typeface.NORMAL
+        val resolved: Typeface = when (fontId) {
+            FONT_GOOGLE_SANS -> loadResTypeface(
+                appCtx,
+                if (bold) R.font.google_sans_bold else R.font.google_sans_regular,
+                bold = false,
+                applyBoldWeight = false
+            )
+            FONT_INTER -> loadResTypeface(appCtx, R.font.font_inter, bold)
+            FONT_MONTSERRAT -> loadResTypeface(appCtx, R.font.font_montserrat, bold)
+            FONT_MANROPE -> loadResTypeface(appCtx, R.font.font_manrope, bold)
+            FONT_NUNITO -> loadResTypeface(appCtx, R.font.font_nunito, bold)
+            FONT_RUBIK -> loadResTypeface(appCtx, R.font.font_rubik, bold)
+            FONT_RALEWAY -> loadResTypeface(appCtx, R.font.font_raleway, bold)
+            FONT_COMFORTAA -> loadResTypeface(appCtx, R.font.font_comfortaa, bold)
+            FONT_PLAYFAIR -> loadResTypeface(appCtx, R.font.font_playfair, bold)
+            FONT_OSWALD -> loadResTypeface(appCtx, R.font.font_oswald, bold)
+            FONT_UNBOUNDED -> loadResTypeface(appCtx, R.font.font_unbounded, bold)
+            FONT_JETBRAINS_MONO -> loadResTypeface(appCtx, R.font.font_jetbrains_mono, bold)
+            FONT_CAVEAT -> loadResTypeface(appCtx, R.font.font_caveat, bold)
+            FONT_VT323 -> loadResTypeface(appCtx, R.font.vt323, bold = false, applyBoldWeight = false)
+            FONT_SYSTEM_SANS -> Typeface.create(Typeface.SANS_SERIF, style)
+            FONT_SYSTEM_LIGHT -> Typeface.create("sans-serif-light", style)
+            FONT_SYSTEM_CONDENSED -> Typeface.create("sans-serif-condensed", style)
+            FONT_SYSTEM_BLACK -> Typeface.create("sans-serif-black", Typeface.NORMAL)
+            FONT_SERIF -> Typeface.create(Typeface.SERIF, style)
+            FONT_MONOSPACE -> Typeface.create(Typeface.MONOSPACE, style)
+            FONT_CASUAL -> Typeface.create("casual", style)
+            FONT_CURSIVE -> Typeface.create("cursive", style)
+            else -> {
+                val prefs = appCtx.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+                val entry = loadImportedList(prefs).firstOrNull { it.id == fontId }
+                val file = entry?.let { File(it.filePath) }?.takeIf { it.exists() && it.length() >= 64L }
+                val customBase = if (file != null) {
+                    try {
+                        Typeface.createFromFile(file)
+                    } catch (_: Throwable) {
+                        null
+                    }
+                } else null
+                if (customBase != null) {
+                    applyWeight(customBase, bold)
+                } else {
+                    loadResTypeface(
+                        appCtx,
+                        if (bold) R.font.google_sans_bold else R.font.google_sans_regular,
+                        bold = false,
+                        applyBoldWeight = false
+                    )
+                }
+            }
+        }
+
+        androidTypefaceCache[cacheKey] = resolved
+        return resolved
+    }
+
+    /**
+     * Renders single-line text into a density-calibrated [Bitmap] using the active app [Typeface],
+     * enabling identical custom fonts inside Android AppWidget RemoteViews.
+     */
+    fun renderWidgetTextBitmap(
+        context: Context,
+        text: String,
+        textSizeSp: Float,
+        color: Int,
+        bold: Boolean = false,
+        maxWidthDp: Float = 0f,
+        ellipsize: Boolean = true
+    ): Bitmap {
+        val dm = context.resources.displayMetrics
+        val renderScale = dm.density.coerceIn(1.5f, 3.0f)
+        val fontScale = context.resources.configuration.fontScale.coerceIn(0.85f, 1.20f)
+        val safeText = text.ifEmpty { " " }
+
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG or Paint.SUBPIXEL_TEXT_FLAG or Paint.LINEAR_TEXT_FLAG).apply {
+            this.color = color
+            this.textSize = textSizeSp * renderScale * fontScale
+            this.typeface = resolveAndroidTypeface(context, bold)
+        }
+
+        val drawnText = if (ellipsize && maxWidthDp > 0f) {
+            val maxPx = (maxWidthDp * renderScale).coerceAtLeast(24f)
+            TextUtils.ellipsize(safeText, paint, maxPx, TextUtils.TruncateAt.END).toString()
+        } else {
+            safeText
+        }
+
+        val fm = paint.fontMetrics
+        val padH = (2f * renderScale).roundToInt().coerceAtLeast(2)
+        val padV = (1f * renderScale).roundToInt().coerceAtLeast(1)
+        val rawW = ceil(paint.measureText(drawnText)).toInt().coerceAtLeast(1) + padH * 2
+        val rawH = ceil(fm.descent - fm.ascent).toInt().coerceAtLeast(1) + padV * 2
+
+        val width = rawW.coerceIn(2, 1600)
+        val height = rawH.coerceIn(2, 260)
+
+        val bitmap = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        bitmap.density = (renderScale * 160f).roundToInt()
+        val canvas = Canvas(bitmap)
+        canvas.drawText(drawnText, padH.toFloat(), padV - fm.ascent, paint)
+        return bitmap
+    }
+
+    fun measureWidgetTextWidthDp(
+        context: Context,
+        text: String,
+        textSizeSp: Float,
+        bold: Boolean = false
+    ): Float {
+        if (text.isEmpty()) return 0f
+        val dm = context.resources.displayMetrics
+        val renderScale = dm.density.coerceIn(1.5f, 3.0f)
+        val fontScale = context.resources.configuration.fontScale.coerceIn(0.85f, 1.20f)
+        val paint = TextPaint(Paint.ANTI_ALIAS_FLAG).apply {
+            this.textSize = textSizeSp * renderScale * fontScale
+            this.typeface = resolveAndroidTypeface(context, bold)
+        }
+        return (paint.measureText(text) / renderScale) + 4f
     }
 
     private fun queryDisplayName(context: Context, uri: Uri): String? {
