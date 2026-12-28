@@ -22,7 +22,9 @@ import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.padding
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
 import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
@@ -478,6 +480,12 @@ object AppHapticManager {
 
 @kotlin.OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun applyEdgeToEdgeWindow(window: android.view.Window) {
+    @Suppress("DEPRECATION")
+    window.clearFlags(
+        android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_STATUS or
+            android.view.WindowManager.LayoutParams.FLAG_TRANSLUCENT_NAVIGATION
+    )
+    window.addFlags(android.view.WindowManager.LayoutParams.FLAG_DRAWS_SYSTEM_BAR_BACKGROUNDS)
     androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
     window.statusBarColor = android.graphics.Color.TRANSPARENT
     window.navigationBarColor = android.graphics.Color.TRANSPARENT
@@ -502,6 +510,16 @@ fun applyEdgeToEdgeWindow(window: android.view.Window) {
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        enableEdgeToEdge(
+            statusBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            ),
+            navigationBarStyle = SystemBarStyle.auto(
+                android.graphics.Color.TRANSPARENT,
+                android.graphics.Color.TRANSPARENT
+            )
+        )
         applyEdgeToEdgeWindow(window)
         
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {

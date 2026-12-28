@@ -2770,7 +2770,11 @@ fun MinCustomizationView(
                 }
                 var draggingTabId by remember { mutableStateOf<String?>(null) }
                 var dragOffsetY by remember { mutableFloatStateOf(0f) }
-                val rowHeightPx = with(androidx.compose.ui.platform.LocalDensity.current) { 58.dp.toPx() }
+                val latestOrderedTabs by rememberUpdatedState(orderedTabsState)
+                val rowHeightDp = 50.dp
+                val rowGapDp = 8.dp
+                val rowStepPx = with(androidx.compose.ui.platform.LocalDensity.current) { (rowHeightDp + rowGapDp).toPx() }
+                val handleZonePx = with(androidx.compose.ui.platform.LocalDensity.current) { 80.dp.toPx() }
 
                 fun saveTabOrder(list: List<AppTab>) {
                     orderedTabsState = list
@@ -2801,7 +2805,7 @@ fun MinCustomizationView(
                 }
                 Spacer(modifier = Modifier.height(4.dp))
                 Text(
-                    "Перетаскивайте за ☰ для порядка • нажмите домик для стартового экрана при запуске",
+                    "Тяните за ☰ вверх/вниз для порядка • нажмите домик для стартового экрана",
                     fontSize = 12.5.sp,
                     color = MinTextSecondary,
                     lineHeight = 16.sp
@@ -2809,130 +2813,144 @@ fun MinCustomizationView(
                 Spacer(modifier = Modifier.height(10.dp))
 
                 Column(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    orderedTabsState.forEachIndexed { idx, tab ->
-                        val isDragging = draggingTabId == tab.id
-                        val isHome = homeTabIdState == tab.id
-                        val tabIcon = when (tab) {
-                            AppTab.Schedule -> Icons.Outlined.DateRange
-                            AppTab.Marks -> Icons.Outlined.CheckCircle
-                            AppTab.Notes -> Icons.Outlined.Edit
-                            AppTab.Profile -> Icons.Outlined.Person
-                        }
-                        val homeFg = if (currentAccent.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                    val startList = latestOrderedTabs
+                                    if (startList.isEmpty() || down.position.x > handleZonePx) continue
+                                    val startIdx = (down.position.y / rowStepPx).toInt().coerceIn(0, startList.lastIndex)
+                                    val activeId = startList[startIdx].id
+                                    down.consume()
+                                    draggingTabId = activeId
+                                    dragOffsetY = 0f
+                                    AppHapticManager.playTick()
 
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                                .zIndex(if (isDragging) 10f else 0f)
-                                .graphicsLayer {
-                                    translationY = if (isDragging) dragOffsetY else 0f
-                                    scaleX = if (isDragging) 1.03f else 1f
-                                    scaleY = if (isDragging) 1.03f else 1f
-                                }
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (isDragging) currentAccent.copy(alpha = 0.16f)
-                                    else MinTextPrimary.copy(alpha = if (isDarkTheme) 0.06f else 0.04f)
-                                )
-                                .border(
-                                    if (isDragging || isHome) 1.2.dp else 1.dp,
-                                    if (isDragging) currentAccent else if (isHome) currentAccent.copy(alpha = 0.5f) else MinBorder,
-                                    RoundedCornerShape(14.dp)
-                                )
-                                .padding(horizontal = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            // Drag handle
-                            Icon(
-                                imageVector = Icons.Outlined.DragHandle,
-                                contentDescription = "Перетащить",
-                                tint = if (isDragging) currentAccent else MinTextSecondary,
-                                modifier = Modifier
-                                    .size(28.dp)
-                                    .pointerInput(tab.id) {
-                                        detectDragGestures(
-                                            onDragStart = {
+                                    while (true) {
+                                        val event = awaitPointerEvent()
+                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                        if (change == null || !change.pressed) {
+                                            break
+                                        }
+                                        val dy = change.position.y - change.previousPosition.y
+                                        if (dy != 0f) {
+                                            change.consume()
+                                            dragOffsetY += dy
+                                            var curList = latestOrderedTabs
+                                            var curIdx = curList.indexOfFirst { it.id == activeId }
+                                            while (curIdx != -1 && dragOffsetY > rowStepPx * 0.5f && curIdx < curList.lastIndex) {
+                                                val mutable = curList.toMutableList()
+                                                val moved = mutable.removeAt(curIdx)
+                                                mutable.add(curIdx + 1, moved)
+                                                saveTabOrder(mutable)
+                                                curList = mutable
+                                                curIdx += 1
+                                                dragOffsetY -= rowStepPx
                                                 AppHapticManager.playTick()
-                                                draggingTabId = tab.id
-                                                dragOffsetY = 0f
-                                            },
-                                            onDragEnd = {
-                                                draggingTabId = null
-                                                dragOffsetY = 0f
-                                            },
-                                            onDragCancel = {
-                                                draggingTabId = null
-                                                dragOffsetY = 0f
-                                            },
-                                            onDrag = { change, dragAmount ->
-                                                change.consume()
-                                                dragOffsetY += dragAmount.y
-                                                val currentList = orderedTabsState
-                                                val curIdx = currentList.indexOfFirst { it.id == tab.id }
-                                                if (curIdx != -1) {
-                                                    if (dragOffsetY > rowHeightPx * 0.55f && curIdx < currentList.lastIndex) {
-                                                        val mutable = currentList.toMutableList()
-                                                        val item = mutable.removeAt(curIdx)
-                                                        mutable.add(curIdx + 1, item)
-                                                        saveTabOrder(mutable)
-                                                        dragOffsetY -= rowHeightPx
-                                                        AppHapticManager.playTick()
-                                                    } else if (dragOffsetY < -rowHeightPx * 0.55f && curIdx > 0) {
-                                                        val mutable = currentList.toMutableList()
-                                                        val item = mutable.removeAt(curIdx)
-                                                        mutable.add(curIdx - 1, item)
-                                                        saveTabOrder(mutable)
-                                                        dragOffsetY += rowHeightPx
-                                                        AppHapticManager.playTick()
-                                                    }
-                                                }
                                             }
-                                        )
+                                            while (curIdx != -1 && dragOffsetY < -rowStepPx * 0.5f && curIdx > 0) {
+                                                val mutable = curList.toMutableList()
+                                                val moved = mutable.removeAt(curIdx)
+                                                mutable.add(curIdx - 1, moved)
+                                                saveTabOrder(mutable)
+                                                curList = mutable
+                                                curIdx -= 1
+                                                dragOffsetY += rowStepPx
+                                                AppHapticManager.playTick()
+                                            }
+                                            val maxUp = if (curIdx == 0) -rowStepPx * 0.25f else -rowStepPx
+                                            val maxDown = if (curIdx == curList.lastIndex) rowStepPx * 0.25f else rowStepPx
+                                            dragOffsetY = dragOffsetY.coerceIn(maxUp, maxDown)
+                                        }
                                     }
-                                    .padding(2.dp)
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Icon(
-                                imageVector = tabIcon,
-                                contentDescription = null,
-                                tint = MinTextPrimary,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(modifier = Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    tab.title,
-                                    fontSize = 15.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MinTextPrimary
-                                )
-                                if (isHome) {
-                                    Text("Домашний экран", fontSize = 11.sp, color = currentAccent, fontWeight = FontWeight.Medium)
+                                    draggingTabId = null
+                                    dragOffsetY = 0f
                                 }
                             }
-                            // Set as Home Screen button
-                            Box(
+                        },
+                    verticalArrangement = Arrangement.spacedBy(rowGapDp)
+                ) {
+                    orderedTabsState.forEach { tab ->
+                        key(tab.id) {
+                            val isDragging = draggingTabId == tab.id
+                            val isHome = homeTabIdState == tab.id
+                            val tabIcon = when (tab) {
+                                AppTab.Schedule -> Icons.Outlined.DateRange
+                                AppTab.Marks -> Icons.Outlined.CheckCircle
+                                AppTab.Notes -> Icons.Outlined.Edit
+                                AppTab.Profile -> Icons.Outlined.Person
+                            }
+                            val homeFg = if (currentAccent.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
+
+                            Row(
                                 modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (isHome) currentAccent else MinTextPrimary.copy(alpha = 0.08f))
-                                    .clickable {
-                                        AppHapticManager.playClick()
-                                        homeTabIdState = tab.id
-                                        displayPrefs.edit().putString("home_tab_id", tab.id).apply()
-                                    },
-                                contentAlignment = Alignment.Center
+                                    .fillMaxWidth()
+                                    .height(rowHeightDp)
+                                    .zIndex(if (isDragging) 10f else 0f)
+                                    .graphicsLayer {
+                                        translationY = if (isDragging) dragOffsetY else 0f
+                                        scaleX = if (isDragging) 1.03f else 1f
+                                        scaleY = if (isDragging) 1.03f else 1f
+                                    }
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(
+                                        if (isDragging) currentAccent.copy(alpha = 0.18f)
+                                        else MinTextPrimary.copy(alpha = if (isDarkTheme) 0.06f else 0.04f)
+                                    )
+                                    .border(
+                                        if (isDragging || isHome) 1.4.dp else 1.dp,
+                                        if (isDragging) currentAccent else if (isHome) currentAccent.copy(alpha = 0.5f) else MinBorder,
+                                        RoundedCornerShape(14.dp)
+                                    )
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Icon(
-                                    imageVector = Icons.Outlined.Home,
-                                    contentDescription = "Сделать домашним",
-                                    tint = if (isHome) homeFg else MinTextSecondary,
-                                    modifier = Modifier.size(18.dp)
+                                    imageVector = Icons.Outlined.DragHandle,
+                                    contentDescription = "Перетащить",
+                                    tint = if (isDragging) currentAccent else MinTextSecondary,
+                                    modifier = Modifier.size(26.dp)
                                 )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Icon(
+                                    imageVector = tabIcon,
+                                    contentDescription = null,
+                                    tint = MinTextPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                                Spacer(modifier = Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        tab.title,
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MinTextPrimary
+                                    )
+                                    if (isHome) {
+                                        Text("Домашний экран", fontSize = 11.sp, color = currentAccent, fontWeight = FontWeight.Medium)
+                                    }
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .size(34.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isHome) currentAccent else MinTextPrimary.copy(alpha = 0.08f))
+                                        .clickable {
+                                            AppHapticManager.playClick()
+                                            homeTabIdState = tab.id
+                                            displayPrefs.edit().putString("home_tab_id", tab.id).apply()
+                                        },
+                                    contentAlignment = Alignment.Center
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Outlined.Home,
+                                        contentDescription = "Сделать домашним",
+                                        tint = if (isHome) homeFg else MinTextSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }
