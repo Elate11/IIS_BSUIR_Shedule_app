@@ -1444,6 +1444,7 @@ fun MinCustomizationView(
                     val vPrefs = remember { vContext.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
                     var curVideoPath by remember { mutableStateOf(vPrefs.getString("bgVideoUri", null)) }
                     var showVideoEditor by remember { mutableStateOf(false) }
+                    var isApplyingVideo by remember { mutableStateOf(false) }
                     var vBrightness by remember { mutableFloatStateOf(vPrefs.getFloat("bgBrightness", 0f)) }
                     var vContrast by remember { mutableFloatStateOf(vPrefs.getFloat("bgContrast", 1f)) }
                     var vSaturation by remember { mutableFloatStateOf(vPrefs.getFloat("bgSaturation", 1f)) }
@@ -1457,22 +1458,33 @@ fun MinCustomizationView(
 
                     val videoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
                         if (uri != null) {
+                            isApplyingVideo = true
                             vScope.launch(kotlinx.coroutines.Dispatchers.IO) {
                                 val savedPath = copyVideoToInternalStorage(vContext, uri)
                                 withContext(kotlinx.coroutines.Dispatchers.Main) {
+                                    isApplyingVideo = false
                                     if (savedPath != null) {
-                                        val stamped = "$savedPath?t=${System.currentTimeMillis()}"
-                                        curVideoPath = stamped
+                                        curVideoPath = savedPath
                                         vZoom = 1f; vOffX = 0f; vOffY = 0f; vRot = 0
                                         vPrefs.edit()
-                                            .putString("bgVideoUri", stamped)
+                                            .putString("bgVideoUri", savedPath)
                                             .putFloat("bgVideoZoom", 1f)
                                             .putFloat("bgVideoOffsetX", 0f)
                                             .putFloat("bgVideoOffsetY", 0f)
                                             .putInt("bgVideoRotation", 0)
                                             .apply()
                                         onBgModeChange("Video")
-                                        showVideoEditor = true
+                                        android.widget.Toast.makeText(
+                                            vContext,
+                                            "Видео-обои установлены",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    } else {
+                                        android.widget.Toast.makeText(
+                                            vContext,
+                                            "Не удалось загрузить видео",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
                                     }
                                 }
                             }
@@ -1489,12 +1501,17 @@ fun MinCustomizationView(
                                 AppHapticManager.playClick()
                                 videoLauncher.launch("video/*")
                             },
+                            enabled = !isApplyingVideo,
                             border = androidx.compose.foundation.BorderStroke(2.dp, MinTextPrimary),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MinTextPrimary)
                         ) {
-                            Text("Выбрать видео", color = MinTextPrimary, fontWeight = FontWeight.Bold)
+                            Text(
+                                if (isApplyingVideo) "Установка..." else if (curVideoPath == null) "Поставить видео" else "Сменить видео",
+                                color = MinTextPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
                         }
-                        if (curVideoPath != null) {
+                        if (curVideoPath != null && !isApplyingVideo) {
                             OutlinedButton(
                                 onClick = {
                                     AppHapticManager.playClick()

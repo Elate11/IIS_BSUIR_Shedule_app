@@ -1924,8 +1924,7 @@ fun MinimalistApp() {
                 }
             } else Modifier
 
-            val menuBlurBoost = if (CustomizationBackdropState.isOpen) 0.55f else 0f
-            val effectiveBgBlur = maxOf(bgBlur, menuBlurBoost)
+            val isCoveredByOverlay = showCustomization || showCampusFinder || activeProfileSubscreen != null
 
             if (bgMode == "Video" && bgVideoUri != null && styleType != StyleType.Techno) {
                 VideoWallpaperBackground(
@@ -1934,7 +1933,7 @@ fun MinimalistApp() {
                     contrast = bgContrast,
                     saturation = bgSaturation,
                     warmth = bgWarmth,
-                    blur = effectiveBgBlur,
+                    blur = bgBlur,
                     dim = bgDim,
                     speed = bgVideoSpeed,
                     muted = bgVideoMuted,
@@ -1942,6 +1941,7 @@ fun MinimalistApp() {
                     offsetXNorm = bgVideoOffsetX,
                     offsetYNorm = bgVideoOffsetY,
                     rotationDeg = bgVideoRotation,
+                    isPaused = isCoveredByOverlay,
                     modifier = Modifier.fillMaxSize().then(bgParallaxModifier)
                 )
             } else if (bgMode == "Gallery" && bgImageUri != null) {
@@ -1961,7 +1961,7 @@ fun MinimalistApp() {
                             .diskCachePolicy(coil.request.CachePolicy.DISABLED)
                             .build(),
                         contentDescription = null,
-                        modifier = Modifier.fillMaxSize().then(bgParallaxModifier).let { if (effectiveBgBlur > 0f) it.blur((effectiveBgBlur * 50).dp) else it },
+                        modifier = Modifier.fillMaxSize().then(bgParallaxModifier).let { if (bgBlur > 0f) it.blur((bgBlur * 50).dp) else it },
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         colorFilter = androidx.compose.ui.graphics.ColorFilter.colorMatrix(
                             buildBgColorMatrix(bgBrightness, bgContrast, bgSaturation, bgWarmth)

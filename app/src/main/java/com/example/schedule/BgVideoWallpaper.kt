@@ -80,18 +80,20 @@ fun VideoWallpaperBackground(
     offsetXNorm: Float = 0f,
     offsetYNorm: Float = 0f,
     rotationDeg: Int = 0,
+    isPaused: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
     val isPowerSave by rememberPowerSaveMode()
     val cleanPath = remember(videoUriOrPath) { videoUriOrPath.substringBefore("?") }
 
-    var mediaPlayerRef by remember { mutableStateOf<MediaPlayer?>(null) }
-    var surfaceRef by remember { mutableStateOf<Surface?>(null) }
-    var isPrepared by remember { mutableStateOf(false) }
-    var textureViewRef by remember { mutableStateOf<TextureView?>(null) }
-    var videoWidth by remember { mutableIntStateOf(0) }
-    var videoHeight by remember { mutableIntStateOf(0) }
+    var mediaPlayerRef by remember(videoUriOrPath) { mutableStateOf<MediaPlayer?>(null) }
+    var surfaceRef by remember(videoUriOrPath) { mutableStateOf<Surface?>(null) }
+    var isPrepared by remember(videoUriOrPath) { mutableStateOf(false) }
+    var textureViewRef by remember(videoUriOrPath) { mutableStateOf<TextureView?>(null) }
+    var videoWidth by remember(videoUriOrPath) { mutableIntStateOf(0) }
+    var videoHeight by remember(videoUriOrPath) { mutableIntStateOf(0) }
+    val shouldPause by rememberUpdatedState(isPowerSave || isPaused)
 
     fun applyTransform(tv: TextureView, vw: Int, vh: Int) {
         if (vw <= 0 || vh <= 0 || tv.width <= 0 || tv.height <= 0) return
@@ -119,17 +121,28 @@ fun VideoWallpaperBackground(
     fun applyVisualEffects(tv: TextureView) {
         try {
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                val composeMatrix = buildBgColorMatrix(brightness, contrast, saturation, warmth)
-                val androidColorMatrix = android.graphics.ColorMatrix(composeMatrix.values)
-                val colorFilterEffect = RenderEffect.createColorFilterEffect(
-                    ColorMatrixColorFilter(androidColorMatrix)
-                )
-                val finalEffect = if (blur > 0.01f) {
+                val hasColor = abs(brightness) > 0.01f ||
+                    abs(contrast - 1f) > 0.01f ||
+                    abs(saturation - 1f) > 0.01f ||
+                    abs(warmth) > 0.01f
+                val hasBlur = blur > 0.01f
+                if (!hasColor && !hasBlur) {
+                    tv.setRenderEffect(null)
+                    return
+                }
+                val colorEffect = if (hasColor) {
+                    val composeMatrix = buildBgColorMatrix(brightness, contrast, saturation, warmth)
+                    val androidColorMatrix = android.graphics.ColorMatrix(composeMatrix.values)
+                    RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(androidColorMatrix))
+                } else null
+                val blurEffect = if (hasBlur) {
                     val radiusPx = (blur * 48f).coerceIn(0.5f, 95f)
-                    val blurEffect = RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP)
-                    RenderEffect.createChainEffect(blurEffect, colorFilterEffect)
-                } else {
-                    colorFilterEffect
+                    RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.CLAMP)
+                } else null
+                val finalEffect = when {
+                    blurEffect != null && colorEffect != null -> RenderEffect.createChainEffect(blurEffect, colorEffect)
+                    blurEffect != null -> blurEffect
+                    else -> colorEffect
                 }
                 tv.setRenderEffect(finalEffect)
             }
@@ -167,15 +180,15 @@ fun VideoWallpaperBackground(
         applyPlaybackParams(mediaPlayerRef, speed, muted)
     }
 
-    // Automatically pause video wallpaper during Android Battery Saver to save power
-    LaunchedEffect(isPowerSave, mediaPlayerRef, isPrepared) {
+    // Pause video wallpaper when covered by opaque full-screen overlays or during Battery Saver
+    LaunchedEffect(isPowerSave, isPaused, mediaPlayerRef, isPrepared) {
         val mp = mediaPlayerRef ?: return@LaunchedEffect
         if (!isPrepared) return@LaunchedEffect
         try {
-            if (isPowerSave && mp.isPlaying) {
-                mp.pause()
-            } else if (!isPowerSave && !mp.isPlaying) {
-                mp.start()
+            if (isPowerSave || isPaused) {
+                if (mp.isPlaying) mp.pause()
+            } else {
+                if (!mp.isPlaying) mp.start()
             }
         } catch (_: Throwable) {
         }
@@ -187,7 +200,7 @@ fun VideoWallpaperBackground(
             try {
                 when (event) {
                     Lifecycle.Event.ON_PAUSE -> if (mp.isPlaying) mp.pause()
-                    Lifecycle.Event.ON_RESUME -> if (!mp.isPlaying && isPrepared) mp.start()
+                    Lifecycle.Event.ON_RESUME -> if (!mp.isPlaying && isPrepared && !shouldPause) mp.start()
                     else -> Unit
                 }
             } catch (_: Throwable) {
@@ -199,7 +212,7 @@ fun VideoWallpaperBackground(
         }
     }
 
-    DisposableEffect(cleanPath) {
+    DisposableEffect(videoUriOrPath) {
         onDispose {
             isPrepared = false
             try {
@@ -220,7 +233,7 @@ fun VideoWallpaperBackground(
     }
 
     Box(modifier = modifier.fillMaxSize().background(Color.Black)) {
-        key(cleanPath) {
+        key(videoUriOrPath) {
             AndroidView(
                 modifier = Modifier
                     .fillMaxSize()
@@ -266,8 +279,14 @@ fun VideoWallpaperBackground(
                                         videoWidth = prepared.videoWidth
                                         videoHeight = prepared.videoHeight
                                         applyTransform(this@apply, videoWidth, videoHeight)
-                                        prepared.start()
                                         applyPlaybackParams(prepared, speed, muted)
+                                        if (!shouldPause) {
+                                            prepared.start()
+                                        } else {
+                                            // Render first frame cleanly then hold paused while overlay covers screen
+                                            prepared.start()
+                                            prepared.pause()
+                                        }
                                     }
                                     mp.setOnErrorListener { _, _, _ -> true }
                                     mp.prepareAsync()
@@ -309,10 +328,6 @@ fun VideoWallpaperBackground(
                 },
                 update = { tv ->
                     textureViewRef = tv
-                    applyVisualEffects(tv)
-                    if (videoWidth > 0 && videoHeight > 0) {
-                        applyTransform(tv, videoWidth, videoHeight)
-                    }
                 }
             )
         }
@@ -719,17 +734,30 @@ private fun VideoSliderRow(
 }
 
 /**
- * Copies picked video Uri into internal storage so it persists across restarts.
+ * Copies picked video Uri into a fresh uniquely-named internal file so we NEVER overwrite
+ * an active MediaPlayer file descriptor, then removes stale old background video files.
  */
-fun copyVideoToInternalStorage(context: Context, uri: Uri, filename: String = "custom_background_video.mp4"): String? {
+fun copyVideoToInternalStorage(context: Context, uri: Uri, filenamePrefix: String = "custom_background_video"): String? {
     return try {
-        val outFile = File(context.filesDir, filename)
+        val uniqueName = "${filenamePrefix}_${System.currentTimeMillis()}.mp4"
+        val outFile = File(context.filesDir, uniqueName)
         context.contentResolver.openInputStream(uri)?.use { input ->
             outFile.outputStream().use { output ->
-                input.copyTo(output, bufferSize = 64 * 1024)
+                input.copyTo(output, bufferSize = 128 * 1024)
             }
         }
-        if (outFile.exists() && outFile.length() > 0L) outFile.absolutePath else null
+        if (outFile.exists() && outFile.length() > 0L) {
+            // Clean up older background video copies safely
+            context.filesDir.listFiles { f ->
+                f.name.startsWith(filenamePrefix) && f.name.endsWith(".mp4") && f.name != uniqueName
+            }?.forEach { old ->
+                try { old.delete() } catch (_: Throwable) {}
+            }
+            outFile.absolutePath
+        } else {
+            try { outFile.delete() } catch (_: Throwable) {}
+            null
+        }
     } catch (_: Throwable) {
         null
     }
