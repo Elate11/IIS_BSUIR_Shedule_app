@@ -694,14 +694,9 @@ fun InteractiveSnowOverlay(
         } else null
     )
 
-    val isPowerSave by rememberPowerSaveMode()
     val currentSpeed by rememberUpdatedState(safeCoerce(speedMultiplier, 0.2f, 4.0f))
-    val currentTargetFps by rememberUpdatedState(
-        if (isPowerSave) targetFps.coerceIn(10, 20) else targetFps.coerceIn(10, 120)
-    )
-    val activeCount by rememberUpdatedState(
-        if (isPowerSave) (amount.toInt() / 2).coerceIn(8, maxFlakes / 2) else amount.toInt().coerceIn(10, maxFlakes)
-    )
+    val currentTargetFps by rememberUpdatedState(targetFps.coerceIn(10, 120))
+    val activeCount by rememberUpdatedState(amount.toInt().coerceIn(10, maxFlakes))
     val currentScale by rememberUpdatedState(safeCoerce(sizeMultiplier, 0.4f, 3.0f))
     val currentDriftRatio by rememberUpdatedState(safeCoerce(driftHeightRatio, 0.05f, 0.45f))
     val currentAccumSpeed by rememberUpdatedState(safeCoerce(accumulationSpeed, 0.2f, 5.0f))

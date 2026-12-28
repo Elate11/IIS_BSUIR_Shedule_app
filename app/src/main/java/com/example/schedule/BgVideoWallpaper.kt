@@ -84,7 +84,6 @@ fun VideoWallpaperBackground(
     modifier: Modifier = Modifier
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
-    val isPowerSave by rememberPowerSaveMode()
     val cleanPath = remember(videoUriOrPath) { videoUriOrPath.substringBefore("?") }
 
     var mediaPlayerRef by remember(videoUriOrPath) { mutableStateOf<MediaPlayer?>(null) }
@@ -93,7 +92,7 @@ fun VideoWallpaperBackground(
     var textureViewRef by remember(videoUriOrPath) { mutableStateOf<TextureView?>(null) }
     var videoWidth by remember(videoUriOrPath) { mutableIntStateOf(0) }
     var videoHeight by remember(videoUriOrPath) { mutableIntStateOf(0) }
-    val shouldPause by rememberUpdatedState(isPowerSave || isPaused)
+    val shouldPause by rememberUpdatedState(isPaused)
 
     fun applyTransform(tv: TextureView, vw: Int, vh: Int) {
         if (vw <= 0 || vh <= 0 || tv.width <= 0 || tv.height <= 0) return
@@ -180,12 +179,12 @@ fun VideoWallpaperBackground(
         applyPlaybackParams(mediaPlayerRef, speed, muted)
     }
 
-    // Pause video wallpaper when covered by opaque full-screen overlays or during Battery Saver
-    LaunchedEffect(isPowerSave, isPaused, mediaPlayerRef, isPrepared) {
+    // Pause video wallpaper only when covered by opaque full-screen overlays
+    LaunchedEffect(isPaused, mediaPlayerRef, isPrepared) {
         val mp = mediaPlayerRef ?: return@LaunchedEffect
         if (!isPrepared) return@LaunchedEffect
         try {
-            if (isPowerSave || isPaused) {
+            if (isPaused) {
                 if (mp.isPlaying) mp.pause()
             } else {
                 if (!mp.isPlaying) mp.start()
