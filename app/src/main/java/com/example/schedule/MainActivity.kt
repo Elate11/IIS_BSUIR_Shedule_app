@@ -117,6 +117,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.items
@@ -538,6 +539,10 @@ class MainActivity : ComponentActivity() {
         AppHapticManager.isEnabled = prefs.getBoolean("vibration_enabled", true)
         AppHapticManager.strength = prefs.getFloat("vibration_strength", 0.6f)
         setContent {
+            LaunchedEffect(Unit) {
+                delay(12_000L)
+                CrashGuard.markHealthySession(applicationContext)
+            }
             MaterialTheme {
                 MinimalistApp()
             }
@@ -562,18 +567,25 @@ fun MatrixRainLayer(content: @Composable () -> Unit) {
 
     data class RainDrop(
         val x: Float,
-        val y: Float,
+        var y: Float,
         val speed: Float,
         val length: Int,
-        val chars: List<Char>
+        val chars: CharArray
     )
 
-    var screenWidth by remember { mutableStateOf(0f) }
-    var screenHeight by remember { mutableStateOf(0f) }
+    var screenWidth by remember { mutableFloatStateOf(0f) }
+    var screenHeight by remember { mutableFloatStateOf(0f) }
     val fontSize = 16f
     val colWidth = fontSize * 1.2f
 
-    var drops by remember { mutableStateOf(listOf<RainDrop>()) }
+    var drops by remember { mutableStateOf<List<RainDrop>>(emptyList()) }
+    var frameTick by remember { mutableLongStateOf(0L) }
+    val textPaint = remember {
+        android.graphics.Paint().apply {
+            isAntiAlias = true
+            typeface = android.graphics.Typeface.MONOSPACE
+        }
+    }
 
     LaunchedEffect(screenWidth, screenHeight) {
         if (screenWidth == 0f) return@LaunchedEffect
@@ -585,29 +597,26 @@ fun MatrixRainLayer(content: @Composable () -> Unit) {
                 y = (-screenHeight * (0.5f + kotlin.random.Random.nextFloat())),
                 speed = 3f + kotlin.random.Random.nextFloat() * 5f,
                 length = len,
-                chars = List(len) { matrixChars.random() }
+                chars = CharArray(len) { matrixChars.random() }
             )
         }
     }
 
-    // Animate
-    LaunchedEffect(drops.isNotEmpty()) {
+    // Animate with zero per-frame list allocations
+    LaunchedEffect(drops) {
         if (drops.isEmpty()) return@LaunchedEffect
         while (true) {
-            androidx.compose.runtime.withFrameMillis { _ ->
-                drops = drops.map { drop ->
+            androidx.compose.runtime.withFrameMillis { tick ->
+                for (drop in drops) {
                     val newY = drop.y + drop.speed
-                    val resetY = if (newY > screenHeight + drop.length * fontSize) {
+                    drop.y = if (newY > screenHeight + drop.length * fontSize) {
                         -drop.length * fontSize - kotlin.random.Random.nextFloat() * screenHeight * 0.5f
                     } else newY
-                    val newChars = drop.chars.toMutableList()
-                    // Randomly mutate a character in the tail
-                    if (kotlin.random.Random.nextFloat() < 0.1f) {
-                        val idx = kotlin.random.Random.nextInt(drop.chars.size)
-                        newChars[idx] = matrixChars.random()
+                    if (kotlin.random.Random.nextFloat() < 0.1f && drop.chars.isNotEmpty()) {
+                        drop.chars[kotlin.random.Random.nextInt(drop.chars.size)] = matrixChars.random()
                     }
-                    drop.copy(y = resetY, chars = newChars)
                 }
+                frameTick = tick
             }
         }
     }
@@ -617,31 +626,19 @@ fun MatrixRainLayer(content: @Composable () -> Unit) {
             screenWidth = coordinates.size.width.toFloat()
             screenHeight = coordinates.size.height.toFloat()
         }) {
-            val paint = android.graphics.Paint().apply {
-                isAntiAlias = true
-                textSize = fontSize * density
-                typeface = android.graphics.Typeface.MONOSPACE
-            }
-            drops.forEach { drop ->
-                drop.chars.forEachIndexed { i, char ->
+            @Suppress("UNUSED_VARIABLE")
+            val tick = frameTick
+            textPaint.textSize = fontSize * density
+            val native = drawContext.canvas.nativeCanvas
+            for (drop in drops) {
+                val len = drop.chars.size
+                for (i in 0 until len) {
                     val charY = drop.y + i * fontSize
-                    if (charY < 0 || charY > size.height) return@forEachIndexed
-                    val isHead = i == drop.chars.size - 1
-                    val tailAlpha = (i.toFloat() / drop.chars.size)
-                    val color = if (isHead) {
-                        matrixGreen.copy(alpha = 1f)
-                    } else {
-                        matrixGreen.copy(alpha = tailAlpha * 0.7f)
-                    }
-                    drawContext.canvas.nativeCanvas.apply {
-                        paint.color = android.graphics.Color.argb(
-                            (color.alpha * 255).toInt(),
-                            (color.red * 255).toInt(),
-                            (color.green * 255).toInt(),
-                            (color.blue * 255).toInt()
-                        )
-                        drawText(char.toString(), drop.x, charY, paint)
-                    }
+                    if (charY < 0f || charY > size.height) continue
+                    val isHead = i == len - 1
+                    val alphaInt = if (isHead) 255 else ((i.toFloat() / len) * 178f).toInt().coerceIn(0, 255)
+                    textPaint.color = android.graphics.Color.argb(alphaInt, 0, 255, 65)
+                    native.drawText(drop.chars, i, 1, drop.x, charY, textPaint)
                 }
             }
         }
@@ -1369,6 +1366,7 @@ fun BsuirIntroVideoSplash(
                     isOpaque = false
                     alpha = 0f
                     var mediaPlayer: android.media.MediaPlayer? = null
+                    var introSurface: android.view.Surface? = null
 
                     fun applyCenterCropTransform(viewWidth: Int, viewHeight: Int, videoW: Int, videoH: Int) {
                         if (viewWidth <= 0 || viewHeight <= 0 || videoW <= 0 || videoH <= 0) return
@@ -1391,35 +1389,40 @@ fun BsuirIntroVideoSplash(
                     surfaceTextureListener = object : android.view.TextureView.SurfaceTextureListener {
                         override fun onSurfaceTextureAvailable(surfaceTexture: android.graphics.SurfaceTexture, width: Int, height: Int) {
                             try {
-                                val afd = ctx.resources.openRawResourceFd(com.example.schedule.R.raw.intro_video) ?: return
-                                val mp = android.media.MediaPlayer()
-                                mediaPlayer = mp
-                                mp.setSurface(android.view.Surface(surfaceTexture))
-                                mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
-                                afd.close()
-                                mp.isLooping = false
-                                mp.setVolume(0f, 0f)
-                                mp.setOnVideoSizeChangedListener { _, vw, vh ->
-                                    applyCenterCropTransform(width, height, vw, vh)
-                                }
-                                mp.setOnInfoListener { _, what, _ ->
-                                    if (what == android.media.MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
-                                        alpha = 1f
+                                ctx.resources.openRawResourceFd(com.example.schedule.R.raw.intro_video)?.use { afd ->
+                                    val mp = android.media.MediaPlayer()
+                                    val surface = android.view.Surface(surfaceTexture)
+                                    mediaPlayer = mp
+                                    introSurface = surface
+                                    mp.setSurface(surface)
+                                    mp.setDataSource(afd.fileDescriptor, afd.startOffset, afd.length)
+                                    mp.isLooping = false
+                                    mp.setVolume(0f, 0f)
+                                    mp.setOnVideoSizeChangedListener { _, vw, vh ->
+                                        applyCenterCropTransform(width, height, vw, vh)
                                     }
-                                    false
+                                    mp.setOnInfoListener { _, what, _ ->
+                                        if (what == android.media.MediaPlayer.MEDIA_INFO_VIDEO_RENDERING_START) {
+                                            alpha = 1f
+                                        }
+                                        false
+                                    }
+                                    mp.setOnPreparedListener { player ->
+                                        applyCenterCropTransform(width, height, player.videoWidth, player.videoHeight)
+                                        player.start()
+                                    }
+                                    mp.setOnCompletionListener {
+                                        isFadingOut = true
+                                    }
+                                    mp.setOnErrorListener { _, _, _ ->
+                                        isFadingOut = true
+                                        true
+                                    }
+                                    mp.prepareAsync()
                                 }
-                                mp.setOnPreparedListener { player ->
-                                    applyCenterCropTransform(width, height, player.videoWidth, player.videoHeight)
-                                    player.start()
-                                }
-                                mp.setOnCompletionListener {
-                                    isFadingOut = true
-                                }
-                                mp.setOnErrorListener { _, _, _ ->
-                                    false
-                                }
-                                mp.prepareAsync()
-                            } catch (_: Exception) {}
+                            } catch (_: Exception) {
+                                isFadingOut = true
+                            }
                         }
 
                         override fun onSurfaceTextureSizeChanged(surfaceTexture: android.graphics.SurfaceTexture, width: Int, height: Int) {
@@ -1435,7 +1438,11 @@ fun BsuirIntroVideoSplash(
                             try {
                                 mediaPlayer?.release()
                             } catch (_: Exception) {}
+                            try {
+                                introSurface?.release()
+                            } catch (_: Exception) {}
                             mediaPlayer = null
+                            introSurface = null
                             return true
                         }
 
@@ -1474,7 +1481,12 @@ fun MinimalistApp() {
     var particlesEnabled by remember { mutableStateOf(sharedPreferences.getBoolean("particlesEnabled", true)) }
     var particleSizeMultiplier by remember { mutableStateOf(sharedPreferences.getFloat("particleSizeMultiplier", 1f)) }
     var transitionsEnabled by remember { mutableStateOf(sharedPreferences.getBoolean("transitionsEnabled", true)) }
-    var transitionType by remember { mutableStateOf(TransitionType.valueOf(sharedPreferences.getString("transitionType", "Slide") ?: "Slide")) }
+    var transitionType by remember {
+        mutableStateOf(
+            runCatching { TransitionType.valueOf(sharedPreferences.getString("transitionType", "Slide") ?: "Slide") }
+                .getOrDefault(TransitionType.Slide)
+        )
+    }
     var transitionSpeedMultiplier by remember { mutableStateOf(sharedPreferences.getFloat("transitionSpeedMultiplier", 1f)) }
     val GoogleSans = remember {
         androidx.compose.ui.text.font.FontFamily(
@@ -1517,6 +1529,7 @@ fun MinimalistApp() {
                 onLoginSuccess = { gradebook, token ->
                     if (token.isBlank()) {
                         // Guest mode: clear all previous private data so personal grades/FIO are never exposed
+                        NetworkClient.clearCookies(context)
                         sharedPreferences.edit()
                             .putBoolean("is_logged_in", true)
                             .remove("auth_token")
@@ -1535,9 +1548,10 @@ fun MinimalistApp() {
                     } else {
                         val realGroup = sharedPreferences.getString("login_group", null)
                         val groupStr = if (!realGroup.isNullOrBlank()) realGroup else (if (gradebook.length >= 6) gradebook.take(6) else gradebook)
+                        SecureAuthStorage.setAuthToken(context, token)
                         sharedPreferences.edit().putBoolean("is_logged_in", true)
                              .putString("gradebook", gradebook)
-                             .putString("auth_token", token)
+                             .remove("auth_token")
                              .putString("selectedGroup", groupStr)
                              .putString("login_group", groupStr)
                              .apply()
@@ -1902,9 +1916,10 @@ fun MinimalistApp() {
             Box(modifier = Modifier.fillMaxSize()) {
             val isCoveredByOverlay = showCustomization || showCampusFinder || activeProfileSubscreen != null
 
-            if (bgMode == "Video" && bgVideoUri != null && styleType != StyleType.Techno) {
+            val activeVideoUri = bgVideoUri
+            if (bgMode == "Video" && activeVideoUri != null && styleType != StyleType.Techno) {
                 VideoWallpaperBackground(
-                    videoUriOrPath = bgVideoUri!!,
+                    videoUriOrPath = activeVideoUri,
                     brightness = bgBrightness,
                     contrast = bgContrast,
                     saturation = bgSaturation,
@@ -2419,23 +2434,15 @@ fun MinimalistApp() {
         labelSmall = currentTypography.labelSmall.copy(fontFamily = activeFontFamily)
     )
 
-    val effectiveButtonBg = if (customButtonColorsEnabled && customButtonBgColor != null) {
-        customButtonBgColor!!
-    } else {
-        MinAccent
-    }
-    val effectiveButtonText = if (customButtonColorsEnabled && customButtonTextColor != null) {
-        customButtonTextColor!!
+    val effectiveButtonBg = if (customButtonColorsEnabled) (customButtonBgColor ?: MinAccent) else MinAccent
+    val effectiveButtonText = if (customButtonColorsEnabled) {
+        customButtonTextColor ?: if (effectiveButtonBg.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
     } else {
         if (effectiveButtonBg.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
     }
-    val effectiveInputBg = if (customInputColorsEnabled && customInputBgColor != null) {
-        customInputBgColor!!
-    } else {
-        Color.Unspecified
-    }
+    val effectiveInputBg = if (customInputColorsEnabled) (customInputBgColor ?: Color.Unspecified) else Color.Unspecified
     val effectiveInputText = if (customInputColorsEnabled && customInputTextColor != null) {
-        customInputTextColor!!
+        customInputTextColor ?: Color.Unspecified
     } else if (effectiveInputBg != Color.Unspecified) {
         if (effectiveInputBg.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
     } else {
@@ -3212,6 +3219,92 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
         }
     }
     val scrollState = rememberScrollState()
+    val passwordFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val keyboardController = androidx.compose.ui.platform.LocalSoftwareKeyboardController.current
+
+    fun submitLogin() {
+        val prefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
+        if (gradebookNumber.isBlank() || password.isBlank()) {
+            errorMessage = "Пожалуйста, заполните все поля"
+            return
+        }
+        keyboardController?.hide()
+        isLoading = true
+        errorMessage = null
+        scope.launch(Dispatchers.IO) {
+            try {
+                NetworkClient.init(context)
+                val loginJson = org.json.JSONObject()
+                loginJson.put("username", gradebookNumber.trim())
+                loginJson.put("password", password)
+                val body = loginJson.toString().toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull())
+                val request = Request.Builder()
+                    .url("https://iis.bsuir.by/api/v1/auth/login")
+                    .addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
+                    .addHeader("Accept", "application/json, text/plain, */*")
+                    .post(body)
+                    .build()
+                NetworkClient.client.newCall(request).execute().use { response ->
+                    val responseBody = response.body?.string()
+                    withContext(Dispatchers.Main) {
+                        isLoading = false
+                        if (response.isSuccessful) {
+                            var extractedToken = ""
+                            if (responseBody != null) {
+                                try {
+                                    val json = org.json.JSONObject(responseBody)
+                                    val lgGroup = json.optString("group", "").ifBlank {
+                                        json.optJSONObject("studentGroup")?.optString("name", "") ?: ""
+                                    }
+                                    prefs.edit().apply {
+                                        putString("login_fio", json.optString("fio"))
+                                        if (lgGroup.isNotBlank()) {
+                                            putString("login_group", lgGroup)
+                                            putString("selectedGroup", lgGroup)
+                                        }
+                                        putString("login_photo", json.optString("photoUrl"))
+                                    }.apply()
+                                } catch (_: Exception) {}
+                            }
+                            val cookies = response.headers("Set-Cookie")
+                            for (cookie in cookies) {
+                                if (cookie.contains("SESSION") || cookie.contains("JSESSIONID") || cookie.contains("jwt") || cookie.contains("token")) {
+                                    extractedToken = cookie.substringBefore(";")
+                                    break
+                                }
+                            }
+                            if (extractedToken.isEmpty()) extractedToken = responseBody ?: ""
+                            SecureAuthStorage.setSavedPassword(context, password)
+                            SecureAuthStorage.setAuthToken(context, extractedToken)
+                            prefs.edit()
+                                .remove("saved_password")
+                                .remove("auth_token")
+                                .putString("gradebook_number", gradebookNumber.trim())
+                                .apply()
+                            fetchAndStoreStudentProfile(context)
+                            onLoginSuccess(gradebookNumber.trim(), extractedToken)
+                        } else {
+                            when (response.code) {
+                                400, 401, 403, 404 -> errorMessage = "Неверный логин или пароль"
+                                500, 502, 503 -> errorMessage = "Ошибка сервера (${response.code})"
+                                else -> errorMessage = "Ошибка: ${response.code}"
+                            }
+                        }
+                    }
+                }
+            } catch (_: java.io.IOException) {
+                withContext(Dispatchers.Main) {
+                    isLoading = false
+                    errorMessage = "Отсутствует подключение к сети"
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    isLoading = false
+                    errorMessage = "Ошибка: ${e.localizedMessage ?: "неизвестная ошибка"}"
+                }
+            }
+        }
+    }
 
     Box(
         modifier = Modifier
@@ -3229,20 +3322,44 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
+            val brandAccent = if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(18.dp))
+                    .background(brandAccent.copy(alpha = if (isDarkTheme) 0.14f else 0.10f))
+                    .border(1.dp, brandAccent.copy(alpha = 0.28f), RoundedCornerShape(18.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                androidx.compose.foundation.Image(
+                    painter = androidx.compose.ui.res.painterResource(id = R.drawable.bsuir_logo),
+                    contentDescription = "ИИС БГУИР",
+                    colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(brandAccent),
+                    modifier = Modifier.size(38.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(16.dp))
             Text(
                 "ИИС БГУИР",
                 style = AppleTypography.captionStrong(),
-                color = if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue,
+                color = brandAccent,
                 letterSpacing = 1.sp
             )
-            Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(6.dp))
             Text(
                 "Личный кабинет",
                 style = AppleTypography.displayLg(),
                 color = if (isDarkTheme) AppleTokens.BodyOnDark else AppleTokens.Ink,
                 textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
-            Spacer(modifier = Modifier.height(36.dp))
+            Spacer(modifier = Modifier.height(6.dp))
+            Text(
+                "Расписание, зачётка и сервисы студента",
+                style = AppleTypography.caption(),
+                color = if (isDarkTheme) AppleTokens.InkSecondary else AppleTokens.InkMuted48,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
+            )
+            Spacer(modifier = Modifier.height(30.dp))
 
             val loginInputColors = LocalAppInputColors.current
             val loginFieldBg = if (loginInputColors.containerColor != Color.Unspecified) loginInputColors.containerColor else if (isDarkTheme) AppleTokens.Tile2 else AppleTokens.CanvasWhite
@@ -3250,145 +3367,97 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
 
             OutlinedTextField(
                 value = gradebookNumber,
-                onValueChange = { gradebookNumber = it },
+                onValueChange = {
+                    gradebookNumber = it
+                    if (errorMessage != null) errorMessage = null
+                },
+                enabled = !isLoading,
                 label = { Text("Номер зачетки", style = AppleTypography.caption()) },
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                 textStyle = AppleTypography.bodyStrong().copy(fontSize = 18.sp, color = loginFieldText),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = loginFieldText,
                     unfocusedTextColor = loginFieldText,
-                    focusedBorderColor = if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue,
+                    focusedBorderColor = brandAccent,
                     unfocusedBorderColor = if (isDarkTheme) AppleTokens.HairlineDark else AppleTokens.HairlineLight,
                     focusedContainerColor = loginFieldBg,
                     unfocusedContainerColor = loginFieldBg,
-                    focusedLabelColor = if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue,
+                    focusedLabelColor = brandAccent,
                     unfocusedLabelColor = if (isDarkTheme) AppleTokens.InkSecondary else AppleTokens.InkMuted48
                 ),
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Text,
+                    imeAction = ImeAction.Next
+                ),
+                keyboardActions = KeyboardActions(
+                    onNext = { passwordFocusRequester.requestFocus() }
+                ),
                 shape = RoundedCornerShape(AppleTokens.RadiusLg)
             )
             Spacer(modifier = Modifier.height(14.dp))
 
             OutlinedTextField(
                 value = password,
-                onValueChange = { password = it },
+                onValueChange = {
+                    password = it
+                    if (errorMessage != null) errorMessage = null
+                },
+                enabled = !isLoading,
                 label = { Text("Пароль", style = AppleTypography.caption()) },
                 visualTransformation = if (passwordVisible) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 4.dp)
+                    .focusRequester(passwordFocusRequester),
                 trailingIcon = {
                     val icon = if (passwordVisible) androidx.compose.material.icons.Icons.Outlined.Visibility else androidx.compose.material.icons.Icons.Outlined.VisibilityOff
                     androidx.compose.material3.IconButton(onClick = {
                         AppHapticManager.playClick()
                         passwordVisible = !passwordVisible
                     }) {
-                        androidx.compose.material3.Icon(icon, contentDescription = null, tint = if (isDarkTheme) AppleTokens.InkSecondary else AppleTokens.InkMuted48)
+                        androidx.compose.material3.Icon(
+                            icon,
+                            contentDescription = if (passwordVisible) "Скрыть пароль" else "Показать пароль",
+                            tint = if (isDarkTheme) AppleTokens.InkSecondary else AppleTokens.InkMuted48
+                        )
                     }
                 },
                 textStyle = AppleTypography.bodyStrong().copy(fontSize = 18.sp, color = loginFieldText),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedTextColor = loginFieldText,
                     unfocusedTextColor = loginFieldText,
-                    focusedBorderColor = if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue,
+                    focusedBorderColor = brandAccent,
                     unfocusedBorderColor = if (isDarkTheme) AppleTokens.HairlineDark else AppleTokens.HairlineLight,
                     focusedContainerColor = loginFieldBg,
                     unfocusedContainerColor = loginFieldBg,
-                    focusedLabelColor = if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue,
+                    focusedLabelColor = brandAccent,
                     unfocusedLabelColor = if (isDarkTheme) AppleTokens.InkSecondary else AppleTokens.InkMuted48
                 ),
                 singleLine = true,
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(
+                    onDone = { submitLogin() }
+                ),
                 shape = RoundedCornerShape(AppleTokens.RadiusLg)
             )
-            Spacer(modifier = Modifier.height(24.dp))
+            Spacer(modifier = Modifier.height(22.dp))
 
-            if (errorMessage != null) {
-                Text(errorMessage!!, color = Color(0xFFFF453A), style = AppleTypography.caption(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                Spacer(modifier = Modifier.height(16.dp))
+            errorMessage?.let { errText ->
+                Text(errText, color = Color(0xFFFF453A), style = AppleTypography.caption(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
+                Spacer(modifier = Modifier.height(14.dp))
             }
 
             AppleButtonPrimary(
-                text = if (isLoading) "Вход..." else "Войти",
-                onClick = {
-                    val prefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
-                    if (gradebookNumber.isBlank() || password.isBlank()) {
-                        errorMessage = "Пожалуйста, заполните все поля"
-                        return@AppleButtonPrimary
-                    }
-                    isLoading = true
-                    errorMessage = null
-                    scope.launch(Dispatchers.IO) {
-                        try {
-                            NetworkClient.init(context)
-                            val loginJson = org.json.JSONObject()
-                            loginJson.put("username", gradebookNumber.trim())
-                            loginJson.put("password", password)
-                            val body = loginJson.toString().toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull())
-                            val request = Request.Builder()
-                                .url("https://iis.bsuir.by/api/v1/auth/login")
-                                .addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
-                                .addHeader("Accept", "application/json, text/plain, */*")
-                                .post(body)
-                                .build()
-                            NetworkClient.client.newCall(request).execute().use { response ->
-                                val responseBody = response.body?.string()
-                                withContext(Dispatchers.Main) {
-                                    isLoading = false
-                                    if (response.isSuccessful) {
-                                        var extractedToken = ""
-                                        if (responseBody != null) {
-                                            try {
-                                                val json = org.json.JSONObject(responseBody)
-                                                val lgGroup = json.optString("group", "").ifBlank {
-                                                    json.optJSONObject("studentGroup")?.optString("name", "") ?: ""
-                                                }
-                                                prefs.edit().apply {
-                                                    putString("login_fio", json.optString("fio"))
-                                                    if (lgGroup.isNotBlank()) {
-                                                        putString("login_group", lgGroup)
-                                                        putString("selectedGroup", lgGroup)
-                                                    }
-                                                    putString("login_photo", json.optString("photoUrl"))
-                                                }.apply()
-                                            } catch (e: Exception) {}
-                                        }
-                                        val cookies = response.headers("Set-Cookie")
-                                        for (cookie in cookies) {
-                                            if (cookie.contains("SESSION") || cookie.contains("JSESSIONID") || cookie.contains("jwt") || cookie.contains("token")) {
-                                                extractedToken = cookie.substringBefore(";")
-                                                break
-                                            }
-                                        }
-                                        if (extractedToken.isEmpty()) extractedToken = responseBody ?: ""
-                                        prefs.edit()
-                                            .putString("saved_password", password)
-                                            .putString("gradebook_number", gradebookNumber)
-                                            .apply()
-                                        fetchAndStoreStudentProfile(context)
-                                        onLoginSuccess(gradebookNumber, extractedToken)
-                                    } else {
-                                        when (response.code) {
-                                            400, 401, 403, 404 -> errorMessage = "Неверный логин или пароль"
-                                            500, 502, 503 -> errorMessage = "Ошибка сервера (${response.code})"
-                                            else -> errorMessage = "Ошибка: ${response.code}"
-                                        }
-                                    }
-                                }
-                            }
-                        } catch (e: java.io.IOException) {
-                            withContext(Dispatchers.Main) {
-                                isLoading = false
-                                errorMessage = "Отсутствует подключение к сети"
-                            }
-                        } catch (e: Exception) {
-                            withContext(Dispatchers.Main) {
-                                isLoading = false
-                                errorMessage = "Ошибка: ${e.localizedMessage}"
-                            }
-                        }
-                    }
-                },
+                text = if (isLoading) "Выполняется вход..." else "Войти",
+                onClick = { submitLogin() },
                 enabled = !isLoading,
+                isLoading = isLoading,
                 isDarkTheme = isDarkTheme,
-                modifier = Modifier.fillMaxWidth().height(48.dp)
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
             )
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -3399,7 +3468,15 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
                     onLoginSuccess("310101", "")
                 },
                 isDarkTheme = isDarkTheme,
-                modifier = Modifier.fillMaxWidth().height(48.dp)
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
+            )
+
+            Spacer(modifier = Modifier.height(20.dp))
+            Text(
+                "Сессия шифруется локально через AndroidKeyStore",
+                style = AppleTypography.caption().copy(fontSize = 11.5.sp),
+                color = if (isDarkTheme) AppleTokens.InkSecondary.copy(alpha = 0.7f) else AppleTokens.InkMuted48,
+                textAlign = androidx.compose.ui.text.style.TextAlign.Center
             )
             }
         }
@@ -3407,17 +3484,21 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
 
 
 fun copyUriToInternalStorage(context: android.content.Context, uri: android.net.Uri, filename: String): String? {
-    try {
-        val inputStream = context.contentResolver.openInputStream(uri) ?: return null
+    return try {
         val file = java.io.File(context.filesDir, filename)
-        val outputStream = java.io.FileOutputStream(file)
-        inputStream.copyTo(outputStream)
-        inputStream.close()
-        outputStream.close()
-        return android.net.Uri.fromFile(file).toString()
-    } catch (e: Exception) {
-        e.printStackTrace()
-        return null
+        val tmpFile = java.io.File(context.filesDir, "$filename.tmp")
+        context.contentResolver.openInputStream(uri)?.use { inputStream ->
+            java.io.FileOutputStream(tmpFile).use { outputStream ->
+                inputStream.copyTo(outputStream)
+            }
+        } ?: return null
+        if (!tmpFile.renameTo(file)) {
+            tmpFile.copyTo(file, overwrite = true)
+            tmpFile.delete()
+        }
+        android.net.Uri.fromFile(file).toString()
+    } catch (_: Exception) {
+        null
     }
 }
 

@@ -17,3 +17,7 @@ replay_pid*.log
 .kotlin
 *.txt
 b64.txt
+__pycache__/
+keystore.properties
+*.jks
+*.keystore

@@ -17,7 +17,10 @@ import kotlinx.coroutines.launch
 class ScheduleWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
-        updateAllWidgets(context)
+        val pending = goAsync()
+        updateAllWidgets(context) {
+            try { pending.finish() } catch (_: Throwable) {}
+        }
     }
 
     override fun onAppWidgetOptionsChanged(
@@ -27,7 +30,10 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
         newOptions: android.os.Bundle
     ) {
         super.onAppWidgetOptionsChanged(context, appWidgetManager, appWidgetId, newOptions)
-        updateAllWidgets(context)
+        val pending = goAsync()
+        updateAllWidgets(context) {
+            try { pending.finish() } catch (_: Throwable) {}
+        }
     }
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -36,17 +42,26 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
         when (intent.action) {
             ACTION_REFRESH_WIDGET, ACTION_TODAY_WIDGET -> {
                 prefs.edit().putInt("widget_day_offset", 0).apply()
-                updateAllWidgets(context)
+                val pending = goAsync()
+                updateAllWidgets(context) {
+                    try { pending.finish() } catch (_: Throwable) {}
+                }
             }
             ACTION_PREV_DAY -> {
                 val cur = prefs.getInt("widget_day_offset", 0)
                 prefs.edit().putInt("widget_day_offset", (cur - 1).coerceIn(-7, 30)).apply()
-                updateAllWidgets(context)
+                val pending = goAsync()
+                updateAllWidgets(context) {
+                    try { pending.finish() } catch (_: Throwable) {}
+                }
             }
             ACTION_NEXT_DAY -> {
                 val cur = prefs.getInt("widget_day_offset", 0)
                 prefs.edit().putInt("widget_day_offset", (cur + 1).coerceIn(-7, 30)).apply()
-                updateAllWidgets(context)
+                val pending = goAsync()
+                updateAllWidgets(context) {
+                    try { pending.finish() } catch (_: Throwable) {}
+                }
             }
         }
     }
@@ -57,10 +72,22 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
         const val ACTION_NEXT_DAY = "com.example.schedule.ACTION_WIDGET_NEXT_DAY"
         const val ACTION_TODAY_WIDGET = "com.example.schedule.ACTION_WIDGET_TODAY"
 
-        fun updateAllWidgets(context: Context) {
+        fun updateAllWidgets(context: Context, onComplete: (() -> Unit)? = null) {
             val appContext = context.applicationContext
             BsuirApi.initCache(appContext)
-            CoroutineScope(Dispatchers.IO).launch {
+            CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO).launch {
+                try {
+                    kotlinx.coroutines.withTimeoutOrNull(8_500L) {
+                        updateAllWidgetsInternal(appContext)
+                    }
+                } catch (_: Throwable) {
+                } finally {
+                    onComplete?.invoke()
+                }
+            }
+        }
+
+        private suspend fun updateAllWidgetsInternal(appContext: Context) {
                 val prefs = appContext.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
                 val groupPrefs = appContext.getSharedPreferences("group_prefs", Context.MODE_PRIVATE)
                 val targetGroup = prefs.getString("selectedGroup", null)
@@ -293,7 +320,6 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                     manager.updateAppWidget(widgetId, views)
                     manager.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_list_view)
                 }
-            }
         }
     }
 }

@@ -833,7 +833,7 @@ fun MinMarksScreen(
                 withContext(kotlinx.coroutines.Dispatchers.IO) {
                     try {
                         val prefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
-                        val token = prefs.getString("auth_token", "") ?: ""
+                        val token = SecureAuthStorage.getAuthToken(context)
                         val loginGroup = prefs.getString("login_group", "").takeIf { !it.isNullOrBlank() }
                             ?: prefs.getString("selectedGroup", "310101") ?: "310101"
 
@@ -913,8 +913,8 @@ fun MinMarksScreen(
                                     val lessonsById = ratingResp.subjects
                                         .flatMap { it.lessonTypes.orEmpty() }
                                         .flatMap { it.lessons.orEmpty() }
-                                        .filter { it.id != null }
-                                        .associateBy { it.id!! }
+                                        .mapNotNull { l -> l.id?.let { id -> id to l } }
+                                        .toMap()
 
                                     val deadlinesMap = ratingResp.deadlines?.associate { (it.termHoursId ?: -1) to (it.taskCount ?: it.labCount ?: 0) } ?: emptyMap()
                                     val scheduleLessons = try {
@@ -951,7 +951,8 @@ fun MinMarksScreen(
                                                 val validMarks = l.marks?.filter { (it.mark ?: 0) > 0 } ?: emptyList()
                                                 if (validMarks.isNotEmpty()) {
                                                     validMarks.forEach { m ->
-                                                        if ((m.taskNumber ?: 0) > 0) submittedTasks.add(m.taskNumber!!)
+                                                        val taskNum = m.taskNumber
+                                                        if (taskNum != null && taskNum > 0) submittedTasks.add(taskNum)
                                                         else genericSubmitted++
                                                     }
                                                 }
@@ -1092,7 +1093,7 @@ fun MinMarksScreen(
                                             ?.map { pm ->
                                                 AcademicPercentageMarkInfo(
                                                     date = pm.date?.trim() ?: "",
-                                                    number = pm.number!!
+                                                    number = pm.number ?: 0.0
                                                 )
                                             } ?: emptyList()
 
@@ -1563,17 +1564,7 @@ fun MinMarksScreen(
             // 6. Loading Indicator
             if (isLoading && subjectsList.isEmpty()) {
                 item {
-                    androidx.compose.foundation.layout.Box(
-                        modifier = androidx.compose.ui.Modifier
-                            .fillMaxWidth()
-                            .height(220.dp),
-                        contentAlignment = androidx.compose.ui.Alignment.Center
-                    ) {
-                        androidx.compose.material3.CircularProgressIndicator(
-                            color = appleAccent,
-                            modifier = androidx.compose.ui.Modifier.size(36.dp)
-                        )
-                    }
+                    AppleSkeletonList(count = 4, isDarkTheme = isDarkTheme)
                 }
             } else if (filteredSubjects.isEmpty()) {
                 item {
@@ -1926,7 +1917,7 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
     LaunchedEffect(Unit) {
         withContext(kotlinx.coroutines.Dispatchers.IO) {
             val prefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
-            val token = prefs.getString("auth_token", "") ?: ""
+            val token = SecureAuthStorage.getAuthToken(context)
 
             val currentUserFio = (prefs.getString("login_fio", null) ?: prefs.getString("user_fio", "") ?: "").trim()
 
@@ -2345,12 +2336,7 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
 
         if (isLoading) {
             item {
-                androidx.compose.foundation.layout.Box(
-                    modifier = androidx.compose.ui.Modifier.fillMaxWidth().height(250.dp),
-                    contentAlignment = androidx.compose.ui.Alignment.Center
-                ) {
-                    androidx.compose.material3.CircularProgressIndicator(color = currentAccent)
-                }
+                AppleSkeletonList(count = 4, isDarkTheme = isDarkTheme)
             }
         } else if (isNotAuthorized) {
             item {
@@ -2702,7 +2688,7 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
         LaunchedEffect(Unit) {
             withContext(kotlinx.coroutines.Dispatchers.IO) {
                 val prefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
-                val token = prefs.getString("auth_token", "") ?: ""
+                val token = SecureAuthStorage.getAuthToken(context)
                 try {
                     val req = NetworkClient.buildGetRequest("https://iis.bsuir.by/api/v1/student-details/permanent-address", token)
                     NetworkClient.executeWithAuth(req, context).use { resp ->
@@ -3127,7 +3113,7 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
                             isPosting = true
                             scope.launch(kotlinx.coroutines.Dispatchers.IO) {
                                 val prefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
-                                val token = prefs.getString("auth_token", "") ?: ""
+                                val token = SecureAuthStorage.getAuthToken(context)
                                 var ok = false
                                 var errorMsg = ""
                                 try {
@@ -3446,10 +3432,10 @@ fun MinGroupScreen(
 
     suspend fun performFetch(forceReauth: Boolean = false) {
         withContext(kotlinx.coroutines.Dispatchers.IO) {
-            var token = prefs.getString("auth_token", "") ?: ""
+            var token = SecureAuthStorage.getAuthToken(context)
             val currentFio = prefs.getString("login_fio", "")?.ifBlank { prefs.getString("user_fio", "") ?: "" } ?: ""
             val gradebookNum = prefs.getString("gradebook_number", "") ?: ""
-            val savedPass = prefs.getString("saved_password", "") ?: ""
+            val savedPass = SecureAuthStorage.getSavedPassword(context)
 
             // 1. Immediately check local cached sources
             if (students.isEmpty()) {
@@ -3509,7 +3495,7 @@ fun MinGroupScreen(
                             }
                             if (newToken.isEmpty()) newToken = resp.body?.string() ?: ""
                             if (newToken.isNotEmpty()) {
-                                prefs.edit().putString("auth_token", newToken).apply()
+                                SecureAuthStorage.setAuthToken(context, newToken)
                                 return newToken
                             }
                         }
@@ -3739,9 +3725,8 @@ fun MinGroupScreen(
         }
 
         // Curator Card Section
-        if (curator != null) {
+        curator?.let { cur ->
             item {
-                val cur = curator!!
                 androidx.compose.foundation.layout.Box(
                     modifier = androidx.compose.ui.Modifier
                         .fillMaxWidth()
@@ -3913,12 +3898,7 @@ fun MinGroupScreen(
 
         if (isLoading && students.isEmpty()) {
             item {
-                androidx.compose.foundation.layout.Box(
-                    modifier = androidx.compose.ui.Modifier.fillMaxWidth().height(200.dp),
-                    contentAlignment = androidx.compose.ui.Alignment.Center
-                ) {
-                    androidx.compose.material3.CircularProgressIndicator(color = currentAccent)
-                }
+                AppleSkeletonList(count = 5, isDarkTheme = isDarkTheme)
             }
         } else if (errorMessage != null && students.isEmpty()) {
             item {
@@ -4049,7 +4029,7 @@ fun MinGroupScreen(
                             contentAlignment = androidx.compose.ui.Alignment.Center
                         ) {
                             androidx.compose.material3.Text(
-                                String.format("%.1f", student.averageMark),
+                                String.format(java.util.Locale.US, "%.1f", student.averageMark),
                                 fontSize = 13.sp,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
                                 color = markColor,
@@ -4354,7 +4334,7 @@ private fun GradebookSubjectDetailDialog(
                     GradebookDetailRow("Зач. единиц", item.credits.toString(), minTextPrimary, minTextSecondary)
                 }
                 item.commonMark?.takeIf { it > 0.0 }?.let { avg ->
-                    GradebookDetailRow("Средний балл", String.format("%.2f", avg), minTextPrimary, minTextSecondary)
+                    GradebookDetailRow("Средний балл", String.format(java.util.Locale.US, "%.2f", avg), minTextPrimary, minTextSecondary)
                 }
                 item.commonRetakes?.let { retakesProb ->
                     val percent = kotlin.math.round(retakesProb * 10000.0) / 100.0
@@ -4406,7 +4386,7 @@ fun MinGradebookScreen(
             var hasCachedData = semesters.isNotEmpty()
             try {
                 val prefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
-                val token = prefs.getString("auth_token", null)
+                val token = SecureAuthStorage.getAuthToken(context).takeIf { it.isNotBlank() }
 
                 val cachedBody = prefs.getString("cached_gradebook", null)
                     ?: prefs.getString("cached_profile", null)?.takeIf { it.contains("markPages") }
@@ -4564,9 +4544,7 @@ fun MinGradebookScreen(
 
         if (isLoading) {
             item {
-                Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                    androidx.compose.material3.CircularProgressIndicator(color = MinTextPrimary)
-                }
+                AppleSkeletonList(count = 4, isDarkTheme = isDarkTheme)
             }
         } else if (errorMessage != null && semesters.isEmpty()) {
             item {
@@ -4616,7 +4594,7 @@ fun MinGradebookScreen(
                                 color = MinTextPrimary
                             )
                             Text(
-                                String.format("%.2f", effectiveOverallAverage),
+                                String.format(java.util.Locale.US, "%.2f", effectiveOverallAverage),
                                 fontSize = 24.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = overallAvgColor
@@ -4684,7 +4662,7 @@ fun MinGradebookScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text("Средний балл", fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MinTextPrimary)
-                                Text(String.format("%.2f", average), fontSize = 22.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = avgColor)
+                                Text(String.format(java.util.Locale.US, "%.2f", average), fontSize = 22.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = avgColor)
                             }
                         }
                     }

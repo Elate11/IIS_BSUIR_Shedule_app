@@ -140,17 +140,12 @@ class DataManager(context: Context) {
     }
 
     fun getMarks(): List<SubjectMarks> {
-        val json = prefs.getString("marks", null)
-        return if (json != null) {
+        val json = prefs.getString("marks", null) ?: return emptyList()
+        return try {
             val type = object : TypeToken<List<SubjectMarks>>() {}.type
-            gson.fromJson(json, type)
-        } else {
-            // Default dummy data if empty
-            listOf(
-                SubjectMarks("Матан",  listOf(8, 7, 9, 8, 10)),
-                SubjectMarks("Физика",  listOf(7, 6, 8, 7)),
-                SubjectMarks("ОАиП",  listOf(9, 10, 9, 10, 9))
-            )
+            gson.fromJson<List<SubjectMarks>>(json, type) ?: emptyList()
+        } catch (_: Exception) {
+            emptyList()
         }
     }
 }

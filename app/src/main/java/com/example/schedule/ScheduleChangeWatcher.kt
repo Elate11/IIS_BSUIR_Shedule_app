@@ -18,10 +18,11 @@ import kotlinx.coroutines.launch
  */
 class AppBootReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        if (intent.action == Intent.ACTION_BOOT_COMPLETED) {
+        if (intent.action == Intent.ACTION_BOOT_COMPLETED || intent.action == Intent.ACTION_MY_PACKAGE_REPLACED) {
             SportReminderScheduler.scheduleDailyReminder(context)
             LiveClassNotificationManager.scheduleNextBackgroundTick(context)
             ScheduleChangeWatcher.schedulePeriodicCheck(context)
+            ScheduleWidgetProvider.updateAllWidgets(context)
         }
     }
 }
@@ -34,9 +35,11 @@ class ScheduleChangeReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
         if (!ScheduleChangeWatcher.isEnabled(context)) return
         val pendingResult = goAsync()
-        CoroutineScope(Dispatchers.IO).launch {
+        CoroutineScope(kotlinx.coroutines.SupervisorJob() + Dispatchers.IO).launch {
             try {
-                ScheduleChangeWatcher.checkNowAndNotify(context.applicationContext)
+                kotlinx.coroutines.withTimeoutOrNull(8_500L) {
+                    ScheduleChangeWatcher.checkNowAndNotify(context.applicationContext)
+                }
             } catch (_: Throwable) {
             } finally {
                 ScheduleChangeWatcher.schedulePeriodicCheck(context.applicationContext)
@@ -161,15 +164,17 @@ object ScheduleChangeWatcher {
         val freshMap = buildFingerprintMap(fresh)
         val freshRaw = serializeMap(freshMap)
 
-        if (prevRaw == null) {
-            // Seed baseline from previous cache if available, otherwise save silently
+        val effectivePrevRaw = if (prevRaw == null) {
             val baseline = oldCached?.let { serializeMap(buildFingerprintMap(it)) } ?: freshRaw
             settings.edit().putString(snapKey, freshRaw).apply()
             if (baseline == freshRaw) return
+            baseline
+        } else {
+            prevRaw
         }
 
-        val prevMap = if (prevRaw != null) deserializeMap(prevRaw) else return
-        if (prevRaw == freshRaw) return
+        if (effectivePrevRaw == freshRaw) return
+        val prevMap = deserializeMap(effectivePrevRaw)
 
         val changes = mutableListOf<String>()
 
@@ -244,6 +249,9 @@ object ScheduleChangeWatcher {
             .setContentIntent(openIntent)
             .build()
 
-        nm.notify(NOTIF_ID, notif)
+        try {
+            nm.notify(NOTIF_ID, notif)
+        } catch (_: SecurityException) {
+        }
     }
 }

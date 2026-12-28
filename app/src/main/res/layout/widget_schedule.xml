@@ -10,6 +10,7 @@
         android:id="@+id/widget_bg_image"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:contentDescription="@null"
         android:scaleType="centerCrop"
         android:visibility="gone" />
 
@@ -17,6 +18,7 @@
         android:id="@+id/widget_bg_dim"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
+        android:contentDescription="@null"
         android:visibility="gone" />
 
     <LinearLayout

@@ -334,9 +334,10 @@ fun BgPhotoEditorDialog(
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        if (loadedBitmap != null) {
+                        val bmp = loadedBitmap
+                        if (bmp != null) {
                             Image(
-                                bitmap = loadedBitmap!!.asImageBitmap(),
+                                bitmap = bmp.asImageBitmap(),
                                 contentDescription = "Превью фона",
                                 contentScale = ContentScale.Fit,
                                 colorFilter = colorFilter,

@@ -1,9 +1,13 @@
 package com.example.schedule
 
+import android.content.Context
 import com.google.gson.Gson
+import com.google.gson.reflect.TypeToken
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
-import java.net.URL
+import java.io.File
+import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 
 data class BsuirScheduleResponse(
     val schedules: Map<String, List<BsuirLesson>>?,
@@ -18,6 +22,11 @@ data class BsuirScheduleResponse(
     val endExamsDate: String?,
     val currentTerm: String?,
     val nextTerm: String?
+)
+
+data class ScheduleFetchResult(
+    val data: BsuirScheduleResponse?,
+    val fromNetwork: Boolean
 )
 
 data class BsuirLesson(
@@ -50,7 +59,10 @@ data class BsuirEmployee(
     val fio: String?,
     val academicDepartment: List<String>?
 ) {
-    val fullName: String get() = "${lastName ?: ""} ${firstName ?: ""} ${middleName ?: ""}".trim()
+    val fullName: String get() = listOfNotNull(lastName, firstName, middleName)
+        .map { it.trim() }
+        .filter { it.isNotEmpty() }
+        .joinToString(" ")
 }
 
 data class BsuirAuditoryType(
@@ -158,53 +170,96 @@ data class BsuirRatingPercentageMark(
 object BsuirApi {
     private val gson = Gson()
     private const val BASE_URL = "https://iis.bsuir.by/api/v1"
-    @Volatile
-    private var storageDir: java.io.File? = null
+    private const val WEEK_CACHE_PREFS = "bsuir_week_cache"
+    private const val ONE_WEEK_MS = 7L * 24L * 60L * 60L * 1000L
 
-    fun initCache(context: android.content.Context) {
+    @Volatile
+    private var storageDir: File? = null
+
+    @Volatile
+    private var appContext: Context? = null
+
+    private val employeeScheduleCache = ConcurrentHashMap<String, BsuirScheduleResponse>()
+
+    fun initCache(context: Context) {
+        val appCtx = context.applicationContext
+        appContext = appCtx
         if (storageDir == null) {
-            storageDir = java.io.File(context.applicationContext.filesDir, "bsuir_schedule_cache").apply {
+            storageDir = File(appCtx.filesDir, "bsuir_schedule_cache").apply {
                 if (!exists()) mkdirs()
             }
         }
     }
 
-    private fun sanitizeCacheKey(key: String): String {
+    internal fun sanitizeCacheKey(key: String): String {
         return key.replace(Regex("[^a-zA-Z0-9_\\-.]"), "_")
+    }
+
+    private fun encodeUrlPart(value: String): String {
+        return try {
+            URLEncoder.encode(value.trim(), "UTF-8").replace("+", "%20")
+        } catch (_: Exception) {
+            value.trim()
+        }
     }
 
     private fun readDiskCache(key: String): String? {
         val dir = storageDir ?: return null
         return try {
-            val file = java.io.File(dir, "${sanitizeCacheKey(key)}.json")
+            val file = File(dir, "${sanitizeCacheKey(key)}.json")
             if (file.exists() && file.length() > 2L) file.readText() else null
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         }
     }
 
+    /** Atomic write via temp file + rename so crashes mid-write never corrupt cached JSON. */
     private fun writeDiskCache(key: String, json: String) {
         if (json.isBlank() || json == "{}" || json == "[]") return
         val dir = storageDir ?: return
         try {
             if (!dir.exists()) dir.mkdirs()
-            val file = java.io.File(dir, "${sanitizeCacheKey(key)}.json")
-            file.writeText(json)
-        } catch (e: Exception) {
-            // ignore disk write errors
+            val safeKey = sanitizeCacheKey(key)
+            val target = File(dir, "$safeKey.json")
+            val tmp = File(dir, "$safeKey.json.tmp")
+            tmp.writeText(json)
+            if (!tmp.renameTo(target)) {
+                tmp.copyTo(target, overwrite = true)
+                tmp.delete()
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    fun getDiskCacheSizeBytes(): Long {
+        val dir = storageDir ?: return 0L
+        return try {
+            dir.listFiles()?.sumOf { it.length() } ?: 0L
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
+    fun clearDiskCache() {
+        employeeScheduleCache.clear()
+        val dir = storageDir ?: return
+        try {
+            dir.listFiles()?.forEach { it.delete() }
+        } catch (_: Exception) {
         }
     }
 
     private fun fetchJson(urlString: String): String {
         return try {
             val request = NetworkClient.buildGetRequest(urlString)
-            val response = NetworkClient.client.newCall(request).execute()
-            if (response.code == 404 || response.code == 403 || !response.isSuccessful) {
-                ""
-            } else {
-                response.body?.string() ?: ""
+            NetworkClient.client.newCall(request).execute().use { response ->
+                if (!response.isSuccessful) {
+                    ""
+                } else {
+                    response.body?.string().orEmpty()
+                }
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             ""
         }
     }
@@ -212,9 +267,9 @@ object BsuirApi {
     fun getCachedAllGroups(): List<BsuirStudentGroup> {
         val cached = readDiskCache("all_student_groups") ?: return emptyList()
         return try {
-            val type = object : com.google.gson.reflect.TypeToken<List<BsuirStudentGroup>>() {}.type
+            val type = object : TypeToken<List<BsuirStudentGroup>>() {}.type
             gson.fromJson<List<BsuirStudentGroup>>(cached, type) ?: emptyList()
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             emptyList()
         }
     }
@@ -223,13 +278,15 @@ object BsuirApi {
         try {
             val json = fetchJson("$BASE_URL/student-groups")
             if (json.isNotBlank() && json != "[]") {
-                writeDiskCache("all_student_groups", json)
-                val type = object : com.google.gson.reflect.TypeToken<List<BsuirStudentGroup>>() {}.type
-                gson.fromJson<List<BsuirStudentGroup>>(json, type) ?: getCachedAllGroups()
-            } else {
-                getCachedAllGroups()
+                val type = object : TypeToken<List<BsuirStudentGroup>>() {}.type
+                val parsed = gson.fromJson<List<BsuirStudentGroup>>(json, type)
+                if (!parsed.isNullOrEmpty()) {
+                    writeDiskCache("all_student_groups", json)
+                    return@withContext parsed
+                }
             }
-        } catch (e: Exception) {
+            getCachedAllGroups()
+        } catch (_: Exception) {
             getCachedAllGroups()
         }
     }
@@ -237,9 +294,9 @@ object BsuirApi {
     fun getCachedAllEmployees(): List<BsuirEmployee> {
         val cached = readDiskCache("all_employees") ?: return emptyList()
         return try {
-            val type = object : com.google.gson.reflect.TypeToken<List<BsuirEmployee>>() {}.type
+            val type = object : TypeToken<List<BsuirEmployee>>() {}.type
             gson.fromJson<List<BsuirEmployee>>(cached, type) ?: emptyList()
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             emptyList()
         }
     }
@@ -248,13 +305,15 @@ object BsuirApi {
         try {
             val json = fetchJson("$BASE_URL/employees/all")
             if (json.isNotBlank() && json != "[]") {
-                writeDiskCache("all_employees", json)
-                val type = object : com.google.gson.reflect.TypeToken<List<BsuirEmployee>>() {}.type
-                gson.fromJson<List<BsuirEmployee>>(json, type) ?: getCachedAllEmployees()
-            } else {
-                getCachedAllEmployees()
+                val type = object : TypeToken<List<BsuirEmployee>>() {}.type
+                val parsed = gson.fromJson<List<BsuirEmployee>>(json, type)
+                if (!parsed.isNullOrEmpty()) {
+                    writeDiskCache("all_employees", json)
+                    return@withContext parsed
+                }
             }
-        } catch (e: Exception) {
+            getCachedAllEmployees()
+        } catch (_: Exception) {
             getCachedAllEmployees()
         }
     }
@@ -262,9 +321,9 @@ object BsuirApi {
     fun getCachedAllAuditories(): List<BsuirAuditoryDto> {
         val cached = readDiskCache("all_auditories") ?: return emptyList()
         return try {
-            val type = object : com.google.gson.reflect.TypeToken<List<BsuirAuditoryDto>>() {}.type
+            val type = object : TypeToken<List<BsuirAuditoryDto>>() {}.type
             gson.fromJson<List<BsuirAuditoryDto>>(cached, type) ?: emptyList()
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             emptyList()
         }
     }
@@ -273,13 +332,15 @@ object BsuirApi {
         try {
             val json = fetchJson("$BASE_URL/auditories")
             if (json.isNotBlank() && json != "[]") {
-                writeDiskCache("all_auditories", json)
-                val type = object : com.google.gson.reflect.TypeToken<List<BsuirAuditoryDto>>() {}.type
-                gson.fromJson<List<BsuirAuditoryDto>>(json, type) ?: getCachedAllAuditories()
-            } else {
-                getCachedAllAuditories()
+                val type = object : TypeToken<List<BsuirAuditoryDto>>() {}.type
+                val parsed = gson.fromJson<List<BsuirAuditoryDto>>(json, type)
+                if (!parsed.isNullOrEmpty()) {
+                    writeDiskCache("all_auditories", json)
+                    return@withContext parsed
+                }
             }
-        } catch (e: Exception) {
+            getCachedAllAuditories()
+        } catch (_: Exception) {
             getCachedAllAuditories()
         }
     }
@@ -290,79 +351,88 @@ object BsuirApi {
         val cached = readDiskCache("sched_group_$trimmed") ?: return null
         return try {
             gson.fromJson(cached, BsuirScheduleResponse::class.java)
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         }
     }
 
-    suspend fun getGroupSchedule(groupNumber: String): BsuirScheduleResponse? = withContext(Dispatchers.IO) {
+    suspend fun getGroupScheduleWithSource(groupNumber: String): ScheduleFetchResult = withContext(Dispatchers.IO) {
         var trimmed = groupNumber.trim()
         if (trimmed == "114001" || trimmed.isEmpty()) trimmed = "310101"
         val cacheKey = "sched_group_$trimmed"
+        val encoded = encodeUrlPart(trimmed)
         try {
-            val json = fetchJson("$BASE_URL/schedule?studentGroup=$trimmed")
+            val json = fetchJson("$BASE_URL/schedule?studentGroup=$encoded")
             if (json.isNotBlank() && json != "{}") {
                 val parsed = gson.fromJson(json, BsuirScheduleResponse::class.java)
                 if (parsed != null) {
                     writeDiskCache(cacheKey, json)
-                    return@withContext parsed
+                    return@withContext ScheduleFetchResult(parsed, fromNetwork = true)
                 }
             }
-            val fallbackJson = fetchJson("$BASE_URL/schedules?studentGroup=$trimmed")
+            val fallbackJson = fetchJson("$BASE_URL/schedules?studentGroup=$encoded")
             if (fallbackJson.isNotBlank() && fallbackJson != "{}") {
                 val parsed = gson.fromJson(fallbackJson, BsuirScheduleResponse::class.java)
                 if (parsed != null) {
                     writeDiskCache(cacheKey, fallbackJson)
-                    return@withContext parsed
+                    return@withContext ScheduleFetchResult(parsed, fromNetwork = true)
                 }
             }
-            getCachedGroupSchedule(trimmed)
-        } catch (e: Exception) {
-            getCachedGroupSchedule(trimmed)
+            ScheduleFetchResult(getCachedGroupSchedule(trimmed), fromNetwork = false)
+        } catch (_: Exception) {
+            ScheduleFetchResult(getCachedGroupSchedule(trimmed), fromNetwork = false)
         }
     }
 
+    suspend fun getGroupSchedule(groupNumber: String): BsuirScheduleResponse? =
+        getGroupScheduleWithSource(groupNumber).data
+
     fun getCachedEmployeeSchedule(urlId: String): BsuirScheduleResponse? {
-        if (urlId.isBlank()) return null
-        employeeScheduleCache[urlId]?.let { return it }
-        val cached = readDiskCache("sched_emp_${urlId.trim()}") ?: return null
+        val cleanId = urlId.trim()
+        if (cleanId.isBlank()) return null
+        employeeScheduleCache[cleanId]?.let { return it }
+        val cached = readDiskCache("sched_emp_$cleanId") ?: return null
         return try {
             gson.fromJson(cached, BsuirScheduleResponse::class.java)?.also {
-                employeeScheduleCache[urlId] = it
+                employeeScheduleCache[cleanId] = it
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         }
     }
 
-    suspend fun getEmployeeSchedule(urlId: String): BsuirScheduleResponse? = withContext(Dispatchers.IO) {
+    suspend fun getEmployeeScheduleWithSource(urlId: String): ScheduleFetchResult = withContext(Dispatchers.IO) {
         val cleanId = urlId.trim()
+        if (cleanId.isBlank()) return@withContext ScheduleFetchResult(null, fromNetwork = false)
         val cacheKey = "sched_emp_$cleanId"
+        val encoded = encodeUrlPart(cleanId)
         try {
-            val json = fetchJson("$BASE_URL/employees/schedule/$cleanId")
+            val json = fetchJson("$BASE_URL/employees/schedule/$encoded")
             if (json.isNotBlank() && json != "{}") {
                 val parsed = gson.fromJson(json, BsuirScheduleResponse::class.java)
                 if (parsed != null) {
                     writeDiskCache(cacheKey, json)
                     employeeScheduleCache[cleanId] = parsed
-                    return@withContext parsed
+                    return@withContext ScheduleFetchResult(parsed, fromNetwork = true)
                 }
             }
-            getCachedEmployeeSchedule(cleanId)
-        } catch (e: Exception) {
-            getCachedEmployeeSchedule(cleanId)
+            ScheduleFetchResult(getCachedEmployeeSchedule(cleanId), fromNetwork = false)
+        } catch (_: Exception) {
+            ScheduleFetchResult(getCachedEmployeeSchedule(cleanId), fromNetwork = false)
         }
     }
 
-    private val employeeScheduleCache = java.util.concurrent.ConcurrentHashMap<String, BsuirScheduleResponse>()
+    suspend fun getEmployeeSchedule(urlId: String): BsuirScheduleResponse? =
+        getEmployeeScheduleWithSource(urlId).data
 
     suspend fun getOrFetchEmployeeSchedule(urlId: String): BsuirScheduleResponse? = withContext(Dispatchers.IO) {
-        if (urlId.isBlank()) return@withContext null
-        employeeScheduleCache[urlId]?.let { return@withContext it }
-        getCachedEmployeeSchedule(urlId)?.let { return@withContext it }
-        val sched = getEmployeeSchedule(urlId)
+        val cleanId = urlId.trim()
+        if (cleanId.isBlank()) return@withContext null
+        employeeScheduleCache[cleanId]?.let { return@withContext it }
+        getCachedEmployeeSchedule(cleanId)?.let { return@withContext it }
+        val sched = getEmployeeSchedule(cleanId)
         if (sched != null) {
-            employeeScheduleCache[urlId] = sched
+            employeeScheduleCache[cleanId] = sched
         }
         sched
     }
@@ -423,7 +493,9 @@ object BsuirApi {
             val timeMatches = tTime == startTime
             if (!timeMatches) continue
 
-            val subjMatches = cleanSubj.isBlank() || tSubj.contains(cleanSubj, ignoreCase = true) || cleanSubj.contains(tSubj, ignoreCase = true)
+            val subjMatches = cleanSubj.isBlank() ||
+                tSubj.contains(cleanSubj, ignoreCase = true) ||
+                cleanSubj.contains(tSubj, ignoreCase = true)
             val typeMatches = lessonType.isBlank() || tType.equals(lessonType, ignoreCase = true)
 
             if (subjMatches || typeMatches) {
@@ -442,18 +514,49 @@ object BsuirApi {
         return@withContext bestMatch?.takeIf { it.isNotEmpty() } ?: fallbackGroups
     }
 
-    suspend fun getCurrentWeek(): Int? = withContext(Dispatchers.IO) {
+    internal fun computeProjectedWeek(savedWeek: Int, savedMondayMs: Long, currentMondayMs: Long): Int {
+        val weeksElapsed = ((currentMondayMs - savedMondayMs) / ONE_WEEK_MS).toInt()
+        val zeroBased = ((savedWeek - 1) + weeksElapsed) % 4
+        return (if (zeroBased < 0) zeroBased + 4 else zeroBased) + 1
+    }
+
+    private fun currentMondayEpochMs(): Long {
+        val cal = java.util.Calendar.getInstance()
+        cal.firstDayOfWeek = java.util.Calendar.MONDAY
+        cal.set(java.util.Calendar.DAY_OF_WEEK, java.util.Calendar.MONDAY)
+        cal.set(java.util.Calendar.HOUR_OF_DAY, 0)
+        cal.set(java.util.Calendar.MINUTE, 0)
+        cal.set(java.util.Calendar.SECOND, 0)
+        cal.set(java.util.Calendar.MILLISECOND, 0)
+        return cal.timeInMillis
+    }
+
+    suspend fun getCurrentWeek(): Int = withContext(Dispatchers.IO) {
+        val nowMonday = currentMondayEpochMs()
         try {
             val json = fetchJson("$BASE_URL/schedule/current-week")
             val num = json.trim().toIntOrNull()
-            if (num != null && num in 1..4) num else 1
-        } catch (e: Exception) {
-            e.printStackTrace()
-            1
+            if (num != null && num in 1..4) {
+                appContext?.getSharedPreferences(WEEK_CACHE_PREFS, Context.MODE_PRIVATE)
+                    ?.edit()
+                    ?.putInt("saved_week", num)
+                    ?.putLong("saved_monday_ms", nowMonday)
+                    ?.apply()
+                return@withContext num
+            }
+        } catch (_: Exception) {
         }
+        // Offline fallback: project from last synced server week or calendar calculation
+        val sp = appContext?.getSharedPreferences(WEEK_CACHE_PREFS, Context.MODE_PRIVATE)
+        val savedWeek = sp?.getInt("saved_week", -1) ?: -1
+        val savedMonday = sp?.getLong("saved_monday_ms", 0L) ?: 0L
+        if (savedWeek in 1..4 && savedMonday > 0L) {
+            return@withContext computeProjectedWeek(savedWeek, savedMonday, nowMonday)
+        }
+        getBsuirWeekForCalendarDay(7).second
     }
 
-    suspend fun getPersonalRating(token: String, context: android.content.Context? = null): BsuirRatingResponse? = withContext(Dispatchers.IO) {
+    suspend fun getPersonalRating(token: String, context: Context? = null): BsuirRatingResponse? = withContext(Dispatchers.IO) {
         if (token.isBlank()) return@withContext null
         try {
             val req = NetworkClient.buildGetRequest("$BASE_URL/personal-rating", token)
@@ -470,13 +573,12 @@ object BsuirApi {
                     } else null
                 } else null
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (_: Exception) {
             null
         }
     }
 
-    suspend fun getMarkBook(token: String, context: android.content.Context? = null): String? = withContext(Dispatchers.IO) {
+    suspend fun getMarkBook(token: String, context: Context? = null): String? = withContext(Dispatchers.IO) {
         if (token.isBlank()) return@withContext null
         try {
             val req = NetworkClient.buildGetRequest("$BASE_URL/markbook", token)
@@ -490,7 +592,7 @@ object BsuirApi {
                     resp.body?.string()
                 } else null
             }
-        } catch (e: Exception) {
+        } catch (_: Exception) {
             null
         }
     }

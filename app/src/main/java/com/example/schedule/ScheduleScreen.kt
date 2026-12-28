@@ -390,6 +390,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         mutableStateOf(localTarget)
     }
     var isScheduleLoadError by remember(effectiveGroup, scheduleRefreshTrigger) { mutableStateOf(false) }
+    var isScheduleInitialLoading by remember(effectiveGroup, scheduleRefreshTrigger) {
+        mutableStateOf(lessons.isEmpty())
+    }
     var isSessionMode by remember { mutableStateOf(false) }
     var sessionExams by remember(effectiveGroup) { mutableStateOf(dataManager.getExams(effectiveGroup)) }
     var sessionPeriod by remember(effectiveGroup) { mutableStateOf(dataManager.getSessionPeriod(effectiveGroup)) }
@@ -528,6 +531,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
 
     LaunchedEffect(effectiveGroup, scheduleRefreshTrigger) {
         isScheduleLoadError = false
+        if (lessons.isEmpty()) isScheduleInitialLoading = true
         try {
             BsuirApi.initCache(context)
             val realLoginGrp = prefs.getString("login_group", null)?.takeIf { it.isNotBlank() && it != "114001" }
@@ -575,18 +579,20 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 }
             }
 
-            // 2. Background network sync with a strict 4.5s timeout so the spinning indicator NEVER gets stuck
-            val response = kotlinx.coroutines.withTimeoutOrNull(4500L) {
+            // 2. Background network sync with a strict 6s timeout so the spinning indicator NEVER gets stuck
+            val fetchResult = kotlinx.coroutines.withTimeoutOrNull(6000L) {
                 if (effectiveGroup.any { it.isLetter() }) {
-                    BsuirApi.getEmployeeSchedule(effectiveGroup)
+                    BsuirApi.getEmployeeScheduleWithSource(effectiveGroup)
                 } else {
-                    BsuirApi.getGroupSchedule(effectiveGroup)
+                    BsuirApi.getGroupScheduleWithSource(effectiveGroup)
                 }
             }
+            val response = fetchResult?.data
+            val syncedFromNetwork = fetchResult?.fromNetwork == true
 
             val (newLessons, parsedExams) = parseScheduleResponse(response)
 
-            if (response != null) {
+            if (response != null && syncedFromNetwork) {
                 isScheduleLoadError = false
                 isOfflineCacheMode = false
                 lastSyncTimeLabel = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
@@ -604,22 +610,27 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 if (savedAt > 0L) {
                     lastSyncTimeLabel = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(savedAt))
                 }
-                sessionExams = dataManager.getExams(targetGrp)
+                sessionExams = if (parsedExams.isNotEmpty()) parsedExams else dataManager.getExams(targetGrp)
                 sessionPeriod = dataManager.getSessionPeriod(targetGrp)
             }
 
             if (newLessons.isNotEmpty()) {
                 isScheduleLoadError = false
-                dataManager.saveLessonsForTarget(targetGrp, newLessons)
+                if (syncedFromNetwork) {
+                    dataManager.saveLessonsForTarget(targetGrp, newLessons)
+                }
                 lessons = newLessons
-                // Pre-warm teacher schedules in background and store in device memory for offline use
-                kotlinx.coroutines.CoroutineScope(kotlinx.coroutines.Dispatchers.IO).launch {
-                    try {
-                        val teachers = newLessons.mapNotNull { it.teacherUrlId.takeIf { id -> id.isNotBlank() } }.distinct()
-                        teachers.forEach { uid ->
-                            BsuirApi.getOrFetchEmployeeSchedule(uid)
+                // Structured background prefetch tied to this LaunchedEffect lifecycle (auto-cancels on leave/switch)
+                if (syncedFromNetwork) {
+                    launch(kotlinx.coroutines.Dispatchers.IO) {
+                        try {
+                            val teachers = newLessons.mapNotNull { it.teacherUrlId.takeIf { id -> id.isNotBlank() } }.distinct().take(12)
+                            teachers.forEach { uid ->
+                                BsuirApi.getOrFetchEmployeeSchedule(uid)
+                            }
+                        } catch (_: Exception) {
                         }
-                    } catch (e: Exception) { /* ignore */ }
+                    }
                 }
             } else if (lessons.isEmpty()) {
                 val cached = dataManager.getLessonsForTarget(targetGrp)
@@ -628,12 +639,12 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     isScheduleLoadError = true
                 }
             }
-        } catch (e: Exception) {
-            e.printStackTrace()
+        } catch (_: Exception) {
             if (lessons.isEmpty() && sessionExams.isEmpty()) {
                 isScheduleLoadError = true
             }
         } finally {
+            isScheduleInitialLoading = false
             isScheduleRefreshing = false
         }
     }
@@ -1298,15 +1309,36 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
+                        val chevronRotation by animateFloatAsState(
+                            targetValue = if (expanded) 180f else 0f,
+                            animationSpec = spring(dampingRatio = 0.78f, stiffness = 420f),
+                            label = "headerChevron"
+                        )
                         Spacer(modifier = Modifier.width(6.dp))
                         Icon(
-                            imageVector = if (expanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
-                            contentDescription = null,
+                            imageVector = Icons.Outlined.KeyboardArrowDown,
+                            contentDescription = if (expanded) "Свернуть выбор группы" else "Выбрать группу",
                             tint = MinTextSecondary,
-                            modifier = Modifier.size(26.dp)
+                            modifier = Modifier
+                                .size(26.dp)
+                                .graphicsLayer { rotationZ = chevronRotation }
                         )
                     }
                 }
+
+                AppleOfflineBanner(
+                    visible = isOfflineCacheMode && !isScheduleInitialLoading,
+                    lastSyncLabel = lastSyncTimeLabel,
+                    accentColor = MinAccent,
+                    textPrimary = MinTextPrimary,
+                    textSecondary = MinTextSecondary,
+                    isDarkTheme = isDarkTheme,
+                    onRetry = {
+                        isScheduleRefreshing = true
+                        scheduleRefreshTrigger++
+                    },
+                    modifier = Modifier.padding(top = 8.dp)
+                )
 
                 // Expandable panel
                 AnimatedVisibility(
@@ -1521,7 +1553,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                     val matchedEmp = allEmployees.firstOrNull {
                                         it.fullName.equals(entry.trim(), ignoreCase = true) && !it.urlId.isNullOrBlank()
                                     }
-                                    if (matchedEmp != null) (matchedEmp.urlId!! to matchedEmp.fullName) else null
+                                    matchedEmp?.urlId?.takeIf { it.isNotBlank() }?.let { it to matchedEmp.fullName }
                                 }
                                 val isTeacherEntry = teacherParts != null
                                 val entryTarget = teacherParts?.first ?: entry
@@ -1631,8 +1663,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             }
                         }
 
-                        if (renamingGroupTarget != null) {
-                            val targetGroup = renamingGroupTarget!!
+                        renamingGroupTarget?.let { targetGroup ->
                             Dialog(onDismissRequest = { renamingGroupTarget = null }) {
                                 Column(
                                     modifier = Modifier
@@ -1864,49 +1895,30 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     }
                 }
             }
+        } else if (isScheduleInitialLoading && lessons.isEmpty()) {
+            item {
+                AppleSkeletonList(
+                    count = 4,
+                    isDarkTheme = isDarkTheme,
+                    modifier = Modifier.padding(top = 8.dp)
+                )
+            }
         } else if (isScheduleLoadError && lessons.isEmpty()) {
             item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 60.dp, start = 20.dp, end = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = "Ошибка загрузки",
-                        color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else MinTextPrimary,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Не удалось загрузить расписание.\nПроверьте подключение к интернету",
-                        color = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.7f) else MinTextSecondary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(16.dp))
-                    androidx.compose.material3.Button(
-                        onClick = {
-                            AppHapticManager.playClick()
-                            scheduleRefreshTrigger++
-                        },
-                        colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                            containerColor = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.2f) else MinAccent
-                        )
-                    ) {
-                        Text(
-                            text = "Повторить",
-                            color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else Color.White,
-                            fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null
-                        )
+                AppleEmptyState(
+                    icon = Icons.Outlined.WifiOff,
+                    title = "Ошибка загрузки",
+                    subtitle = "Не удалось загрузить расписание.\nПроверьте подключение к интернету.",
+                    textPrimary = if (styleType == StyleType.Techno) Color(0xFF00FF41) else MinTextPrimary,
+                    textSecondary = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.7f) else MinTextSecondary,
+                    accentColor = if (styleType == StyleType.Techno) Color(0xFF00FF41) else MinAccent,
+                    isDarkTheme = isDarkTheme,
+                    actionText = "Повторить",
+                    onAction = {
+                        isScheduleRefreshing = true
+                        scheduleRefreshTrigger++
                     }
-                }
+                )
             }
         } else if (fullWeeklyScheduleEnabled) {
             if (fullWeeklyRows.isEmpty()) {
@@ -2199,44 +2211,19 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
             }
         } else if (filteredLessons.isEmpty()) {
             item {
-                val selectedCal = remember(selectedDayIndex) {
-                    val cal = java.util.Calendar.getInstance()
-                    cal.add(java.util.Calendar.DAY_OF_MONTH, -7 + selectedDayIndex)
-                    cal
-                }
-                val month = selectedCal.get(java.util.Calendar.MONTH)
-                val dayOfMonth = selectedCal.get(java.util.Calendar.DAY_OF_MONTH)
-                val isSummerVacation = (month == java.util.Calendar.JULY || month == java.util.Calendar.AUGUST)
-                val isSunday = (selectedDayOfWeek == 7)
-
-                val mainStatus = "Отличный день"
-                val subStatus = "Пар не найдено"
-
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 60.dp, start = 20.dp, end = 20.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        mainStatus,
-                        color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else MinTextPrimary,
-                        fontSize = 24.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null,
-                        textAlign = TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        subStatus,
-                        color = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.7f) else MinTextSecondary,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.Medium,
-                        fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null,
-                        textAlign = TextAlign.Center
-                    )
-                }
+                AppleEmptyState(
+                    icon = Icons.Outlined.WbSunny,
+                    title = "Отличный день",
+                    subtitle = "На этот день пар не найдено",
+                    textPrimary = if (styleType == StyleType.Techno) Color(0xFF00FF41) else MinTextPrimary,
+                    textSecondary = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.7f) else MinTextSecondary,
+                    accentColor = if (styleType == StyleType.Techno) Color(0xFF00FF41) else MinAccent,
+                    isDarkTheme = isDarkTheme,
+                    actionText = if (selectedDayIndex != 7) "Вернуться на сегодня" else null,
+                    onAction = if (selectedDayIndex != 7) {
+                        { selectedDayIndex = 7 }
+                    } else null
+                )
             }
         } else {
             filteredLessons.forEachIndexed { idx, lesson ->
@@ -2381,8 +2368,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         }
     }
 
-    if (noteLessonToAdd != null) {
-        val targetLesson = noteLessonToAdd!!
+    noteLessonToAdd?.let { targetLesson ->
         var noteText by remember(targetLesson) { mutableStateOf("") }
         var isPinnedQuick by remember(targetLesson) { mutableStateOf(false) }
         val selectedDayCal = remember(selectedDayIndex) {
@@ -2603,8 +2589,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         }
     }
 
-    if (selectedLessonForSheet != null) {
-        val lesson = selectedLessonForSheet!!
+    selectedLessonForSheet?.let { lesson ->
         val fullLessonDetails = remember(lesson) {
             context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
                 .getBoolean("full_lesson_details_enabled", false)
@@ -2707,9 +2692,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 fontWeight = FontWeight.SemiBold,
                                 color = Color.White
                             )
-                            if (!resolvedPhotoUrl.isNullOrBlank()) {
-                                val avatarReq = remember(resolvedPhotoUrl) {
-                                    TeacherAvatarCache.avatarRequest(context, resolvedPhotoUrl!!)
+                            resolvedPhotoUrl?.takeIf { it.isNotBlank() }?.let { photoUrl ->
+                                val avatarReq = remember(photoUrl) {
+                                    TeacherAvatarCache.avatarRequest(context, photoUrl)
                                 }
                                 coil.compose.AsyncImage(
                                     model = avatarReq,

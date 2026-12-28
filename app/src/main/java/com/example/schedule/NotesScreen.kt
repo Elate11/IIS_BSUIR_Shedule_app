@@ -572,7 +572,7 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
             try {
                 val appPrefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
                 val targetGroup = if (selectedGroup.isNotBlank() && selectedGroup != "114001") selectedGroup else appPrefs.getString("login_group", "310101") ?: "310101"
-                val token = appPrefs.getString("auth_token", "") ?: ""
+                val token = SecureAuthStorage.getAuthToken(context)
 
                 val sessionSubjects = mutableSetOf<String>()
 
@@ -858,8 +858,10 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                         Button(
                             onClick = {
                                 AppHapticManager.playClick()
-                                GoogleCalendarSync.deleteEvent(context, noteToDelete!!.calendarEventId)
-                                saveNotes(notes.filter { it.id != noteToDelete!!.id })
+                                noteToDelete?.let { target ->
+                                    GoogleCalendarSync.deleteEvent(context, target.calendarEventId)
+                                    saveNotes(notes.filter { it.id != target.id })
+                                }
                                 noteToDelete = null
                             },
                             modifier = Modifier.weight(1.1f).heightIn(min = 46.dp),
@@ -878,31 +880,32 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
     }
 
     // Notion Note Edit Dialog (Adaptive Light / Dark Theme)
-    if (noteToEdit != null) {
-        var editText by remember(noteToEdit) { mutableStateOf(noteToEdit!!.text) }
-        var editSubject by remember(noteToEdit) { mutableStateOf(noteToEdit!!.subject) }
-        var editLessonType by remember(noteToEdit) { mutableStateOf(inferNoteLessonType(noteToEdit!!)) }
-        var editIsEvent by remember(noteToEdit) { mutableStateOf(noteToEdit!!.isEvent) }
-        var editIsPinned by remember(noteToEdit) { mutableStateOf(noteToEdit!!.isPinned) }
-        var editAttachments by remember(noteToEdit) { mutableStateOf(noteToEdit!!.attachments ?: emptyList()) }
+    val editingNote = noteToEdit
+    if (editingNote != null) {
+        var editText by remember(editingNote) { mutableStateOf(editingNote.text) }
+        var editSubject by remember(editingNote) { mutableStateOf(editingNote.subject) }
+        var editLessonType by remember(editingNote) { mutableStateOf(inferNoteLessonType(editingNote)) }
+        var editIsEvent by remember(editingNote) { mutableStateOf(editingNote.isEvent) }
+        var editIsPinned by remember(editingNote) { mutableStateOf(editingNote.isPinned) }
+        var editAttachments by remember(editingNote) { mutableStateOf(editingNote.attachments ?: emptyList()) }
         var editSubjectExpanded by remember { mutableStateOf(false) }
-        val initDateParts = remember(noteToEdit) { noteToEdit!!.date.split(".") }
-        var editDay by remember(noteToEdit) { mutableStateOf(initDateParts.getOrNull(0)?.toIntOrNull() ?: selectedDay) }
-        var editMonth by remember(noteToEdit) { mutableStateOf((initDateParts.getOrNull(1)?.toIntOrNull()?.minus(1)) ?: selectedMonth) }
-        var editYear by remember(noteToEdit) { mutableStateOf(initDateParts.getOrNull(2)?.toIntOrNull() ?: selectedYear) }
+        val initDateParts = remember(editingNote) { editingNote.date.split(".") }
+        var editDay by remember(editingNote) { mutableStateOf(initDateParts.getOrNull(0)?.toIntOrNull() ?: selectedDay) }
+        var editMonth by remember(editingNote) { mutableStateOf((initDateParts.getOrNull(1)?.toIntOrNull()?.minus(1)) ?: selectedMonth) }
+        var editYear by remember(editingNote) { mutableStateOf(initDateParts.getOrNull(2)?.toIntOrNull() ?: selectedYear) }
         var showEditDatePicker by remember { mutableStateOf(false) }
-        var editHour by remember(noteToEdit) { mutableStateOf(noteToEdit!!.time?.split(":")?.getOrNull(0)?.toIntOrNull() ?: 12) }
-        var editMinute by remember(noteToEdit) { mutableStateOf(noteToEdit!!.time?.split(":")?.getOrNull(1)?.toIntOrNull() ?: 0) }
+        var editHour by remember(editingNote) { mutableStateOf(editingNote.time?.split(":")?.getOrNull(0)?.toIntOrNull() ?: 12) }
+        var editMinute by remember(editingNote) { mutableStateOf(editingNote.time?.split(":")?.getOrNull(1)?.toIntOrNull() ?: 0) }
         var showEditTimePicker by remember { mutableStateOf(false) }
-        var editReminderCustomMode by remember(noteToEdit) {
-            mutableStateOf(noteToEdit!!.isEvent && noteToEdit!!.reminderAtMillis != null)
+        var editReminderCustomMode by remember(editingNote) {
+            mutableStateOf(editingNote.isEvent && editingNote.reminderAtMillis != null)
         }
-        var showEditReminderModeOptions by remember(noteToEdit) { mutableStateOf(false) }
+        var showEditReminderModeOptions by remember(editingNote) { mutableStateOf(false) }
         var showEditCustomReminderDatePicker by remember { mutableStateOf(false) }
         var showEditCustomReminderTimePicker by remember { mutableStateOf(false) }
-        val initCustomRemCal = remember(noteToEdit) {
+        val initCustomRemCal = remember(editingNote) {
             java.util.Calendar.getInstance().apply {
-                val remMs = noteToEdit!!.reminderAtMillis
+                val remMs = editingNote.reminderAtMillis
                 if (remMs != null && remMs > 0L) {
                     timeInMillis = remMs
                 } else {
@@ -910,8 +913,8 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                         initDateParts.getOrNull(2)?.toIntOrNull() ?: selectedYear,
                         (initDateParts.getOrNull(1)?.toIntOrNull()?.minus(1)) ?: selectedMonth,
                         initDateParts.getOrNull(0)?.toIntOrNull() ?: selectedDay,
-                        noteToEdit!!.time?.split(":")?.getOrNull(0)?.toIntOrNull() ?: 12,
-                        noteToEdit!!.time?.split(":")?.getOrNull(1)?.toIntOrNull() ?: 0,
+                        editingNote.time?.split(":")?.getOrNull(0)?.toIntOrNull() ?: 12,
+                        editingNote.time?.split(":")?.getOrNull(1)?.toIntOrNull() ?: 0,
                         0
                     )
                 }
@@ -1340,8 +1343,8 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                         Button(
                             onClick = {
                                 AppHapticManager.playClick()
-                                GoogleCalendarSync.deleteEvent(context, noteToEdit!!.calendarEventId)
-                                saveNotes(notes.filter { it.id != noteToEdit!!.id })
+                                GoogleCalendarSync.deleteEvent(context, editingNote.calendarEventId)
+                                saveNotes(notes.filter { it.id != editingNote.id })
                                 noteToEdit = null
                             },
                             modifier = Modifier.weight(1f).heightIn(min = 48.dp),
@@ -1367,7 +1370,7 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                                     if (editText.isNotBlank() || editAttachments.isNotEmpty()) {
                                         AppHapticManager.playClick()
                                         
-                                        var newCalEventId = noteToEdit!!.calendarEventId
+                                        var newCalEventId = editingNote.calendarEventId
                                         val day = editDay
                                         val month = editMonth
                                         val year = editYear
@@ -1376,12 +1379,12 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                                         if (editIsEvent) {
                                             val syncedId = GoogleCalendarSync.syncEvent(
                                                 context,
-                                                noteToEdit!!.copy(text = editText, subject = editSubject, date = newDateStr, isEvent = true),
+                                                editingNote.copy(text = editText, subject = editSubject, date = newDateStr, isEvent = true),
                                                 day, month, year
                                             )
                                             if (syncedId != null) newCalEventId = syncedId
-                                        } else if (noteToEdit!!.calendarEventId != null) {
-                                            GoogleCalendarSync.deleteEvent(context, noteToEdit!!.calendarEventId)
+                                        } else if (editingNote.calendarEventId != null) {
+                                            GoogleCalendarSync.deleteEvent(context, editingNote.calendarEventId)
                                             newCalEventId = null
                                         }
 
@@ -1393,7 +1396,7 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                                         } else {
                                             null
                                         }
-                                        val updated = noteToEdit!!.copy(
+                                        val updated = editingNote.copy(
                                             text = editText,
                                             subject = editSubject,
                                             date = newDateStr,

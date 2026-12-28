@@ -13,8 +13,16 @@ import java.io.File
 import java.util.Collections
 
 class ScheduleApplication : Application(), ImageLoaderFactory {
+    override fun onCreate() {
+        super.onCreate()
+        CrashGuard.install(this)
+        NetworkClient.init(this)
+        BsuirApi.initCache(this)
+    }
+
     override fun newImageLoader(): ImageLoader {
         return ImageLoader.Builder(this)
+            .okHttpClient { NetworkClient.client }
             .memoryCache {
                 MemoryCache.Builder(this)
                     .maxSizePercent(0.25)
@@ -68,6 +76,25 @@ object TeacherAvatarCache {
             if (prefetchedUrls.add(url)) {
                 loader.enqueue(avatarRequest(appContext, url))
             }
+        }
+    }
+
+    fun getCacheSizeBytes(context: Context): Long {
+        val dir = File(context.applicationContext.filesDir, "avatar_image_cache")
+        return try {
+            dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
+        } catch (_: Exception) {
+            0L
+        }
+    }
+
+    fun clearCache(context: Context) {
+        prefetchedUrls.clear()
+        try {
+            val loader = context.applicationContext.imageLoader
+            loader.memoryCache?.clear()
+            loader.diskCache?.clear()
+        } catch (_: Exception) {
         }
     }
 }

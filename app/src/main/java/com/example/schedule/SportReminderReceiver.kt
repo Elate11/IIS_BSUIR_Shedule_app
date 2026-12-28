@@ -90,7 +90,10 @@ class SportReminderReceiver : BroadcastReceiver() {
             .setContentIntent(contentIntent)
             .build()
 
-        notificationManager.notify(77001, notification)
+        try {
+            notificationManager.notify(77001, notification)
+        } catch (_: SecurityException) {
+        }
     }
 }
 
@@ -240,7 +243,10 @@ object SportReminderScheduler {
             .setContentIntent(contentIntent)
             .build()
 
-        notificationManager.notify(77001, notification)
+        try {
+            notificationManager.notify(77001, notification)
+        } catch (_: SecurityException) {
+        }
         prefs.edit().putString("last_sport_notif_date", todayStr).apply()
     }
 }

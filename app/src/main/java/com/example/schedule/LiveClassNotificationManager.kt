@@ -263,7 +263,10 @@ object LiveClassNotificationManager {
                 notifBuilder.setProgress(100, progressPercent, false)
             }
 
-            notificationManager.notify(NOTIFICATION_ID, notifBuilder.build())
+            try {
+                notificationManager.notify(NOTIFICATION_ID, notifBuilder.build())
+            } catch (_: SecurityException) {
+            }
             // Tick every 60 seconds in background while class is active
             scheduleAlarmAt(context, nowMs + 60_000L)
         } else if (next != null && showBreaks) {
@@ -284,7 +287,10 @@ object LiveClassNotificationManager {
                 .setPriority(NotificationCompat.PRIORITY_LOW)
                 .build()
 
-            notificationManager.notify(NOTIFICATION_ID, notif)
+            try {
+                notificationManager.notify(NOTIFICATION_ID, notif)
+            } catch (_: SecurityException) {
+            }
             // Tick every 60s during break, or wake up 30 min before next class
             val nextTickMs = if (isBreak) nowMs + 60_000L else {
                 val secsUntil30MinBefore = (next.startSec - 1800 - nowSec).coerceAtLeast(60)

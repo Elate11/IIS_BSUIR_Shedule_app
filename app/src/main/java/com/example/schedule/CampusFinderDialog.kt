@@ -331,7 +331,7 @@ fun CampusFinderScreen(
                     Text(
                         text = when {
                             selectedTab == 0 && selectedTeacher != null -> "Преподаватель"
-                            selectedTab == 1 && selectedRoom != null -> "Ауд. ${selectedRoom!!.auditory}"
+                            selectedTab == 1 && selectedRoom != null -> "Ауд. ${selectedRoom?.auditory.orEmpty()}"
                             else -> "Поиск"
                         },
                         fontSize = 26.sp,
@@ -369,12 +369,14 @@ fun CampusFinderScreen(
                 // =========================================================
                 // TAB 0: TEACHERS (clean editorial list + live detail view)
                 // =========================================================
-                if (selectedTeacher != null) {
-                    val emp = selectedTeacher!!
+                val emp = selectedTeacher
+                if (emp != null) {
                     if (loadingTeacher) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = MinAccent, strokeWidth = 2.dp)
-                        }
+                        AppleSkeletonList(
+                            count = 4,
+                            isDarkTheme = isDarkTheme,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                        )
                     } else {
                         val sched = teacherSchedule?.let {
                             if (!it.schedules.isNullOrEmpty()) it.schedules else it.nextSchedules
@@ -617,8 +619,8 @@ fun CampusFinderScreen(
                 // =========================================================
                 // TAB 1: BUILDINGS & ROOMS (clean typographic grid, zero traffic-light slop)
                 // =========================================================
-                if (selectedRoom != null) {
-                    val room = selectedRoom!!
+                val room = selectedRoom
+                if (room != null) {
                     val bInfo = bsuirBuildings.firstOrNull { it.key == room.buildingKey }
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
@@ -781,9 +783,11 @@ fun CampusFinderScreen(
                     Spacer(modifier = Modifier.height(12.dp))
 
                     if (scanningRooms) {
-                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = MinAccent, strokeWidth = 2.dp)
-                        }
+                        AppleSkeletonList(
+                            count = 5,
+                            isDarkTheme = isDarkTheme,
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 12.dp)
+                        )
                     } else {
                         val filtered = remember(rooms, selectedBuilding, roomQuery) {
                             rooms.filter { r ->
@@ -817,7 +821,7 @@ fun CampusFinderScreen(
                                             .border(1.dp, hairline, RoundedCornerShape(16.dp))
                                     ) {
                                         busyRooms.forEachIndexed { idx, r ->
-                                            val active = r.activeSlot!!
+                                            val active = r.activeSlot ?: return@forEachIndexed
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -996,20 +1000,32 @@ private fun MinimalSearchBar(
                 value = query,
                 onValueChange = onQueryChange,
                 singleLine = true,
+                keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                    imeAction = androidx.compose.ui.text.input.ImeAction.Search
+                ),
                 textStyle = TextStyle(fontSize = 15.sp, color = resolvedText),
                 cursorBrush = SolidColor(resolvedText),
                 modifier = Modifier.fillMaxWidth()
             )
         }
         if (query.isNotEmpty()) {
-            Icon(
-                Icons.Outlined.Close,
-                contentDescription = "Очистить",
-                tint = resolvedSecondary,
+            Box(
                 modifier = Modifier
-                    .size(18.dp)
-                    .clickable { onQueryChange("") }
-            )
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .clickable {
+                        AppHapticManager.playClick()
+                        onQueryChange("")
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = "Очистить поиск",
+                    tint = resolvedSecondary,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
         }
     }
 }

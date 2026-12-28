@@ -62,7 +62,7 @@ import java.util.Locale
 suspend fun fetchUnreadNotificationsCount(context: Context): Int = withContext(Dispatchers.IO) {
     try {
         val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-        val token = prefs.getString("auth_token", "") ?: ""
+        val token = SecureAuthStorage.getAuthToken(context)
         if (token.isBlank()) return@withContext 0
         val req = NetworkClient.buildGetRequest("https://iis.bsuir.by/api/v1/notifications/notViewed/count", token)
         NetworkClient.executeWithAuth(req, context).use { resp ->
@@ -82,7 +82,7 @@ suspend fun markDeanNotificationsAsRead(context: Context, unreadIds: List<Long>)
     if (unreadIds.isEmpty()) return@withContext
     try {
         val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-        val token = prefs.getString("auth_token", "") ?: ""
+        val token = SecureAuthStorage.getAuthToken(context)
         if (token.isBlank()) return@withContext
         val arr = JSONArray()
         unreadIds.forEach { id ->
@@ -283,7 +283,7 @@ fun MinStudyCertificatesAndSheetsScreen(
 
     suspend fun loadAllStudyData() {
         isLoading = true
-        val token = prefs.getString("auth_token", "") ?: ""
+        val token = SecureAuthStorage.getAuthToken(context)
         prefs.getString("cached_iis_certificates", null)?.let { certificates = parseCertificates(it) }
         prefs.getString("cached_iis_marksheets", null)?.let { markSheets = parseMarkSheets(it) }
         prefs.getString("cached_iis_cert_places", null)?.let { placeGroups = parsePlaces(it) }
@@ -494,9 +494,7 @@ fun MinStudyCertificatesAndSheetsScreen(
 
         if (isLoading && certificates.isEmpty() && markSheets.isEmpty()) {
             item {
-                Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = currentAccent)
-                }
+                AppleSkeletonList(count = 4, isDarkTheme = isDarkTheme)
             }
         } else if (selectedTab == 0) {
             if (certificates.isEmpty()) {
@@ -594,7 +592,7 @@ fun MinStudyCertificatesAndSheetsScreen(
                                         AppHapticManager.playClick()
                                         scope.launch(Dispatchers.IO) {
                                             try {
-                                                val token = prefs.getString("auth_token", "") ?: ""
+                                                val token = SecureAuthStorage.getAuthToken(context)
                                                 val req = NetworkClient.buildGetRequest(
                                                     "https://iis.bsuir.by/api/v1/certificate/close?id=${cert.id}",
                                                     token
@@ -719,7 +717,7 @@ fun MinStudyCertificatesAndSheetsScreen(
                                         AppHapticManager.playClick()
                                         scope.launch(Dispatchers.IO) {
                                             try {
-                                                val token = prefs.getString("auth_token", "") ?: ""
+                                                val token = SecureAuthStorage.getAuthToken(context)
                                                 val req = NetworkClient.buildGetRequest(
                                                     "https://iis.bsuir.by/api/v1/mark-sheet/close?id=${ms.id}",
                                                     token
@@ -916,7 +914,7 @@ fun MinStudyCertificatesAndSheetsScreen(
                                 scope.launch(Dispatchers.IO) {
                                     var ok = false
                                     try {
-                                        val token = prefs.getString("auth_token", "") ?: ""
+                                        val token = SecureAuthStorage.getAuthToken(context)
                                         val payload = JSONObject().apply {
                                             put("certificateCount", certCount)
                                             put("certificateRequestDto", JSONObject().apply {
@@ -1148,7 +1146,7 @@ fun MinStudyCertificatesAndSheetsScreen(
                                 scope.launch(Dispatchers.IO) {
                                     var ok = false
                                     try {
-                                        val token = prefs.getString("auth_token", "") ?: ""
+                                        val token = SecureAuthStorage.getAuthToken(context)
                                         val payload = JSONObject().apply {
                                             put("price", if (isGoodReason) 0.0 else hoursCount * 5.75)
                                             put("reason", isGoodReason)
@@ -1211,7 +1209,7 @@ fun MinStudyCertificatesAndSheetsScreen(
         // Fetch permanent address default if available
         LaunchedEffect(Unit) {
             withContext(Dispatchers.IO) {
-                val token = prefs.getString("auth_token", "") ?: ""
+                val token = SecureAuthStorage.getAuthToken(context)
                 try {
                     val req = NetworkClient.buildGetRequest("https://iis.bsuir.by/api/v1/student-details/permanent-address", token)
                     NetworkClient.executeWithAuth(req, context).use { resp ->
@@ -1635,7 +1633,7 @@ fun MinStudyCertificatesAndSheetsScreen(
                             AppHapticManager.playClick()
                             isPosting = true
                             scope.launch(Dispatchers.IO) {
-                                val token = prefs.getString("auth_token", "") ?: ""
+                                val token = SecureAuthStorage.getAuthToken(context)
                                 var ok = false
                                 var errorMsg = ""
                                 try {
@@ -1907,7 +1905,7 @@ fun MinDormitoryAndPrivilegesScreen(
 
     suspend fun loadData() {
         isLoading = true
-        val token = prefs.getString("auth_token", "") ?: ""
+        val token = SecureAuthStorage.getAuthToken(context)
         prefs.getString("cached_iis_dormitory", null)?.let { dormItems = parseDormitory(it) }
         prefs.getString("cached_iis_privileges", null)?.let { privilegeItems = parsePrivileges(it) }
 
@@ -2017,9 +2015,7 @@ fun MinDormitoryAndPrivilegesScreen(
 
         if (isLoading && dormItems.isEmpty() && privilegeItems.isEmpty()) {
             item {
-                Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = currentAccent)
-                }
+                AppleSkeletonList(count = 4, isDarkTheme = isDarkTheme)
             }
         } else if (selectedTab == 0) {
             if (dormItems.isEmpty()) {
@@ -2195,7 +2191,7 @@ fun MinPenaltiesAndIncentivesScreen(
 
     suspend fun loadPenalties() {
         isLoading = true
-        val token = prefs.getString("auth_token", "") ?: ""
+        val token = SecureAuthStorage.getAuthToken(context)
         prefs.getString("cached_iis_penalties", null)?.let { itemsList = parsePenalties(it) }
 
         if (token.isNotBlank()) {
@@ -2255,9 +2251,7 @@ fun MinPenaltiesAndIncentivesScreen(
 
         if (isLoading && itemsList.isEmpty()) {
             item {
-                Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = currentAccent)
-                }
+                AppleSkeletonList(count = 4, isDarkTheme = isDarkTheme)
             }
         } else if (itemsList.isEmpty()) {
             item {
@@ -2376,7 +2370,7 @@ fun MinHeadmanJournalScreen(
     var isSaving by remember { mutableStateOf(false) }
 
     suspend fun loadSubjectAttendance(option: HeadmanSubjectOption) {
-        val token = prefs.getString("auth_token", "") ?: ""
+        val token = SecureAuthStorage.getAuthToken(context)
         if (token.isBlank() || !hasHeadmanAccess) return
         withContext(Dispatchers.IO) {
             try {
@@ -2430,7 +2424,7 @@ fun MinHeadmanJournalScreen(
 
     suspend fun initHeadmanData() {
         isLoading = true
-        val token = prefs.getString("auth_token", "") ?: ""
+        val token = SecureAuthStorage.getAuthToken(context)
         if (token.isNotBlank()) {
             withContext(Dispatchers.IO) {
                 try {
@@ -2616,9 +2610,7 @@ fun MinHeadmanJournalScreen(
 
         if (isLoading) {
             item {
-                Box(modifier = Modifier.fillMaxWidth().height(200.dp), contentAlignment = Alignment.Center) {
-                    CircularProgressIndicator(color = currentAccent)
-                }
+                AppleSkeletonList(count = 4, isDarkTheme = isDarkTheme)
             }
         } else {
             items(students.size) { idx ->
@@ -2707,7 +2699,7 @@ fun MinHeadmanJournalScreen(
                                     var savedRemote = false
                                     if (hasHeadmanAccess && curLessonId > 0) {
                                         try {
-                                            val token = prefs.getString("auth_token", "") ?: ""
+                                            val token = SecureAuthStorage.getAuthToken(context)
                                             val listArr = JSONArray()
                                             curLessonMap.forEach { (stId, hrs) ->
                                                 if (hrs > 0) {
@@ -2842,7 +2834,7 @@ fun MinIisResumeScreen(
 
     suspend fun loadCv() {
         isLoading = true
-        val token = prefs.getString("auth_token", "") ?: ""
+        val token = SecureAuthStorage.getAuthToken(context)
         prefs.getString("cached_personal_cv", null)?.let {
             try { applyProfileJson(JSONObject(it)) } catch (_: Exception) {}
         }
@@ -2870,7 +2862,7 @@ fun MinIisResumeScreen(
     fun pushCvUpdate(endpointSuffix: String, mutateJson: (JSONObject) -> Unit) {
         scope.launch(Dispatchers.IO) {
             try {
-                val token = prefs.getString("auth_token", "") ?: ""
+                val token = SecureAuthStorage.getAuthToken(context)
                 val base = rawProfileJson ?: JSONObject()
                 mutateJson(base)
                 prefs.edit().putString("cached_personal_cv", base.toString()).apply()
@@ -3527,7 +3519,7 @@ fun MinIisResumeScreen(
                                 skills = updated
                                 scope.launch(Dispatchers.IO) {
                                     try {
-                                        val token = prefs.getString("auth_token", "") ?: ""
+                                        val token = SecureAuthStorage.getAuthToken(context)
                                         val arr = JSONArray()
                                         updated.forEach { (id, n) ->
                                             arr.put(JSONObject().apply {
@@ -3618,7 +3610,7 @@ fun MinIisResumeScreen(
                                 references = updated
                                 scope.launch(Dispatchers.IO) {
                                     try {
-                                        val token = prefs.getString("auth_token", "") ?: ""
+                                        val token = SecureAuthStorage.getAuthToken(context)
                                         val arr = JSONArray()
                                         updated.forEach { (id, t, u) ->
                                             arr.put(JSONObject().apply {

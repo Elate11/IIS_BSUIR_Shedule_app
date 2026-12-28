@@ -9,6 +9,14 @@
 -keep class * extends com.google.gson.reflect.TypeToken
 -keep public class * implements java.lang.reflect.Type
 
+# Strip verbose/debug Android logs in release builds
+-assumenosideeffects class android.util.Log {
+    public static boolean isLoggable(java.lang.String, int);
+    public static int v(...);
+    public static int d(...);
+    public static int i(...);
+}
+
 # OkHttp / Okio
 -dontwarn okhttp3.**
 -dontwarn okio.**

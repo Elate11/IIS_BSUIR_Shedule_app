@@ -149,6 +149,7 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
         }
     }
     var isUserHeadman by remember { mutableStateOf(profilePrefs.getBoolean("cached_is_headman", false)) }
+    var showDiagnosticsDialog by remember { mutableStateOf(false) }
     var memoryAvatarBitmap by remember { mutableStateOf<androidx.compose.ui.graphics.ImageBitmap?>(null) }
     val scope = rememberCoroutineScope()
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
@@ -239,7 +240,7 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
 
     suspend fun fetchProfileData(forceRefresh: Boolean = false) {
         val prefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
-        val token = prefs.getString("auth_token", "") ?: ""
+        val token = SecureAuthStorage.getAuthToken(context)
         val cachedFio = prefs.getString("login_fio", null)
         val cachedGroup = prefs.getString("login_group", null)
         val cachedPhoto = prefs.getString("login_photo", null)
@@ -304,7 +305,7 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
                     if (targetGrp.isNotBlank()) {
                         val client = com.example.schedule.NetworkClient.client
                         val request = NetworkClient.buildGetRequest("https://iis.bsuir.by/api/v1/student-groups")
-                        val response = client.newCall(request).execute()
+                        client.newCall(request).execute().use { response ->
                         if (response.isSuccessful) {
                             val body = response.body?.string() ?: ""
                             val jsonArray = org.json.JSONArray(body)
@@ -328,6 +329,7 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
                                     break
                                 }
                             }
+                        }
                         }
                     }
                 } catch (e: Exception) {}
@@ -395,7 +397,7 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
         ScheduleWidgetProvider.updateAllWidgets(context)
         withContext(kotlinx.coroutines.Dispatchers.IO) {
             try {
-                val token = profilePrefs.getString("auth_token", "") ?: ""
+                val token = SecureAuthStorage.getAuthToken(context)
                 val myFio = profilePrefs.getString("login_fio", "") ?: ""
                 var detectedHeadman = false
 
@@ -704,7 +706,19 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
             }
             Spacer(modifier = Modifier.height(14.dp))
             ProfileSection("", MinCardBg, MinTextSecondary) {
-                ProfileRow("Кастомизация", Icons.Outlined.Settings, acc, MinBorder, lc, MinTextSecondary, isLast = true) { onOpenCustomization() }
+                ProfileRow("Кастомизация", Icons.Outlined.Settings, acc, MinBorder, lc, MinTextSecondary) { onOpenCustomization() }
+                ProfileRow(
+                    label = "О приложении и диагностика",
+                    icon = Icons.Outlined.HealthAndSafety,
+                    tint = acc,
+                    divider = MinBorder,
+                    textPrimary = lc,
+                    textSecondary = MinTextSecondary,
+                    isLast = true,
+                    value = "v${BuildConfig.VERSION_NAME}"
+                ) {
+                    showDiagnosticsDialog = true
+                }
             }
             Spacer(modifier = Modifier.height(20.dp))
         }
@@ -720,6 +734,7 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
                     modifier = Modifier
                         .clickable {
                             AppHapticManager.playClick()
+                            NetworkClient.clearCookies(localContext)
                             val prefs = localContext.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
                             prefs.edit().clear().apply()
                             val activity = localContext as? android.app.Activity
@@ -742,6 +757,200 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
             }
         }
         }
+            }
+
+            if (showDiagnosticsDialog) {
+                var cacheSizeKb by remember {
+                    mutableLongStateOf(
+                        (BsuirApi.getDiskCacheSizeBytes() + TeacherAvatarCache.getCacheSizeBytes(context)) / 1024L
+                    )
+                }
+                var crashLog by remember { mutableStateOf(CrashGuard.readLastCrashReport(context)) }
+                var safeModeWasActive by remember { mutableStateOf(CrashGuard.wasSafeModeTriggered(context)) }
+                var statusBanner by remember { mutableStateOf<String?>(null) }
+
+                Dialog(onDismissRequest = { showDiagnosticsDialog = false }) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(elevation = if (isDarkTheme) 24.dp else 12.dp, shape = RoundedCornerShape(24.dp))
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(MinCardBg)
+                            .border(1.dp, MinBorder, RoundedCornerShape(24.dp))
+                            .padding(20.dp)
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .verticalScroll(rememberScrollState()),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Диагностика",
+                                    fontSize = 20.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MinTextPrimary
+                                )
+                                IconButton(
+                                    onClick = { showDiagnosticsDialog = false },
+                                    modifier = Modifier.size(32.dp)
+                                ) {
+                                    Icon(Icons.Outlined.Close, contentDescription = "Закрыть", tint = MinTextSecondary)
+                                }
+                            }
+
+                            val cacheLabel = if (cacheSizeKb >= 1024L) {
+                                String.format(java.util.Locale.US, "%.1f МБ", cacheSizeKb / 1024f)
+                            } else {
+                                "$cacheSizeKb КБ"
+                            }
+
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MinTextPrimary.copy(alpha = 0.05f))
+                                    .padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    "IIS BSUIR Schedule v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MinTextPrimary
+                                )
+                                Text(
+                                    "Локальный кэш (расписание + аватары): $cacheLabel",
+                                    fontSize = 13.sp,
+                                    color = MinTextSecondary
+                                )
+                                Text(
+                                    "Шифрование сессии: AndroidKeyStore AES-256-GCM",
+                                    fontSize = 13.sp,
+                                    color = MinTextSecondary
+                                )
+                            }
+
+                            if (safeModeWasActive) {
+                                Text(
+                                    "Был активирован безопасный режим после повторного сбоя — тяжёлые визуальные эффекты отключены.",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFFFF9F0A),
+                                    lineHeight = 1.3.em
+                                )
+                            }
+
+                            statusBanner?.let { banner ->
+                                Text(
+                                    banner,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = currentAccent
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        AppHapticManager.playClick()
+                                        BsuirApi.clearDiskCache()
+                                        TeacherAvatarCache.clearCache(context)
+                                        cacheSizeKb = 0L
+                                        statusBanner = "Кэш очищен"
+                                    },
+                                    modifier = Modifier.weight(1f).heightIn(min = 44.dp),
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = currentAccent.copy(alpha = 0.16f),
+                                        contentColor = currentAccent
+                                    )
+                                ) {
+                                    AutoResizedText("Очистить кэш", fontWeight = FontWeight.SemiBold, minFontSize = 11.sp)
+                                }
+                            }
+
+                            val report = crashLog
+                            if (report != null) {
+                                Text(
+                                    "Последний отчёт о сбое:",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color(0xFFFF453A)
+                                )
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(max = 180.dp)
+                                        .clip(RoundedCornerShape(12.dp))
+                                        .background(Color.Black.copy(alpha = if (isDarkTheme) 0.4f else 0.06f))
+                                        .verticalScroll(rememberScrollState())
+                                        .padding(10.dp)
+                                ) {
+                                    Text(
+                                        report,
+                                        fontSize = 11.sp,
+                                        color = MinTextSecondary,
+                                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                                    )
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Button(
+                                        onClick = {
+                                            AppHapticManager.playClick()
+                                            val cm = context.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as? android.content.ClipboardManager
+                                            cm?.setPrimaryClip(android.content.ClipData.newPlainText("IIS Crash Report", report))
+                                            statusBanner = "Лог скопирован в буфер"
+                                        },
+                                        modifier = Modifier.weight(1f).heightIn(min = 42.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = currentAccent,
+                                            contentColor = Color.White
+                                        )
+                                    ) {
+                                        AutoResizedText("Копировать", fontWeight = FontWeight.SemiBold, minFontSize = 11.sp)
+                                    }
+                                    Button(
+                                        onClick = {
+                                            AppHapticManager.playClick()
+                                            CrashGuard.clearLastCrashReport(context)
+                                            CrashGuard.consumeSafeModeFlag(context)
+                                            crashLog = null
+                                            safeModeWasActive = false
+                                            statusBanner = "Отчёт удалён"
+                                        },
+                                        modifier = Modifier.weight(1f).heightIn(min = 42.dp),
+                                        shape = RoundedCornerShape(12.dp),
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = Color(0xFFFF3B30).copy(alpha = 0.14f),
+                                            contentColor = Color(0xFFFF3B30)
+                                        )
+                                    ) {
+                                        AutoResizedText("Сбросить", fontWeight = FontWeight.SemiBold, minFontSize = 11.sp)
+                                    }
+                                }
+                            } else {
+                                Text(
+                                    "Сбоев приложения не зафиксировано ✓",
+                                    fontSize = 13.sp,
+                                    color = Color(0xFF30D158),
+                                    fontWeight = FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
             }
 
             if (showReminderSettings) {
@@ -818,9 +1027,7 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
                             )
 
                             Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .verticalScroll(rememberScrollState()),
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 timingOptions.forEach { (key, label) ->
@@ -945,7 +1152,7 @@ fun MinNotificationsScreen(
     }
 
     suspend fun fetchNotifications() {
-        val token = prefs.getString("auth_token", "") ?: ""
+        val token = SecureAuthStorage.getAuthToken(context)
         val url = "https://iis.bsuir.by/api/v1/notifications?pageNumber=0&pageSize=50"
 
         // 1. Cached
@@ -1153,12 +1360,7 @@ fun MinNotificationsScreen(
 
         if (isLoading && notifications.isEmpty()) {
             item {
-                androidx.compose.foundation.layout.Box(
-                    modifier = androidx.compose.ui.Modifier.fillMaxWidth().height(200.dp),
-                    contentAlignment = androidx.compose.ui.Alignment.Center
-                ) {
-                    androidx.compose.material3.CircularProgressIndicator(color = currentAccent)
-                }
+                AppleSkeletonList(count = 4, isDarkTheme = isDarkTheme)
             }
         } else if (filteredList.isEmpty()) {
             item {
@@ -1312,7 +1514,7 @@ fun MinGenericApiScreen(
 
         kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
             try {
-                val token = prefs.getString("auth_token", "") ?: ""
+                val token = SecureAuthStorage.getAuthToken(context)
                 val request = NetworkClient.buildGetRequest(url, token)
                 com.example.schedule.NetworkClient.executeWithAuth(request, context).use { response ->
                     val body = response.body?.string()
@@ -1427,9 +1629,7 @@ fun MinGenericApiScreen(
         if (rawText.isNotEmpty() && itemsList.isEmpty()) {
             item {
                 if (rawText == "Загрузка...") {
-                    androidx.compose.foundation.layout.Box(modifier = androidx.compose.ui.Modifier.fillMaxWidth().padding(top = 64.dp), contentAlignment = androidx.compose.ui.Alignment.Center) {
-                        androidx.compose.material3.CircularProgressIndicator(color = currentAccent)
-                    }
+                    AppleSkeletonList(count = 4, isDarkTheme = MinTextPrimary.luminance() > 0.5f)
                 } else {
                     androidx.compose.material3.Text(rawText, color = MinTextPrimary)
                 }

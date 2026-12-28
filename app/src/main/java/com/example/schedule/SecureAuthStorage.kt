@@ -3,9 +3,11 @@ package com.example.schedule
 import android.content.Context
 import android.content.SharedPreferences
 import android.security.keystore.KeyGenParameterSpec
+import android.security.keystore.KeyPermanentlyInvalidatedException
 import android.security.keystore.KeyProperties
 import android.util.Base64
 import java.security.KeyStore
+import javax.crypto.AEADBadTagException
 import javax.crypto.Cipher
 import javax.crypto.KeyGenerator
 import javax.crypto.SecretKey
@@ -13,7 +15,8 @@ import javax.crypto.spec.GCMParameterSpec
 
 /**
  * Hardware-backed AES-256-GCM credential & cookie vault using AndroidKeyStore (minSdk 26+).
- * Automatically migrates legacy plaintext entries from app_prefs / app_network_cookies and wipes them.
+ * - Automatically migrates legacy plaintext entries from app_prefs / app_network_cookies and wipes them.
+ * - Self-heals if the Keystore key is invalidated after an OS update or lock-screen reset.
  */
 object SecureAuthStorage {
     private const val KEY_ALIAS = "iis_bsuir_auth_aes_key_v1"
@@ -22,9 +25,28 @@ object SecureAuthStorage {
     private const val IV_LEN = 12
     private const val TAG_BITS = 128
 
-    private fun getOrCreateKey(): SecretKey? {
-        return try {
+    const val KEY_AUTH_TOKEN = "auth_token"
+    const val KEY_SAVED_PASSWORD = "saved_password"
+    const val KEY_SAVED_COOKIES = "saved_cookies"
+
+    private val keyLock = Any()
+
+    private fun deleteKeyLocked() {
+        try {
             val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            if (ks.containsAlias(KEY_ALIAS)) {
+                ks.deleteEntry(KEY_ALIAS)
+            }
+        } catch (_: Throwable) {
+        }
+    }
+
+    private fun getOrCreateKey(forceRecreate: Boolean = false): SecretKey? = synchronized(keyLock) {
+        try {
+            val ks = KeyStore.getInstance("AndroidKeyStore").apply { load(null) }
+            if (forceRecreate && ks.containsAlias(KEY_ALIAS)) {
+                ks.deleteEntry(KEY_ALIAS)
+            }
             (ks.getKey(KEY_ALIAS, null) as? SecretKey) ?: run {
                 val spec = KeyGenParameterSpec.Builder(
                     KEY_ALIAS,
@@ -45,8 +67,7 @@ object SecureAuthStorage {
     }
 
     private fun encrypt(plainText: String): String? {
-        return try {
-            val key = getOrCreateKey() ?: return null
+        fun tryEncrypt(key: SecretKey): String {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.ENCRYPT_MODE, key)
             val iv = cipher.iv
@@ -54,9 +75,26 @@ object SecureAuthStorage {
             val combined = ByteArray(iv.size + enc.size)
             System.arraycopy(iv, 0, combined, 0, iv.size)
             System.arraycopy(enc, 0, combined, iv.size, enc.size)
-            Base64.encodeToString(combined, Base64.NO_WRAP)
+            return Base64.encodeToString(combined, Base64.NO_WRAP)
+        }
+        return try {
+            val key = getOrCreateKey() ?: return null
+            tryEncrypt(key)
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            try {
+                val freshKey = getOrCreateKey(forceRecreate = true) ?: return null
+                tryEncrypt(freshKey)
+            } catch (_: Throwable) {
+                null
+            }
         } catch (_: Throwable) {
-            null
+            // Self-heal broken keystore state once
+            try {
+                val freshKey = getOrCreateKey(forceRecreate = true) ?: return null
+                tryEncrypt(freshKey)
+            } catch (_: Throwable) {
+                null
+            }
         }
     }
 
@@ -70,6 +108,11 @@ object SecureAuthStorage {
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, key, GCMParameterSpec(TAG_BITS, iv))
             String(cipher.doFinal(enc), Charsets.UTF_8)
+        } catch (_: KeyPermanentlyInvalidatedException) {
+            synchronized(keyLock) { deleteKeyLocked() }
+            null
+        } catch (_: AEADBadTagException) {
+            null
         } catch (_: Throwable) {
             null
         }
@@ -99,7 +142,20 @@ object SecureAuthStorage {
         val sp = prefs(context)
         val stored = sp.getString(key, null)
         if (!stored.isNullOrEmpty()) {
-            return decrypt(stored)
+            val decrypted = decrypt(stored)
+            if (decrypted != null) {
+                // Ensure legacy plaintext copy is wiped if it still exists
+                if (legacyPrefsName != null) {
+                    val legacySp = context.applicationContext.getSharedPreferences(legacyPrefsName, Context.MODE_PRIVATE)
+                    if (legacySp.contains(legacyKey)) {
+                        legacySp.edit().remove(legacyKey).apply()
+                    }
+                }
+                return decrypted
+            } else {
+                // Corrupted / invalidated ciphertext — remove stale entry
+                sp.edit().remove(key).apply()
+            }
         }
         // Migrate legacy plaintext secret once and wipe it from unencrypted prefs
         if (legacyPrefsName != null) {
@@ -114,11 +170,49 @@ object SecureAuthStorage {
         return null
     }
 
+    // Convenience typed accessors with automatic legacy migration + plaintext wipe
+    fun getAuthToken(context: Context): String =
+        getSecret(context, KEY_AUTH_TOKEN, legacyPrefsName = "app_prefs", legacyKey = KEY_AUTH_TOKEN).orEmpty()
+
+    fun setAuthToken(context: Context, token: String?) {
+        putSecret(context, KEY_AUTH_TOKEN, token)
+        context.applicationContext.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+            .edit().remove(KEY_AUTH_TOKEN).apply()
+    }
+
+    fun getSavedPassword(context: Context): String =
+        getSecret(context, KEY_SAVED_PASSWORD, legacyPrefsName = "app_prefs", legacyKey = KEY_SAVED_PASSWORD).orEmpty()
+
+    fun setSavedPassword(context: Context, password: String?) {
+        putSecret(context, KEY_SAVED_PASSWORD, password)
+        context.applicationContext.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+            .edit().remove(KEY_SAVED_PASSWORD).apply()
+    }
+
+    fun getSavedCookies(context: Context): String? =
+        getSecret(context, KEY_SAVED_COOKIES, legacyPrefsName = "app_network_cookies", legacyKey = KEY_SAVED_COOKIES)
+
+    fun setSavedCookies(context: Context, cookies: String?) {
+        putSecret(context, KEY_SAVED_COOKIES, cookies)
+        context.applicationContext.getSharedPreferences("app_network_cookies", Context.MODE_PRIVATE)
+            .edit().remove(KEY_SAVED_COOKIES).apply()
+    }
+
+    /** Proactively migrates any plaintext secrets from legacy prefs on app startup. */
+    fun migrateLegacySecrets(context: Context) {
+        getAuthToken(context)
+        getSavedPassword(context)
+        getSavedCookies(context)
+    }
+
     fun clearAll(context: Context) {
         prefs(context).edit().clear().apply()
         context.applicationContext.getSharedPreferences("app_network_cookies", Context.MODE_PRIVATE)
-            .edit().remove("saved_cookies").apply()
+            .edit().remove(KEY_SAVED_COOKIES).apply()
         context.applicationContext.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
-            .edit().remove("saved_password").apply()
+            .edit()
+            .remove(KEY_SAVED_PASSWORD)
+            .remove(KEY_AUTH_TOKEN)
+            .apply()
     }
 }

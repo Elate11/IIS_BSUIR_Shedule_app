@@ -148,8 +148,7 @@ fun MinCustomizationView(
         paletteIndexToDelete = null
     }
 
-    if (paletteIndexToDelete != null) {
-        val targetIndex = paletteIndexToDelete!!
+    paletteIndexToDelete?.let { targetIndex ->
         val deleteDialogBg = if (MinTextPrimary.luminance() > 0.5f) AppleTokens.Tile2 else AppleTokens.CanvasWhite
 
         Dialog(onDismissRequest = { paletteIndexToDelete = null }) {
@@ -979,8 +978,10 @@ fun MinCustomizationView(
                 var showBtnBgPicker by remember { mutableStateOf(false) }
                 var showBtnTextPicker by remember { mutableStateOf(false) }
 
-                val previewBtnBg = if (btnColorsEnabled && btnBgOverride != null) btnBgOverride!! else currentAccent
-                val previewBtnText = if (btnColorsEnabled && btnTextOverride != null) btnTextOverride!! else {
+                val previewBtnBg = if (btnColorsEnabled) (btnBgOverride ?: currentAccent) else currentAccent
+                val previewBtnText = if (btnColorsEnabled) {
+                    btnTextOverride ?: if (previewBtnBg.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
+                } else {
                     if (previewBtnBg.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
                 }
 
@@ -1152,8 +1153,10 @@ fun MinCustomizationView(
                 var showInputTextPicker by remember { mutableStateOf(false) }
 
                 val defaultInputBg = if (isDarkTheme) Color(0xFF1C1D24) else Color(0xFFFFFFFF)
-                val previewInputBg = if (inputColorsEnabled && inputBgOverride != null) inputBgOverride!! else defaultInputBg
-                val previewInputText = if (inputColorsEnabled && inputTextOverride != null) inputTextOverride!! else {
+                val previewInputBg = if (inputColorsEnabled) (inputBgOverride ?: defaultInputBg) else defaultInputBg
+                val previewInputText = if (inputColorsEnabled) {
+                    inputTextOverride ?: if (previewInputBg.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
+                } else {
                     if (previewInputBg.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
                 }
 
@@ -1526,9 +1529,10 @@ fun MinCustomizationView(
                         }
                     }
 
-                    if (showVideoEditor && curVideoPath != null) {
+                    val videoPathForEditor = curVideoPath
+                    if (showVideoEditor && videoPathForEditor != null) {
                         BgVideoEditorDialog(
-                            sourcePath = curVideoPath!!,
+                            sourcePath = videoPathForEditor,
                             initialBrightness = vBrightness,
                             initialContrast = vContrast,
                             initialSaturation = vSaturation,
@@ -1647,10 +1651,10 @@ fun MinCustomizationView(
                         }
                     }
 
-                    if (editorSourcePath != null) {
+                    editorSourcePath?.let { safePhotoSource ->
                         val opaquePhotoEditorBg = if (isDarkTheme) Color(0xFF14151C) else Color(0xFFF6F7FA)
                         BgPhotoEditorDialog(
-                            sourceUriOrPath = editorSourcePath!!,
+                            sourceUriOrPath = safePhotoSource,
                             initialBrightness = curBrightness,
                             initialContrast = curContrast,
                             initialSaturation = curSaturation,
@@ -1886,10 +1890,10 @@ fun MinCustomizationView(
                 )
             }
 
-            if (widgetEditorSource != null) {
+            widgetEditorSource?.let { safeWidgetSource ->
                 val opaqueWidgetEditorBg = if (isDarkTheme) Color(0xFF14151C) else Color(0xFFF6F7FA)
                 BgPhotoEditorDialog(
-                    sourceUriOrPath = widgetEditorSource!!,
+                    sourceUriOrPath = safeWidgetSource,
                     initialBrightness = wBrightness,
                     initialContrast = wContrast,
                     initialSaturation = wSaturation,

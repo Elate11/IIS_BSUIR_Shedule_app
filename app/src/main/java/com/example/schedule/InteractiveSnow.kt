@@ -22,6 +22,9 @@ import androidx.compose.ui.input.pointer.positionChange
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -582,7 +585,8 @@ private fun rememberFullGravityVector(
     val gravityState = remember { mutableStateOf(0f to 1f) }
     val shakeCallback by rememberUpdatedState(onShake)
 
-    DisposableEffect(enabled, context) {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(enabled, context, lifecycleOwner) {
         if (!enabled) {
             gravityState.value = 0f to 1f
             return@DisposableEffect onDispose {}
@@ -602,6 +606,7 @@ private fun rememberFullGravityVector(
         var smoothGx = 0f
         var smoothGy = 1f
         var lastShakeMs = 0L
+        var isRegistered = false
 
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent?) {
@@ -644,16 +649,41 @@ private fun rememberFullGravityVector(
             override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
         }
 
-        try {
-            sensorManager.registerListener(listener, accel, SensorManager.SENSOR_DELAY_GAME)
-        } catch (_: Throwable) {
+        fun registerSensor() {
+            if (!isRegistered) {
+                try {
+                    sensorManager.registerListener(listener, accel, SensorManager.SENSOR_DELAY_GAME)
+                    isRegistered = true
+                } catch (_: Throwable) {
+                }
+            }
+        }
+
+        fun unregisterSensor() {
+            if (isRegistered) {
+                try {
+                    sensorManager.unregisterListener(listener)
+                } catch (_: Throwable) {
+                }
+                isRegistered = false
+            }
+        }
+
+        val lifecycleObserver = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_RESUME -> registerSensor()
+                Lifecycle.Event.ON_PAUSE -> unregisterSensor()
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(lifecycleObserver)
+        if (lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+            registerSensor()
         }
 
         onDispose {
-            try {
-                sensorManager.unregisterListener(listener)
-            } catch (_: Throwable) {
-            }
+            lifecycleOwner.lifecycle.removeObserver(lifecycleObserver)
+            unregisterSensor()
         }
     }
 
