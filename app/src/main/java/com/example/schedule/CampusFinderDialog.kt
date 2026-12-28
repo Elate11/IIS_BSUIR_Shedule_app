@@ -498,9 +498,39 @@ fun CampusFinderScreen(
                                             .background(elevatedBg)
                                             .border(1.dp, hairline, RoundedCornerShape(18.dp))
                                     ) {
+                                        val isLargeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.35f
                                         todayLessons.forEachIndexed { idx, l ->
                                             val aud = l.auditories?.joinToString(", ").orEmpty().ifBlank { "—" }
                                             val grps = l.studentGroups?.mapNotNull { it.name }?.joinToString(", ").orEmpty()
+                                            if (isLargeFont) {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .padding(horizontal = 16.dp, vertical = 12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                                                    androidx.compose.foundation.layout.FlowRow(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                    ) {
+                                                        Text("${l.startLessonTime.orEmpty()}–${l.endLessonTime.orEmpty()}", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary)
+                                                        Text(aud, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MinAccent)
+                                                    }
+                                                    Text(
+                                                        "${l.subject.orEmpty()} ${l.lessonTypeAbbrev.orEmpty()}".trim(),
+                                                        fontSize = 14.5.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        color = MinTextPrimary,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    if (grps.isNotBlank()) {
+                                                        Text(grps, fontSize = 12.sp, color = MinTextSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                                                    }
+                                                }
+                                            } else {
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -525,6 +555,7 @@ fun CampusFinderScreen(
                                                     }
                                                 }
                                                 Text(aud, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MinAccent)
+                                            }
                                             }
                                             if (idx < todayLessons.lastIndex) {
                                                 HorizontalDivider(color = hairline, thickness = 0.5.dp, modifier = Modifier.padding(horizontal = 16.dp))
@@ -816,8 +847,38 @@ fun CampusFinderScreen(
                                             .background(elevatedBg)
                                             .border(1.dp, hairline, RoundedCornerShape(16.dp))
                                     ) {
+                                        val isLargeFontRooms = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.35f
                                         busyRooms.forEachIndexed { idx, r ->
                                             val active = r.activeSlot ?: return@forEachIndexed
+                                            if (isLargeFontRooms) {
+                                                Column(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clickable {
+                                                            AppHapticManager.playClick()
+                                                            selectedRoom = r
+                                                        }
+                                                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                                ) {
+                                                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                                                    androidx.compose.foundation.layout.FlowRow(
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                                                    ) {
+                                                        Text(r.auditory, fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary)
+                                                        Text("до ${active.end}", fontSize = 12.5.sp, color = MinTextSecondary)
+                                                    }
+                                                    Text(
+                                                        "${active.subject} ${active.type}".trim(),
+                                                        fontSize = 14.sp,
+                                                        color = MinTextSecondary,
+                                                        maxLines = 2,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            } else {
                                             Row(
                                                 modifier = Modifier
                                                     .fillMaxWidth()
@@ -851,6 +912,7 @@ fun CampusFinderScreen(
                                                     fontSize = 12.5.sp,
                                                     color = MinTextSecondary
                                                 )
+                                            }
                                             }
                                             if (idx < busyRooms.lastIndex) {
                                                 HorizontalDivider(color = hairline, thickness = 0.5.dp, modifier = Modifier.padding(horizontal = 14.dp))

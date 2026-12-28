@@ -535,10 +535,11 @@ fun MinStudyCertificatesAndSheetsScreen(
                             .padding(vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 if (cert.number > 0) "Справка №${cert.number}" else "Заявка на справку",
@@ -657,10 +658,11 @@ fun MinStudyCertificatesAndSheetsScreen(
                             .padding(vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 "${ms.subjectName}${if (ms.subjectType.isNotBlank()) " (${ms.subjectType})" else ""}",
@@ -675,9 +677,11 @@ fun MinStudyCertificatesAndSheetsScreen(
                             Text("Преподаватель: ${ms.employeeFio}", fontSize = 14.sp, color = MinTextPrimary)
                         }
 
-                        Row(
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 buildString {
@@ -2046,10 +2050,11 @@ fun MinDormitoryAndPrivilegesScreen(
                             .padding(vertical = 10.dp),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Row(
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 if (d.number != null) "Заявление №${d.number}" else "Заявление на заселение",
@@ -2286,17 +2291,17 @@ fun MinPenaltiesAndIncentivesScreen(
                         .padding(vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Row(
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             p.reason.ifBlank { p.type },
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = MinTextPrimary,
-                            modifier = Modifier.weight(1f)
+                            color = MinTextPrimary
                         )
                         if (p.status.isNotBlank()) {
                             Text(p.status, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = badgeColor)

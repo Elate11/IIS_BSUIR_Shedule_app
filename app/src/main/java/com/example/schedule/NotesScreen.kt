@@ -1553,18 +1553,25 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                 .padding(horizontal = if (isGridMode) 14.dp else 4.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(dotColor))
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(
-                    text = note.subject,
-                    color = MinTextSecondary,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f, fill = false)
-                )
+            androidx.compose.foundation.layout.FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Box(modifier = Modifier.size(8.dp).clip(CircleShape).background(dotColor))
+                    Text(
+                        text = note.subject,
+                        color = MinTextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        maxLines = 1,
+                        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis
+                    )
+                }
                 val inferredType = inferNoteLessonType(note)
                 if (inferredType.isNotBlank()) {
                     val badgeColor = when (inferredType) {
@@ -1573,7 +1580,6 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                         "ПЗ" -> Color(0xFFFF9500)
                         else -> MinAccent
                     }
-                    Spacer(modifier = Modifier.width(6.dp))
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(4.dp))
@@ -1590,21 +1596,23 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                     }
                 }
                 Text(
-                    text = "  ·  " + (if (note.time != null) "${note.date} ${note.time}" else note.date),
+                    text = if (note.time != null) "${note.date} ${note.time}" else note.date,
                     color = MinTextSecondary.copy(alpha = 0.7f),
                     fontSize = 12.sp,
                     maxLines = 1
                 )
-                Spacer(modifier = Modifier.weight(1f))
-                if (note.isPinned) Icon(Icons.Outlined.PushPin, null, tint = Color(0xFFFF9500), modifier = Modifier.size(14.dp))
-                if (note.isEvent) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Icon(Icons.Outlined.NotificationsActive, null, tint = Color(0xFFFFB800), modifier = Modifier.size(14.dp))
-                }
-                if (noteAttachments.isNotEmpty()) {
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Icon(Icons.Outlined.AttachFile, null, tint = MinTextSecondary, modifier = Modifier.size(14.dp))
-                    Text("${noteAttachments.size}", color = MinTextSecondary, fontSize = 12.sp)
+                if (note.isPinned || note.isEvent || noteAttachments.isNotEmpty()) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        if (note.isPinned) Icon(Icons.Outlined.PushPin, null, tint = Color(0xFFFF9500), modifier = Modifier.size(14.dp))
+                        if (note.isEvent) Icon(Icons.Outlined.NotificationsActive, null, tint = Color(0xFFFFB800), modifier = Modifier.size(14.dp))
+                        if (noteAttachments.isNotEmpty()) {
+                            Icon(Icons.Outlined.AttachFile, null, tint = MinTextSecondary, modifier = Modifier.size(14.dp))
+                            Text("${noteAttachments.size}", color = MinTextSecondary, fontSize = 12.sp)
+                        }
+                    }
                 }
             }
             Text(
@@ -1744,9 +1752,9 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        androidx.compose.foundation.layout.FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
                             modifier = Modifier.weight(1f)
                         ) {
                             Text(
@@ -1760,7 +1768,7 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = if (selectedSubject == "Все") MinTextPrimary else MinAccent,
-                                maxLines = 1,
+                                maxLines = 2,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }

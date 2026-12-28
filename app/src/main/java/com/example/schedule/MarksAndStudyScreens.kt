@@ -1670,10 +1670,11 @@ fun MinMarksScreen(
                         // Middle row: Lab Progress Scale (if subject has labs)
                         if (subj.hasLabs) {
                             androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(10.dp))
-                            androidx.compose.foundation.layout.Row(
+                            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                            androidx.compose.foundation.layout.FlowRow(
                                 modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
-                                verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
-                                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
+                                horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+                                verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)
                             ) {
                                 androidx.compose.material3.Text(
                                     text = "Лабораторные: ${subj.submittedLabs} из ${subj.totalLabs} сдано",
@@ -2481,13 +2482,14 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
                     androidx.compose.foundation.layout.Box(
                         modifier = androidx.compose.ui.Modifier
                             .fillMaxWidth()
-                            .height(44.dp)
+                            .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(currentAccent)
                             .clickable {
                                 AppHapticManager.playClick()
                                 showOrviDialog = true
-                            },
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
                         contentAlignment = androidx.compose.ui.Alignment.Center
                     ) {
                         androidx.compose.foundation.layout.Row(
@@ -3984,7 +3986,7 @@ fun MinGroupScreen(
                         fontSize = 14.sp,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
                         color = if (student.isCurrentUser) currentAccent else MinTextSecondary.copy(alpha = 0.5f),
-                        modifier = androidx.compose.ui.Modifier.width(28.dp),
+                        modifier = androidx.compose.ui.Modifier.widthIn(min = 28.dp).padding(end = 6.dp),
                         fontFamily = if (isTechno) vt323FontFamily else null
                     )
 
@@ -3992,8 +3994,10 @@ fun MinGroupScreen(
                     androidx.compose.foundation.layout.Column(
                         modifier = androidx.compose.ui.Modifier.weight(1f)
                     ) {
-                        androidx.compose.foundation.layout.Row(
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                        androidx.compose.foundation.layout.FlowRow(
+                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)
                         ) {
                             androidx.compose.material3.Text(
                                 student.fio,
@@ -4003,7 +4007,6 @@ fun MinGroupScreen(
                                 fontFamily = if (isTechno) vt323FontFamily else null
                             )
                             if (student.isCurrentUser) {
-                                androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.width(8.dp))
                                 androidx.compose.foundation.layout.Box(
                                     modifier = androidx.compose.ui.Modifier
                                         .clip(androidx.compose.foundation.shape.RoundedCornerShape(6.dp))
@@ -4604,10 +4607,11 @@ fun MinGradebookScreen(
                         else Color(0xFFB71C1C)
                     }
                     Column(modifier = Modifier.fillMaxWidth()) {
-                        Row(
+                        @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                        androidx.compose.foundation.layout.FlowRow(
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 "Общий средний балл",
@@ -4678,10 +4682,11 @@ fun MinGradebookScreen(
                             val avgColor = if (isDarkTheme) { if (average >= 8) androidx.compose.ui.graphics.Color(0xFF4CC38A) else if (average >= 6) androidx.compose.ui.graphics.Color(0xFFFF9800) else androidx.compose.ui.graphics.Color(0xFFF44336) } else { if (average >= 8) androidx.compose.ui.graphics.Color(0xFF2E7D32) else if (average >= 6) androidx.compose.ui.graphics.Color(0xFFE65100) else androidx.compose.ui.graphics.Color(0xFFB71C1C) }
 
                             androidx.compose.material3.HorizontalDivider(color = MinBorder.copy(alpha = 0.5f), thickness = 1.dp, modifier = Modifier.padding(vertical = 12.dp))
-                            Row(
+                            @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                            androidx.compose.foundation.layout.FlowRow(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text("Средний балл", fontSize = 18.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold, color = MinTextPrimary)
                                 Text(String.format(java.util.Locale.US, "%.2f", average), fontSize = 22.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = avgColor)

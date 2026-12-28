@@ -1190,11 +1190,12 @@ fun MinNotificationsScreen(
                         .padding(vertical = 8.dp),
                     verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp)
                 ) {
-                    // Top Row: Type Pill & Date
-                    androidx.compose.foundation.layout.Row(
+                    // Top Row: Type Pill & Date (wraps on large font)
+                    @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                    androidx.compose.foundation.layout.FlowRow(
                         modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
                         horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
-                        verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                        verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)
                     ) {
                         androidx.compose.material3.Text(
                             typeLabel,

@@ -90,6 +90,8 @@ fun CustomizationClusterCard(
 
             Spacer(modifier = Modifier.width(12.dp))
 
+            val isLargeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.35f
+
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
@@ -107,9 +109,25 @@ fun CustomizationClusterCard(
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
+                if (isLargeFont && !badgeText.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(accentColor.copy(alpha = 0.18f))
+                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                    ) {
+                        Text(
+                            text = badgeText,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = accentColor
+                        )
+                    }
+                }
             }
 
-            if (!badgeText.isNullOrBlank()) {
+            if (!isLargeFont && !badgeText.isNullOrBlank()) {
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier

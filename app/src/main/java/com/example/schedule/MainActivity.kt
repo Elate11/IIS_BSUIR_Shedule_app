@@ -2581,6 +2581,7 @@ fun ProfileSection(title: String, cardBg: Color, textSecondary: Color, content: 
 
 @Composable
 fun ProfileRow(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, divider: Color, textPrimary: Color, textSecondary: Color, isLast: Boolean = false, value: String? = null, onClick: () -> Unit) {
+    val isLargeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.35f
     Column {
         Row(
             modifier = Modifier
@@ -2597,11 +2598,19 @@ fun ProfileRow(label: String, icon: androidx.compose.ui.graphics.vector.ImageVec
                 Icon(icon, contentDescription = null, tint = textSecondary, modifier = Modifier.size(20.dp))
             }
             Spacer(modifier = Modifier.width(12.dp))
-            Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            if (value != null) {
-                Spacer(modifier = Modifier.width(8.dp))
-                Text(value, fontSize = 15.sp, color = textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 130.dp))
-                Spacer(modifier = Modifier.width(6.dp))
+            if (isLargeFont && value != null) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(value, fontSize = 14.sp, color = textSecondary, maxLines = 2, overflow = TextOverflow.Ellipsis)
+                }
+            } else {
+                Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+                if (value != null) {
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text(value, fontSize = 15.sp, color = textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 130.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                }
             }
             Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = null, tint = textSecondary.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
         }

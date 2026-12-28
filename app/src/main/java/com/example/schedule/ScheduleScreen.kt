@@ -1720,9 +1720,10 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
 
                 if (!isSessionMode) {
                     Spacer(modifier = Modifier.height(14.dp))
-                    Row(
+                    androidx.compose.foundation.layout.FlowRow(
                         modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         val chipSelectedFg = if (MinAccent.luminance() > 0.65f) Color(0xFF1D1D1F) else Color.White
                         listOf(0 to "Все", 1 to "1 подгр.", 2 to "2 подгр.").forEach { (sg, label) ->
@@ -1983,33 +1984,68 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             }
                         }
                         is FullWeeklyRow.DayHeader -> {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(top = 8.dp, bottom = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Text(
-                                    text = "${row.dayTitle} · ${row.weekNum} нед.",
-                                    fontSize = if (styleType == StyleType.Techno) 20.sp else 17.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else if (row.isTodayDay) MinAccent else MinTextPrimary,
-                                    fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null
-                                )
-                                if (row.isTodayDay) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(AppleTokens.RadiusPill))
-                                            .background(MinAccent.copy(alpha = if (isDarkTheme) 0.18f else 0.12f))
-                                            .padding(horizontal = 8.dp, vertical = 2.dp)
-                                    ) {
-                                        Text(
-                                            text = "Сегодня",
-                                            fontSize = 11.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = MinAccent
-                                        )
+                            val isLargeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.30f
+                            if (isLargeFont) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 8.dp, bottom = 2.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "${row.dayTitle} · ${row.weekNum} нед.",
+                                        fontSize = if (styleType == StyleType.Techno) 20.sp else 17.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else if (row.isTodayDay) MinAccent else MinTextPrimary,
+                                        fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null
+                                    )
+                                    if (row.isTodayDay) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(AppleTokens.RadiusPill))
+                                                .background(MinAccent.copy(alpha = if (isDarkTheme) 0.18f else 0.12f))
+                                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = "Сегодня",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MinAccent
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                androidx.compose.foundation.layout.FlowRow(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 8.dp, bottom = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Text(
+                                        text = "${row.dayTitle} · ${row.weekNum} нед.",
+                                        fontSize = if (styleType == StyleType.Techno) 20.sp else 17.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else if (row.isTodayDay) MinAccent else MinTextPrimary,
+                                        fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null,
+                                        modifier = Modifier.align(Alignment.CenterVertically)
+                                    )
+                                    if (row.isTodayDay) {
+                                        Box(
+                                            modifier = Modifier
+                                                .align(Alignment.CenterVertically)
+                                                .clip(RoundedCornerShape(AppleTokens.RadiusPill))
+                                                .background(MinAccent.copy(alpha = if (isDarkTheme) 0.18f else 0.12f))
+                                                .padding(horizontal = 8.dp, vertical = 2.dp)
+                                        ) {
+                                            Text(
+                                                text = "Сегодня",
+                                                fontSize = 11.sp,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MinAccent
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -2112,33 +2148,68 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                         }
                     }
                     is WeeklyScheduleRow.DayHeader -> {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(top = 8.dp, bottom = 2.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = row.headerTitle,
-                                fontSize = if (styleType == StyleType.Techno) 20.sp else 17.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else if (row.isToday) MinAccent else MinTextPrimary,
-                                fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null
-                            )
-                            if (row.isToday) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(AppleTokens.RadiusPill))
-                                        .background(MinAccent.copy(alpha = if (isDarkTheme) 0.18f else 0.12f))
-                                        .padding(horizontal = 8.dp, vertical = 2.dp)
-                                ) {
-                                    Text(
-                                        text = "Сегодня",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MinAccent
-                                    )
+                        val isLargeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.30f
+                        if (isLargeFont) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp, bottom = 2.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = row.headerTitle,
+                                    fontSize = if (styleType == StyleType.Techno) 20.sp else 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else if (row.isToday) MinAccent else MinTextPrimary,
+                                    fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null
+                                )
+                                if (row.isToday) {
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(AppleTokens.RadiusPill))
+                                            .background(MinAccent.copy(alpha = if (isDarkTheme) 0.18f else 0.12f))
+                                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Сегодня",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MinAccent
+                                        )
+                                    }
+                                }
+                            }
+                        } else {
+                            androidx.compose.foundation.layout.FlowRow(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 8.dp, bottom = 2.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = row.headerTitle,
+                                    fontSize = if (styleType == StyleType.Techno) 20.sp else 17.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else if (row.isToday) MinAccent else MinTextPrimary,
+                                    fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null,
+                                    modifier = Modifier.align(Alignment.CenterVertically)
+                                )
+                                if (row.isToday) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.CenterVertically)
+                                            .clip(RoundedCornerShape(AppleTokens.RadiusPill))
+                                            .background(MinAccent.copy(alpha = if (isDarkTheme) 0.18f else 0.12f))
+                                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                                    ) {
+                                        Text(
+                                            text = "Сегодня",
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MinAccent
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -3441,6 +3512,8 @@ fun MinLessonCard(
         label = "lessonCardScale"
     )
 
+    val isLargeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.35f
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -3461,7 +3534,133 @@ fun MinLessonCard(
             )
             .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
+        val displayTitle = if (lesson.subgroup != 0) "${lesson.title} (${lesson.subgroup} п.)" else lesson.title
+        val teacherDisplayName = remember(lesson.teacherName, lesson.teacherFullName) {
+            val src = if (lesson.teacherFullName.isNotBlank()) lesson.teacherFullName else lesson.teacherName
+            val parts = src.split(" ").filter { it.isNotBlank() }
+            if (parts.size >= 3) {
+                val fInit = parts[1].firstOrNull()?.let { "$it." } ?: ""
+                val mInit = parts[2].firstOrNull()?.let { "$it." } ?: ""
+                "${parts[0]} $fInit $mInit".trim()
+            } else if (parts.size == 2) {
+                val fInit = parts[1].firstOrNull()?.let { "$it." } ?: ""
+                "${parts[0]} $fInit".trim()
+            } else {
+                src
+            }
+        }
+        val cleanAuditory = remember(lesson.auditory, lesson.title, lesson.lessonType) {
+            val raw = lesson.auditory.trim()
+            when {
+                raw.isNotBlank() -> raw.replace(Regex("^(ауд\\.?\\s*|aud\\.?\\s*)", RegexOption.IGNORE_CASE), "").trim()
+                lesson.title.contains("Физ", ignoreCase = true) || lesson.lessonType.contains("Физ", ignoreCase = true) -> "спортзал"
+                else -> "—"
+            }
+        }
+        val lessonTypeBadge = when {
+            lesson.lessonType.contains("ЛК", ignoreCase = true) -> "ЛК"
+            lesson.lessonType.contains("ПЗ", ignoreCase = true) -> "ПЗ"
+            lesson.lessonType.contains("ЛР", ignoreCase = true) -> "ЛР"
+            lesson.lessonType.contains("Экзамен", ignoreCase = true) -> "ЭКЗ"
+            lesson.lessonType.contains("Консультац", ignoreCase = true) -> "КОНС"
+            lesson.lessonType.contains("Зачет", ignoreCase = true) || lesson.lessonType.contains("Зачёт", ignoreCase = true) -> "ЗАЧ"
+            else -> lesson.lessonType.take(3)
+        }
+        val (badgeBg, badgeText) = when (lessonTypeBadge.uppercase()) {
+            "ЛК" -> if (isDarkTheme) Color(0xFF1E4620).copy(alpha = 0.85f) to Color(0xFF4ADE80) else Color(0xFFDCFCE7) to Color(0xFF15803D)
+            "ЛР" -> if (isDarkTheme) Color(0xFF5C2B0A).copy(alpha = 0.85f) to Color(0xFFFB923C) else Color(0xFFFFEDD5) to Color(0xFFC2410C)
+            "ПЗ" -> if (isDarkTheme) Color(0xFF3B1E54).copy(alpha = 0.85f) to Color(0xFFC084FC) else Color(0xFFF3E8FF) to Color(0xFF7E22CE)
+            "ЭКЗ" -> if (isDarkTheme) Color(0xFFFF453A).copy(alpha = 0.20f) to Color(0xFFFF6961) else Color(0xFFFF3B30).copy(alpha = 0.12f) to Color(0xFFD70015)
+            "КОНС" -> if (isDarkTheme) Color(0xFF0A84FF).copy(alpha = 0.20f) to Color(0xFF64D2FF) else Color(0xFF007AFF).copy(alpha = 0.12f) to Color(0xFF0066CC)
+            "ЗАЧ" -> if (isDarkTheme) Color(0xFFFF9F0A).copy(alpha = 0.20f) to Color(0xFFFFB340) else Color(0xFFFF9500).copy(alpha = 0.12f) to Color(0xFFC97800)
+            else -> if (lesson.isActive) MinAccent to MinCardBg else MinCardBg to MinTextSecondary
+        }
+
         Column(modifier = Modifier.fillMaxWidth()) {
+            if (isLargeFont) {
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                androidx.compose.foundation.layout.FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val timeLabel = if (lesson.endTime.isNotBlank()) "${lesson.startTime.ifBlank { "—" }}–${lesson.endTime}" else lesson.startTime.ifBlank { "—" }
+                    Text(
+                        text = timeLabel,
+                        fontSize = 14.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (isTechno) technoAccent else if (lesson.isActive) MinAccent else MinTextPrimary,
+                        fontFamily = monoFont,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.align(Alignment.CenterVertically)
+                    )
+                    if (lessonTypeBadge.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterVertically)
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(badgeBg)
+                                .border(
+                                    1.dp,
+                                    if (lessonTypeBadge.uppercase() in listOf("ЛК", "ЛР", "ПЗ", "ЭКЗ", "КОНС", "ЗАЧ")) badgeText.copy(alpha = 0.35f)
+                                    else if (lesson.isActive) Color.Transparent else MinBorder,
+                                    RoundedCornerShape(6.dp)
+                                )
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = lessonTypeBadge,
+                                style = AppleTypography.finePrint().copy(fontSize = 11.sp, fontWeight = FontWeight.Bold),
+                                color = badgeText,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                    if (cleanAuditory.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .align(Alignment.CenterVertically)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(MinCardBg)
+                                .border(1.dp, MinBorder, RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp, vertical = 3.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = cleanAuditory,
+                                fontSize = 12.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = if (isTechno) technoAccent else MinTextPrimary,
+                                fontFamily = monoFont,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = displayTitle,
+                    style = AppleTypography.bodyStrong().copy(fontSize = 16.sp, fontWeight = FontWeight.Medium),
+                    color = if (isTechno) technoAccent else MinTextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (teacherDisplayName.isNotBlank()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = teacherDisplayName,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = if (isTechno) technoAccent.copy(alpha = 0.8f) else MinTextSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically
@@ -3497,52 +3696,8 @@ fun MinLessonCard(
 
             Spacer(modifier = Modifier.width(12.dp))
 
-            // 2. Pill / Indicator for Lesson Type with custom type colors:
-            // ЛК -> зеленый, ЛР -> оранжевый, ПЗ -> фиолетовый
-            val lessonTypeBadge = when {
-                lesson.lessonType.contains("ЛК", ignoreCase = true) -> "ЛК"
-                lesson.lessonType.contains("ПЗ", ignoreCase = true) -> "ПЗ"
-                lesson.lessonType.contains("ЛР", ignoreCase = true) -> "ЛР"
-                lesson.lessonType.contains("Экзамен", ignoreCase = true) -> "ЭКЗ"
-                lesson.lessonType.contains("Консультац", ignoreCase = true) -> "КОНС"
-                lesson.lessonType.contains("Зачет", ignoreCase = true) || lesson.lessonType.contains("Зачёт", ignoreCase = true) -> "ЗАЧ"
-                else -> lesson.lessonType.take(3)
-            }
+            // 2. Pill / Indicator for Lesson Type
             if (lessonTypeBadge.isNotBlank()) {
-                val (badgeBg, badgeText) = when (lessonTypeBadge.uppercase()) {
-                    "ЛК" -> {
-                        // Зеленый фон
-                        if (isDarkTheme) Color(0xFF1E4620).copy(alpha = 0.85f) to Color(0xFF4ADE80)
-                        else Color(0xFFDCFCE7) to Color(0xFF15803D)
-                    }
-                    "ЛР" -> {
-                        // Оранжевый фон
-                        if (isDarkTheme) Color(0xFF5C2B0A).copy(alpha = 0.85f) to Color(0xFFFB923C)
-                        else Color(0xFFFFEDD5) to Color(0xFFC2410C)
-                    }
-                    "ПЗ" -> {
-                        // Фиолетовый фон
-                        if (isDarkTheme) Color(0xFF3B1E54).copy(alpha = 0.85f) to Color(0xFFC084FC)
-                        else Color(0xFFF3E8FF) to Color(0xFF7E22CE)
-                    }
-                    "ЭКЗ" -> {
-                        if (isDarkTheme) Color(0xFFFF453A).copy(alpha = 0.20f) to Color(0xFFFF6961)
-                        else Color(0xFFFF3B30).copy(alpha = 0.12f) to Color(0xFFD70015)
-                    }
-                    "КОНС" -> {
-                        if (isDarkTheme) Color(0xFF0A84FF).copy(alpha = 0.20f) to Color(0xFF64D2FF)
-                        else Color(0xFF007AFF).copy(alpha = 0.12f) to Color(0xFF0066CC)
-                    }
-                    "ЗАЧ" -> {
-                        if (isDarkTheme) Color(0xFFFF9F0A).copy(alpha = 0.20f) to Color(0xFFFFB340)
-                        else Color(0xFFFF9500).copy(alpha = 0.12f) to Color(0xFFC97800)
-                    }
-                    else -> {
-                        if (lesson.isActive) MinAccent to MinCardBg
-                        else MinCardBg to MinTextSecondary
-                    }
-                }
-
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(6.dp))
@@ -3577,7 +3732,6 @@ fun MinLessonCard(
                     .fillMaxHeight(),
                 verticalArrangement = Arrangement.Center
             ) {
-                val displayTitle = if (lesson.subgroup != 0) "${lesson.title} (${lesson.subgroup} п.)" else lesson.title
                 Text(
                     text = displayTitle,
                     style = AppleTypography.bodyStrong().copy(
@@ -3590,27 +3744,10 @@ fun MinLessonCard(
                     overflow = TextOverflow.Ellipsis
                 )
 
-                val teacherDisplayName = remember(lesson.teacherName, lesson.teacherFullName) {
-                    val src = if (lesson.teacherFullName.isNotBlank()) lesson.teacherFullName else lesson.teacherName
-                    val parts = src.split(" ").filter { it.isNotBlank() }
-                    if (parts.size >= 3) {
-                        val fInit = parts[1].firstOrNull()?.let { "$it." } ?: ""
-                        val mInit = parts[2].firstOrNull()?.let { "$it." } ?: ""
-                        "${parts[0]} $fInit $mInit".trim()
-                    } else if (parts.size == 2) {
-                        val fInit = parts[1].firstOrNull()?.let { "$it." } ?: ""
-                        "${parts[0]} $fInit".trim()
-                    } else {
-                        src
-                    }
-                }
-
-                val line2Text = teacherDisplayName
-
-                if (line2Text.isNotBlank()) {
+                if (teacherDisplayName.isNotBlank()) {
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = line2Text,
+                        text = teacherDisplayName,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Normal,
                         color = if (isTechno) technoAccent.copy(alpha = 0.8f) else MinTextSecondary,
@@ -3619,20 +3756,9 @@ fun MinLessonCard(
                         overflow = TextOverflow.Ellipsis
                     )
                 }
-
             }
 
             // 4. Auditory chip (without "ауд.")
-            val cleanAuditory = remember(lesson.auditory, lesson.title, lesson.lessonType) {
-                val raw = lesson.auditory.trim()
-                when {
-                    raw.isNotBlank() -> {
-                        raw.replace(Regex("^(ауд\\.?\\s*|aud\\.?\\s*)", RegexOption.IGNORE_CASE), "").trim()
-                    }
-                    lesson.title.contains("Физ", ignoreCase = true) || lesson.lessonType.contains("Физ", ignoreCase = true) -> "спортзал"
-                    else -> "—"
-                }
-            }
             if (cleanAuditory.isNotBlank()) {
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(
@@ -3655,6 +3781,7 @@ fun MinLessonCard(
                 }
             }
         }
+            }
 
             val isInfoLesson = lesson.isAnnouncement || lesson.lessonType.equals("Инфо", ignoreCase = true)
             if (showInlineProgress && lesson.isActive && !isExamOrConsultation(lesson) && !isInfoLesson) {
@@ -3982,6 +4109,92 @@ fun SessionExamCard(
 
         Spacer(modifier = Modifier.height(6.dp))
 
+        val isExamLargeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.35f
+        val examDisplayTitle = if (exam.subgroup != 0) "${exam.title} (${exam.subgroup} п.)" else exam.title
+        val cleanExamAuditory = remember(exam.auditory, exam.title, exam.lessonType) {
+            val raw = exam.auditory.trim()
+            when {
+                raw.isNotBlank() -> raw.replace(Regex("^(ауд\\.?\\s*|aud\\.?\\s*)", RegexOption.IGNORE_CASE), "").trim()
+                exam.title.contains("Физ", ignoreCase = true) || exam.lessonType.contains("Физ", ignoreCase = true) -> "спортзал"
+                else -> "—"
+            }
+        }
+
+        if (isExamLargeFont) {
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
+                androidx.compose.foundation.layout.FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    val timeStr = if (exam.endTime.isNotBlank()) "${exam.startTime.ifBlank { "—" }}–${exam.endTime}" else exam.startTime.ifBlank { "—" }
+                    Text(
+                        text = timeStr,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MinTextPrimary,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                    if (cleanExamAuditory.isNotBlank()) {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(AppleTokens.RadiusSm))
+                                .background(if (isDarkTheme) AppleTokens.Tile2 else AppleTokens.SurfacePearl)
+                                .padding(horizontal = 8.dp, vertical = 4.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = cleanExamAuditory,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MinTextPrimary,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                    }
+                }
+                Text(
+                    text = examDisplayTitle,
+                    style = AppleTypography.bodyStrong().copy(fontSize = 16.sp, fontWeight = FontWeight.Medium),
+                    color = MinTextPrimary,
+                    maxLines = 2,
+                    overflow = TextOverflow.Ellipsis
+                )
+                if (exam.teacherName.isNotBlank() || exam.teacherFullName.isNotBlank()) {
+                    val teacherDisplay = exam.teacherName.ifBlank { exam.teacherFullName }
+                    Text(
+                        text = teacherDisplay,
+                        style = AppleTypography.subheadline().copy(fontSize = 13.sp),
+                        color = MinTextSecondary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                            enabled = onTeacherClick != null && exam.teacherUrlId.isNotBlank(),
+                            onClick = {
+                                if (onTeacherClick != null && exam.teacherUrlId.isNotBlank()) {
+                                    AppHapticManager.playClick()
+                                    onTeacherClick(exam.teacherUrlId, exam.teacherFullName.ifBlank { exam.teacherName })
+                                }
+                            }
+                        )
+                    )
+                }
+                if (!exam.note.isNullOrBlank()) {
+                    Text(
+                        text = exam.note,
+                        fontSize = 11.5.sp,
+                        color = MinAccent,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        } else {
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
@@ -4020,9 +4233,8 @@ fun SessionExamCard(
                 modifier = Modifier.weight(1f),
                 verticalArrangement = Arrangement.Center
             ) {
-                val displayTitle = if (exam.subgroup != 0) "${exam.title} (${exam.subgroup} п.)" else exam.title
                 Text(
-                    text = displayTitle,
+                    text = examDisplayTitle,
                     style = AppleTypography.bodyStrong().copy(
                         fontSize = 16.sp,
                         fontWeight = FontWeight.Medium
@@ -4070,15 +4282,7 @@ fun SessionExamCard(
             }
 
             // 4. Auditory chip
-            val cleanAuditory = remember(exam.auditory, exam.title, exam.lessonType) {
-                val raw = exam.auditory.trim()
-                when {
-                    raw.isNotBlank() -> raw.replace(Regex("^(ауд\\.?\\s*|aud\\.?\\s*)", RegexOption.IGNORE_CASE), "").trim()
-                    exam.title.contains("Физ", ignoreCase = true) || exam.lessonType.contains("Физ", ignoreCase = true) -> "спортзал"
-                    else -> "—"
-                }
-            }
-            if (cleanAuditory.isNotBlank()) {
+            if (cleanExamAuditory.isNotBlank()) {
                 Spacer(modifier = Modifier.width(6.dp))
                 Box(
                     modifier = Modifier
@@ -4088,7 +4292,7 @@ fun SessionExamCard(
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
-                        text = cleanAuditory,
+                        text = cleanExamAuditory,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         color = MinTextPrimary,
@@ -4097,6 +4301,7 @@ fun SessionExamCard(
                     )
                 }
             }
+        }
         }
     }
 }
