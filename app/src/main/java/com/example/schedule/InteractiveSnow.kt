@@ -15,6 +15,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChange
@@ -90,9 +91,8 @@ private class OrganicSnowball(
     val glintAngle: FloatArray
     val glintDist: FloatArray
     val glintPhase: FloatArray
-    // Loose snow crumbs clinging along the outer silhouette edge
-    val rimAngle: FloatArray
-    val rimSize: FloatArray
+    // Pre-rendered photorealistic packed-snow sprite (192x192 ARGB_8888) for zero-allocation 60/120fps draw
+    val sprite: android.graphics.Bitmap
 
     init {
         val r = Random(seed)
@@ -123,15 +123,154 @@ private class OrganicSnowball(
         grainSize = FloatArray(grainCount) { 0.024f + r.nextFloat() * 0.045f }
         grainShade = FloatArray(grainCount) { (r.nextFloat() - 0.45f) * 2f }
 
-        val glintCount = 12
+        val glintCount = 10
         glintAngle = FloatArray(glintCount) { r.nextFloat() * 6.283185f }
         glintDist = FloatArray(glintCount) { sqrt(r.nextFloat()) * 0.72f }
         glintPhase = FloatArray(glintCount) { r.nextFloat() * 6.283185f }
 
         val rimCount = 24
-        rimAngle = FloatArray(rimCount) { (it.toFloat() / rimCount) * 6.283185f + (r.nextFloat() - 0.5f) * 0.18f }
-        rimSize = FloatArray(rimCount) { 0.035f + r.nextFloat() * 0.055f }
+        val rimAngle = FloatArray(rimCount) { (it.toFloat() / rimCount) * 6.283185f + (r.nextFloat() - 0.5f) * 0.18f }
+        val rimSize = FloatArray(rimCount) { 0.035f + r.nextFloat() * 0.055f }
+
+        sprite = bakeRealisticSnowballBitmap(
+            contourRadii = contourRadii,
+            bumpAngle = bumpAngle,
+            bumpDist = bumpDist,
+            bumpSize = bumpSize,
+            bumpIsHighlight = bumpIsHighlight,
+            grainAngle = grainAngle,
+            grainDist = grainDist,
+            grainSize = grainSize,
+            grainShade = grainShade,
+            rimAngle = rimAngle,
+            rimSize = rimSize
+        )
     }
+}
+
+private fun bakeRealisticSnowballBitmap(
+    contourRadii: FloatArray,
+    bumpAngle: FloatArray,
+    bumpDist: FloatArray,
+    bumpSize: FloatArray,
+    bumpIsHighlight: BooleanArray,
+    grainAngle: FloatArray,
+    grainDist: FloatArray,
+    grainSize: FloatArray,
+    grainShade: FloatArray,
+    rimAngle: FloatArray,
+    rimSize: FloatArray,
+    sizePx: Int = 192
+): android.graphics.Bitmap {
+    val bmp = android.graphics.Bitmap.createBitmap(sizePx, sizePx, android.graphics.Bitmap.Config.ARGB_8888)
+    val c = android.graphics.Canvas(bmp)
+    val cx = sizePx * 0.5f
+    val cy = sizePx * 0.5f
+    val r = sizePx * 0.42f
+    val paint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+
+    val pts = contourRadii.size
+    val stepA = (Math.PI.toFloat() * 2f) / pts
+    fun ptX(idx: Int): Float {
+        val j = ((idx % pts) + pts) % pts
+        return cx + cos(j * stepA) * r * contourRadii[j]
+    }
+    fun ptY(idx: Int): Float {
+        val j = ((idx % pts) + pts) % pts
+        return cy + sin(j * stepA) * r * contourRadii[j]
+    }
+    val path = android.graphics.Path()
+    path.moveTo((ptX(pts - 1) + ptX(0)) * 0.5f, (ptY(pts - 1) + ptY(0)) * 0.5f)
+    for (k in 0 until pts) {
+        val x0 = ptX(k); val y0 = ptY(k)
+        val x1 = ptX(k + 1); val y1 = ptY(k + 1)
+        path.quadTo(x0, y0, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f)
+    }
+    path.close()
+
+    // Base glacial subsurface volume gradient
+    paint.shader = android.graphics.RadialGradient(
+        cx - r * 0.34f, cy - r * 0.36f, r * 1.48f,
+        intArrayOf(0xFFFFFFFF.toInt(), 0xFFFAFCFF.toInt(), 0xFFEAF1F9.toInt(), 0xFFC8D8EB.toInt(), 0xFFB3C7DF.toInt()),
+        floatArrayOf(0f, 0.38f, 0.68f, 0.88f, 1f),
+        android.graphics.Shader.TileMode.CLAMP
+    )
+    c.drawPath(path, paint)
+
+    // Rim bounce light
+    paint.shader = android.graphics.RadialGradient(
+        cx - r * 0.12f, cy - r * 0.14f, r * 1.06f,
+        intArrayOf(0x00FFFFFF, 0x00FFFFFF, 0x6BE6F0FA.toInt(), 0x4DFFFFFF.toInt()),
+        floatArrayOf(0f, 0.72f, 0.94f, 1f),
+        android.graphics.Shader.TileMode.CLAMP
+    )
+    c.drawPath(path, paint)
+
+    // Hand-packed dimples & bumps
+    for (k in bumpAngle.indices) {
+        val a = bumpAngle[k]
+        val dist = r * bumpDist[k]
+        val br = r * bumpSize[k]
+        val bx = cx + cos(a) * dist
+        val by = cy + sin(a) * dist
+        val shAlpha = if (bumpIsHighlight[k]) 0x3D else 0x52
+        paint.shader = android.graphics.RadialGradient(
+            bx + br * 0.22f, by + br * 0.24f, br * 1.15f,
+            (shAlpha shl 24) or 0x9EB5D1, 0x009EB5D1,
+            android.graphics.Shader.TileMode.CLAMP
+        )
+        c.drawCircle(bx + br * 0.22f, by + br * 0.24f, br * 1.15f, paint)
+
+        val hiAlpha = if (bumpIsHighlight[k]) 0xB8 else 0x61
+        paint.shader = android.graphics.RadialGradient(
+            bx - br * 0.16f, by - br * 0.18f, br * 0.95f,
+            (hiAlpha shl 24) or 0xFFFFFF, 0x00FFFFFF,
+            android.graphics.Shader.TileMode.CLAMP
+        )
+        c.drawCircle(bx - br * 0.16f, by - br * 0.18f, br * 0.95f, paint)
+    }
+
+    // Fine snow-grain specks
+    paint.shader = null
+    for (k in grainAngle.indices) {
+        val a = grainAngle[k]
+        val dist = r * grainDist[k]
+        val gx = cx + cos(a) * dist
+        val gy = cy + sin(a) * dist
+        val gr = (r * grainSize[k]).coerceIn(1.2f, 4.5f)
+        val shade = grainShade[k]
+        paint.color = if (shade < 0f) {
+            val alpha = ((-shade * 0.34f).coerceIn(0.06f, 0.32f) * 255).toInt()
+            (alpha shl 24) or 0x8FA9C8
+        } else {
+            val alpha = ((shade * 0.68f).coerceIn(0.15f, 0.70f) * 255).toInt()
+            (alpha shl 24) or 0xFFFFFF
+        }
+        c.drawCircle(gx, gy, gr, paint)
+    }
+
+    // Powdery silhouette crumbs
+    for (k in rimAngle.indices) {
+        val a = rimAngle[k]
+        val contourIdx = ((k * pts) / rimAngle.size).coerceIn(0, pts - 1)
+        val edgeR = r * contourRadii[contourIdx]
+        val rx = cx + cos(a) * edgeR
+        val ry = cy + sin(a) * edgeR
+        val crumbR = (r * rimSize[k]).coerceIn(1.5f, 5.5f)
+        val lit = (-cos(a) * 0.65f - sin(a) * 0.75f).coerceIn(-1f, 1f)
+        paint.color = if (lit > -0.1f) 0xE0FAFDFE.toInt() else 0xE0D0DFEE.toInt()
+        c.drawCircle(rx, ry, crumbR, paint)
+    }
+
+    // Soft top-left diffuse sun highlight
+    paint.shader = android.graphics.RadialGradient(
+        cx - r * 0.30f, cy - r * 0.32f, r * 0.58f,
+        intArrayOf(0x8CFFFFFF.toInt(), 0x24FFFFFF.toInt(), 0x00FFFFFF),
+        floatArrayOf(0f, 0.55f, 1f),
+        android.graphics.Shader.TileMode.CLAMP
+    )
+    c.drawCircle(cx - r * 0.30f, cy - r * 0.32f, r * 0.58f, paint)
+    return bmp
 }
 
 private fun safeCoerce(value: Float, minVal: Float, maxVal: Float): Float {
@@ -145,7 +284,7 @@ private fun safeCoerce(value: Float, minVal: Float, maxVal: Float): Float {
  * has ZERO pointerInput and NEVER blocks any button (like "Сессия", bottom bar, cards, or sliders).
  */
 private object SnowPhysicsBridge {
-    const val DRIFT_COLS = 128
+    const val DRIFT_COLS = 64
     const val MAX_SNOWBALLS = 7
 
     val lock = Any()
@@ -940,6 +1079,15 @@ fun InteractiveSnowOverlay(
         }
     }
 
+    // Reusable zero-allocation drawing primitives for silky 60/120fps rendering
+    val backPath = remember { Path() }
+    val driftPath = remember { Path() }
+    val flakePaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
+    val bmpPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+    }
+    val dstRect = remember { android.graphics.RectF() }
+
     // PURELY VISUAL CANVAS — ZERO pointerInput, NEVER blocks ANY button (e.g. "Сессия")!
     Canvas(
         modifier = modifier
@@ -959,6 +1107,7 @@ fun InteractiveSnowOverlay(
         val dPx = this.density.coerceAtLeast(1f)
         val count = activeCount.coerceAtMost(flakes.size)
         val scaleFactor = currentScale
+        val nc = drawContext.canvas.nativeCanvas
 
         synchronized(SnowPhysicsBridge.lock) {
             val driftHeights = SnowPhysicsBridge.driftHeights
@@ -966,7 +1115,9 @@ fun InteractiveSnowOverlay(
             val snowballs = SnowPhysicsBridge.snowballs
             val particles = SnowPhysicsBridge.particles
 
-            // 1. Falling tiny white soft flakes
+            // 1. Falling tiny white soft flakes (direct nativeCanvas draw, zero allocations per frame)
+            val shadowRgb = if (isLightBackground) 0x1F2937 else 0x000000
+            val drawFlakeShadow = isLightBackground || isPhotoBackground
             for (i in 0 until count) {
                 val f = flakes[i]
                 if (renderBackFlakesOnly && f.depth >= 0.55f) continue
@@ -976,38 +1127,27 @@ fun InteractiveSnowOverlay(
                 val cy = f.y * h
                 if (cx < -20f || cx > w + 20f || cy < -20f || cy > h + 20f) continue
 
-                val r = (f.baseRadiusDp * dPx * scaleFactor).coerceAtLeast(0.75f)
-                val center = Offset(cx, cy)
+                val r = (f.baseRadiusDp * dPx * scaleFactor).coerceAtLeast(0.8f)
 
-                if (isLightBackground) {
-                    drawCircle(
-                        color = Color(0xFF1F2937).copy(alpha = f.alpha * 0.11f),
-                        radius = r * 1.25f,
-                        center = Offset(cx, cy + 0.45f * dPx)
-                    )
-                } else if (isPhotoBackground) {
-                    drawCircle(
-                        color = Color.Black.copy(alpha = f.alpha * 0.14f),
-                        radius = r * 1.25f,
-                        center = Offset(cx, cy + 0.5f * dPx)
-                    )
+                if (drawFlakeShadow) {
+                    val sa = ((f.alpha * 0.13f).coerceIn(0f, 1f) * 255f).toInt()
+                    flakePaint.color = (sa shl 24) or shadowRgb
+                    nc.drawCircle(cx, cy + 0.45f * dPx, r * 1.22f, flakePaint)
                 }
 
-                drawCircle(
-                    color = Color.White.copy(alpha = f.alpha * 0.22f),
-                    radius = r * 1.75f,
-                    center = center
-                )
-                drawCircle(
-                    color = Color.White.copy(alpha = f.alpha * 0.94f),
-                    radius = r * f.aspect,
-                    center = center
-                )
+                // Soft outer glow + crisp white core
+                val glowA = ((f.alpha * 0.22f).coerceIn(0f, 1f) * 255f).toInt()
+                flakePaint.color = (glowA shl 24) or 0xFFFFFF
+                nc.drawCircle(cx, cy, r * 1.65f, flakePaint)
+
+                val coreA = ((f.alpha * 0.94f).coerceIn(0f, 1f) * 255f).toInt()
+                flakePaint.color = (coreA shl 24) or 0xFFFFFF
+                nc.drawCircle(cx, cy, r * f.aspect, flakePaint)
             }
 
             if (renderBackFlakesOnly) return@Canvas
 
-            // 2. Pillowy two-layer snowbank along the bottom edge
+            // 2. Pillowy two-layer snowbank along the bottom edge (reused Paths)
             val colW = w / (driftCols - 1)
             var maxH = 0f
             for (i in 0 until driftCols) {
@@ -1015,7 +1155,7 @@ fun InteractiveSnowOverlay(
             }
 
             if (maxH > 0.6f) {
-                val backPath = Path()
+                backPath.rewind()
                 backPath.moveTo(0f, h)
                 backPath.lineTo(0f, h - backRidgeHeights[0])
                 for (i in 0 until driftCols - 1) {
@@ -1038,7 +1178,7 @@ fun InteractiveSnowOverlay(
                     }
                 )
 
-                val driftPath = Path()
+                driftPath.rewind()
                 driftPath.moveTo(0f, h)
                 driftPath.lineTo(0f, h - driftHeights[0])
                 for (i in 0 until driftCols - 1) {
@@ -1067,7 +1207,7 @@ fun InteractiveSnowOverlay(
                 )
             }
 
-            // 3. Photorealistic hand-packed snowballs (organic silhouette, subsurface cool shading, dimples, grain & ice glints)
+            // 3. Photorealistic hand-packed snowballs (pre-baked 192px sprite -> 1 drawBitmap per ball, 0 shader allocations!)
             for (i in snowballs.indices) {
                 val sb = snowballs[i]
                 val r = sb.radius.coerceAtLeast(3f)
@@ -1075,210 +1215,56 @@ fun InteractiveSnowOverlay(
                 val cy = sb.y
                 val rot = sb.angle
 
-                // 3a. Soft radial drop & contact ambient-occlusion shadow
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color(0xFF1A283B).copy(alpha = if (isLightBackground) 0.24f else 0.42f),
-                            Color(0xFF1A283B).copy(alpha = if (isLightBackground) 0.10f else 0.18f),
-                            Color.Transparent
-                        ),
-                        center = Offset(cx + r * 0.14f, cy + r * 0.26f),
-                        radius = (r * 1.24f).coerceAtLeast(3f)
-                    ),
-                    radius = (r * 1.24f).coerceAtLeast(3f),
-                    center = Offset(cx + r * 0.14f, cy + r * 0.26f)
-                )
+                // Soft contact shadow
+                val shA = if (isLightBackground) 0x24 else 0x44
+                flakePaint.color = (shA shl 24) or 0x1A283B
+                nc.drawCircle(cx + r * 0.12f, cy + r * 0.24f, r * 0.98f, flakePaint)
 
-                // 3b. Smooth organic bumpy packed-snow silhouette Path
-                val pts = sb.contourRadii.size
-                val contourPath = Path()
-                val stepA = (Math.PI.toFloat() * 2f) / pts
-                fun ptX(idx: Int): Float {
-                    val j = ((idx % pts) + pts) % pts
-                    val a = j * stepA + rot
-                    return cx + cos(a) * r * sb.contourRadii[j]
-                }
-                fun ptY(idx: Int): Float {
-                    val j = ((idx % pts) + pts) % pts
-                    val a = j * stepA + rot
-                    return cy + sin(a) * r * sb.contourRadii[j]
-                }
-                val startMidX = (ptX(pts - 1) + ptX(0)) * 0.5f
-                val startMidY = (ptY(pts - 1) + ptY(0)) * 0.5f
-                contourPath.moveTo(startMidX, startMidY)
-                for (k in 0 until pts) {
-                    val x0 = ptX(k)
-                    val y0 = ptY(k)
-                    val x1 = ptX(k + 1)
-                    val y1 = ptY(k + 1)
-                    contourPath.quadraticBezierTo(x0, y0, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f)
-                }
-                contourPath.close()
+                // Draw pre-baked photorealistic snowball bitmap (sprite radius = 0.42 * sizePx -> halfDraw = r / 0.84)
+                val halfDraw = r * 1.19f
+                dstRect.set(cx - halfDraw, cy - halfDraw, cx + halfDraw, cy + halfDraw)
+                val rotDeg = rot * (180f / Math.PI.toFloat())
+                nc.save()
+                nc.rotate(rotDeg, cx, cy)
+                nc.drawBitmap(sb.sprite, null, dstRect, bmpPaint)
+                nc.restore()
 
-                // 3c. Base spherical volume shading with cool glacial subsurface terminator
-                drawPath(
-                    path = contourPath,
-                    brush = Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color(0xFFFFFFFF),
-                            0.38f to Color(0xFFFAFCFF),
-                            0.68f to Color(0xFFEAF1F9),
-                            0.88f to Color(0xFFC8D8EB),
-                            1.0f to Color(0xFFB3C7DF)
-                        ),
-                        center = Offset(cx - r * 0.34f, cy - r * 0.36f),
-                        radius = (r * 1.48f).coerceAtLeast(3f)
-                    )
-                )
-
-                // 3d. Subtle cool sky-bounce rim light on lower-right edge (real snow scattering)
-                drawPath(
-                    path = contourPath,
-                    brush = Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color.Transparent,
-                            0.72f to Color.Transparent,
-                            0.94f to Color(0xFFE6F0FA).copy(alpha = 0.42f),
-                            1.0f to Color(0xFFFFFFFF).copy(alpha = 0.30f)
-                        ),
-                        center = Offset(cx - r * 0.12f, cy - r * 0.14f),
-                        radius = (r * 1.06f).coerceAtLeast(3f)
-                    )
-                )
-
-                // 3e. Hand-packed snow dimples & tactile clumps (each with shadow + lit ridge, rotating with ball)
-                for (k in sb.bumpAngle.indices) {
-                    val a = sb.bumpAngle[k] + rot
-                    val dist = r * sb.bumpDist[k]
-                    val br = (r * sb.bumpSize[k]).coerceAtLeast(1.4f)
-                    val bx = cx + cos(a) * dist
-                    val by = cy + sin(a) * dist
-                    // Directional shadow offset (bottom-right relative to top-left key light)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color(0xFF9EB5D1).copy(alpha = if (sb.bumpIsHighlight[k]) 0.24f else 0.32f),
-                                Color.Transparent
-                            ),
-                            center = Offset(bx + br * 0.22f, by + br * 0.24f),
-                            radius = br * 1.15f
-                        ),
-                        radius = br * 1.15f,
-                        center = Offset(bx + br * 0.22f, by + br * 0.24f)
-                    )
-                    // Lit snow crest (top-left)
-                    drawCircle(
-                        brush = Brush.radialGradient(
-                            colors = listOf(
-                                Color.White.copy(alpha = if (sb.bumpIsHighlight[k]) 0.72f else 0.38f),
-                                Color.Transparent
-                            ),
-                            center = Offset(bx - br * 0.16f, by - br * 0.18f),
-                            radius = br * 0.95f
-                        ),
-                        radius = br * 0.95f,
-                        center = Offset(bx - br * 0.16f, by - br * 0.18f)
-                    )
-                }
-
-                // 3f. Micro snow-grain texture (fine porous granular feel)
-                if (r > 7f * dPx) {
-                    for (k in sb.grainAngle.indices) {
-                        val a = sb.grainAngle[k] + rot
-                        val dist = r * sb.grainDist[k]
-                        val gxP = cx + cos(a) * dist
-                        val gyP = cy + sin(a) * dist
-                        val gr = (r * sb.grainSize[k]).coerceIn(0.65f * dPx, 2.6f * dPx)
-                        val shade = sb.grainShade[k]
-                        val col = if (shade < 0f) {
-                            Color(0xFF8FA9C8).copy(alpha = (-shade * 0.32f).coerceIn(0.06f, 0.30f))
-                        } else {
-                            Color.White.copy(alpha = (shade * 0.65f).coerceIn(0.15f, 0.68f))
-                        }
-                        drawCircle(color = col, radius = gr, center = Offset(gxP, gyP))
-                    }
-
-                    // 3g. Twinkling ice crystal specular glints as the snowball rolls
+                // Live twinkling ice-crystal glints as the snowball rotates
+                if (r > 8f * dPx) {
                     for (k in sb.glintAngle.indices) {
                         val twinkle = sin(sb.glintPhase[k] + rot * 3.5f + elapsedSec * 1.6f)
-                        if (twinkle > 0.62f) {
-                            val intensity = ((twinkle - 0.62f) / 0.38f).coerceIn(0f, 1f)
+                        if (twinkle > 0.68f) {
+                            val intensity = ((twinkle - 0.68f) / 0.32f).coerceIn(0f, 1f)
                             val a = sb.glintAngle[k] + rot
                             val dist = r * sb.glintDist[k]
                             val sx = cx + cos(a) * dist
                             val sy = cy + sin(a) * dist
-                            val sr = (1.1f + intensity * 1.6f) * dPx
-                            drawCircle(
-                                color = Color.White.copy(alpha = intensity * 0.45f),
-                                radius = sr * 2.1f,
-                                center = Offset(sx, sy)
-                            )
-                            drawCircle(
-                                color = Color.White.copy(alpha = intensity * 0.96f),
-                                radius = sr * 0.72f,
-                                center = Offset(sx, sy)
-                            )
+                            val sr = (1.0f + intensity * 1.4f) * dPx
+                            val ga = ((intensity * 0.42f) * 255f).toInt()
+                            flakePaint.color = (ga shl 24) or 0xFFFFFF
+                            nc.drawCircle(sx, sy, sr * 2.0f, flakePaint)
+                            val ca = ((intensity * 0.95f) * 255f).toInt()
+                            flakePaint.color = (ca shl 24) or 0xFFFFFF
+                            nc.drawCircle(sx, sy, sr * 0.7f, flakePaint)
                         }
                     }
                 }
-
-                // 3h. Soft powdery snow crumbs along silhouette so edge looks flaky, not vector-smooth
-                for (k in sb.rimAngle.indices) {
-                    val a = sb.rimAngle[k] + rot
-                    val contourIdx = ((k * pts) / sb.rimAngle.size).coerceIn(0, pts - 1)
-                    val edgeR = r * sb.contourRadii[contourIdx]
-                    val rx = cx + cos(a) * edgeR
-                    val ry = cy + sin(a) * edgeR
-                    val crumbR = (r * sb.rimSize[k]).coerceIn(0.8f * dPx, 3.4f * dPx)
-                    val lit = (-cos(a) * 0.65f - sin(a) * 0.75f).coerceIn(-1f, 1f)
-                    val crumbCol = if (lit > -0.1f) Color(0xFFFAFDFE) else Color(0xFFD0DFEE)
-                    drawCircle(
-                        color = crumbCol.copy(alpha = 0.88f),
-                        radius = crumbR,
-                        center = Offset(rx, ry)
-                    )
-                }
-
-                // 3i. Soft top-left diffuse sun highlight
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = 0.55f),
-                            Color.White.copy(alpha = 0.14f),
-                            Color.Transparent
-                        ),
-                        center = Offset(cx - r * 0.30f, cy - r * 0.32f),
-                        radius = (r * 0.58f).coerceAtLeast(2f)
-                    ),
-                    radius = (r * 0.58f).coerceAtLeast(2f),
-                    center = Offset(cx - r * 0.30f, cy - r * 0.32f)
-                )
             }
 
-            // 4. Exploded & swept snow particles
+            // 4. Exploded & swept snow particles (direct nativeCanvas draw)
             for (i in particles.indices) {
                 val p = particles[i]
                 val t = safeCoerce(p.life / p.maxLife.coerceAtLeast(0.01f), 0f, 1f)
                 val fade = safeCoerce((1f - t * t) * p.alpha, 0f, 1f)
                 val rad = p.radius.coerceAtLeast(0.9f)
                 if (isLightBackground) {
-                    drawCircle(
-                        color = Color(0xFF1F2937).copy(alpha = fade * 0.11f),
-                        radius = rad * 1.2f,
-                        center = Offset(p.x, p.y + 0.5f * dPx)
-                    )
+                    val sa = ((fade * 0.11f).coerceIn(0f, 1f) * 255f).toInt()
+                    flakePaint.color = (sa shl 24) or 0x1F2937
+                    nc.drawCircle(p.x, p.y + 0.5f * dPx, rad * 1.2f, flakePaint)
                 }
-                drawCircle(
-                    color = Color.White.copy(alpha = fade * 0.26f),
-                    radius = rad * 1.55f,
-                    center = Offset(p.x, p.y)
-                )
-                drawCircle(
-                    color = Color.White.copy(alpha = fade),
-                    radius = (rad * (1f - t * 0.25f)).coerceAtLeast(0.8f),
-                    center = Offset(p.x, p.y)
-                )
+                val pa = (fade.coerceIn(0f, 1f) * 255f).toInt()
+                flakePaint.color = (pa shl 24) or 0xFFFFFF
+                nc.drawCircle(p.x, p.y, (rad * (1f - t * 0.25f)).coerceAtLeast(0.8f), flakePaint)
             }
         }
     }

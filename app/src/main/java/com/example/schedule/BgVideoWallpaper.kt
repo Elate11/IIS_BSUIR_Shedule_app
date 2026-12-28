@@ -81,9 +81,6 @@ fun VideoWallpaperBackground(
     offsetYNorm: Float = 0f,
     rotationDeg: Int = 0,
     isPaused: Boolean = false,
-    parallaxX: Float = 0f,
-    parallaxY: Float = 0f,
-    parallaxStrength: Float = 0f,
     modifier: Modifier = Modifier
 ) {
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -106,27 +103,19 @@ fun VideoWallpaperBackground(
         val effVw = if (rotated) vh.toFloat() else vw.toFloat()
         val effVh = if (rotated) vw.toFloat() else vh.toFloat()
 
-        // Base center-crop scale to fill view cleanly, multiplied by user zoom + parallax overscan
-        val pStr = parallaxStrength.coerceIn(0f, 2.5f)
-        val overscan = if (pStr > 0.01f) 1f + (0.14f * pStr).coerceIn(0.06f, 0.36f) else 1f
-        val baseScale = max(viewW / effVw, viewH / effVh) * zoom.coerceIn(0.6f, 4f) * overscan
+        // Base center-crop scale to fill view cleanly, multiplied by user zoom
+        val baseScale = max(viewW / effVw, viewH / effVh) * zoom.coerceIn(0.6f, 4f)
         val sx = (vw.toFloat() * baseScale) / viewW
         val sy = (vh.toFloat() * baseScale) / viewH
-
-        val maxParallaxShiftX = viewW * (overscan - 1f) * 0.48f
-        val maxParallaxShiftY = viewH * (overscan - 1f) * 0.48f
-        val pxShift = if (pStr > 0.01f) -parallaxX.coerceIn(-1f, 1f) * maxParallaxShiftX else 0f
-        val pyShift = if (pStr > 0.01f) -parallaxY.coerceIn(-1f, 1f) * maxParallaxShiftY else 0f
 
         val matrix = Matrix().apply {
             postScale(sx, sy, viewW / 2f, viewH / 2f)
             if (rotationDeg != 0) {
                 postRotate(rotationDeg.toFloat(), viewW / 2f, viewH / 2f)
             }
-            postTranslate(offsetXNorm * viewW + pxShift, offsetYNorm * viewH + pyShift)
+            postTranslate(offsetXNorm * viewW, offsetYNorm * viewH)
         }
         tv.setTransform(matrix)
-        tv.invalidate()
     }
 
     fun applyVisualEffects(tv: TextureView) {
@@ -183,7 +172,7 @@ fun VideoWallpaperBackground(
         textureViewRef?.let { applyVisualEffects(it) }
     }
 
-    LaunchedEffect(zoom, offsetXNorm, offsetYNorm, rotationDeg, videoWidth, videoHeight, parallaxX, parallaxY, parallaxStrength) {
+    LaunchedEffect(zoom, offsetXNorm, offsetYNorm, rotationDeg, videoWidth, videoHeight) {
         textureViewRef?.let { applyTransform(it, videoWidth, videoHeight) }
     }
 

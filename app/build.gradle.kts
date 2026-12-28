@@ -61,5 +61,4 @@ dependencies {
     implementation("io.coil-kt:coil-compose:2.6.0")
     implementation("dev.chrisbanes.haze:haze:0.7.3")
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
-    implementation("com.google.android.gms:play-services-mlkit-subject-segmentation:16.0.0-beta1")
 }

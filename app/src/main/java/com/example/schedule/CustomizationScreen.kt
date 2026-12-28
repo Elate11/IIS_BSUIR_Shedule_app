@@ -283,8 +283,8 @@ fun MinCustomizationView(
         else -> "Светлая тема · палитры"
     }
     val bgSubtitle = when (bgMode) {
-        "Gallery" -> "Фото · 3D и цветокор"
-        "Video" -> "Видео · 3D и цветокор"
+        "Gallery" -> "Фото и цветокор"
+        "Video" -> "Видео и цветокор"
         "Gradient" -> "Динамический градиент"
         else -> "Сплошной · обои и виджет"
     }
@@ -1680,167 +1680,9 @@ fun MinCustomizationView(
                 Text("Затемнение", color = MinTextPrimary)
                 Slider(value = bgDim, onValueChange = { onBgDimChange(it) })
 
-                if (bgMode == "Gallery" || bgMode == "Video" || bgMode == "Gradient") {
+                if (bgMode == "Gallery" || bgMode == "Video") {
                     val cgContext = androidx.compose.ui.platform.LocalContext.current
-                    val cgScope = androidx.compose.runtime.rememberCoroutineScope()
                     val cgPrefs = remember { cgContext.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
-                    var parallax3d by remember { mutableStateOf(cgPrefs.getBoolean("bgParallax3dEnabled", false)) }
-                    var parallaxStrength by remember { mutableFloatStateOf(cgPrefs.getFloat("bgParallax3dStrength", 1.0f)) }
-                    var isCuttingOut by remember { mutableStateOf(false) }
-                    var cutoutStatus by remember { mutableStateOf(cgPrefs.getString("bgFgStatus", "") ?: "") }
-
-                    fun triggerAutoCutout() {
-                        val src = bgImageUri ?: return
-                        if (isCuttingOut) return
-                        isCuttingOut = true
-                        cutoutStatus = "Выделяем объект на 3D-слой..."
-                        cgScope.launch {
-                            val res = extractForegroundSubjectCutout(cgContext, src)
-                            isCuttingOut = false
-                            cutoutStatus = res.message
-                            if (res.path != null) {
-                                cgPrefs.edit()
-                                    .putString("bgFgImageUri", res.path)
-                                    .putString("bgFgSourceUri", src)
-                                    .putBoolean("bgFgIsManual", false)
-                                    .putString("bgFgStatus", res.message)
-                                    .apply()
-                            }
-                        }
-                    }
-
-                    val manualFgLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-                        if (uri != null) {
-                            cgScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                try {
-                                    val prefix = "custom_background_fg"
-                                    val fileName = "${prefix}_manual_${System.currentTimeMillis()}.png"
-                                    val outFile = java.io.File(cgContext.filesDir, fileName)
-                                    cgContext.contentResolver.openInputStream(uri)?.use { input ->
-                                        outFile.outputStream().use { output -> input.copyTo(output) }
-                                    }
-                                    if (outFile.exists() && outFile.length() > 0L) {
-                                        cgContext.filesDir.listFiles { f ->
-                                            f.name.startsWith(prefix) && f.name.endsWith(".png") && f.name != fileName
-                                        }?.forEach { old -> try { old.delete() } catch (_: Throwable) {} }
-                                        cgPrefs.edit()
-                                            .putString("bgFgImageUri", outFile.absolutePath)
-                                            .putBoolean("bgFgIsManual", true)
-                                            .putString("bgFgStatus", "Загружен свой PNG-слой ✓")
-                                            .apply()
-                                        withContext(kotlinx.coroutines.Dispatchers.Main) {
-                                            cutoutStatus = "Загружен свой PNG-слой ✓"
-                                        }
-                                    }
-                                } catch (_: Throwable) {}
-                            }
-                        }
-                    }
-
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                            Text("Эффект 3D (выделение объекта)", color = MinTextPrimary, fontWeight = FontWeight.SemiBold)
-                            Text(
-                                if (bgMode == "Gallery") "AI вырезает объект на отдельный парящий 3D-слой"
-                                else "Объёмный 3D-параллакс слоёв при наклоне",
-                                fontSize = 12.sp,
-                                color = MinTextSecondary
-                            )
-                        }
-                        Switch(
-                            checked = parallax3d,
-                            onCheckedChange = {
-                                AppHapticManager.playClick()
-                                parallax3d = it
-                                cgPrefs.edit().putBoolean("bgParallax3dEnabled", it).apply()
-                                if (it && bgMode == "Gallery" && bgImageUri != null) {
-                                    triggerAutoCutout()
-                                }
-                            },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = currentAccent,
-                                checkedTrackColor = currentAccent.copy(alpha = 0.35f),
-                                checkedBorderColor = currentAccent,
-                                uncheckedThumbColor = MinTextSecondary,
-                                uncheckedTrackColor = MinBg,
-                                uncheckedBorderColor = MinBorder
-                            )
-                        )
-                    }
-                    AnimatedVisibility(visible = parallax3d) {
-                        Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp)) {
-                            if (bgMode == "Gallery" && bgImageUri != null) {
-                                if (cutoutStatus.isNotBlank()) {
-                                    Text(
-                                        cutoutStatus,
-                                        fontSize = 12.5.sp,
-                                        color = if (isCuttingOut) currentAccent else MinTextSecondary,
-                                        fontWeight = FontWeight.Medium
-                                    )
-                                    Spacer(modifier = Modifier.height(6.dp))
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            AppHapticManager.playClick()
-                                            triggerAutoCutout()
-                                        },
-                                        enabled = !isCuttingOut,
-                                        border = androidx.compose.foundation.BorderStroke(1.2.dp, currentAccent),
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = currentAccent)
-                                    ) {
-                                        Text(
-                                            if (isCuttingOut) "Выделение..." else "Вырезать объект",
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            color = currentAccent
-                                        )
-                                    }
-                                    OutlinedButton(
-                                        onClick = {
-                                            AppHapticManager.playClick()
-                                            manualFgLauncher.launch("image/png")
-                                        },
-                                        enabled = !isCuttingOut,
-                                        border = androidx.compose.foundation.BorderStroke(1.dp, MinBorder),
-                                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MinTextPrimary)
-                                    ) {
-                                        Text("Свой PNG", fontSize = 13.sp, color = MinTextPrimary)
-                                    }
-                                }
-                                Spacer(modifier = Modifier.height(8.dp))
-                            }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Text("Сила 3D-глубины", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MinTextSecondary)
-                                Text("${(parallaxStrength * 100).toInt()}%", fontSize = 14.sp, fontWeight = FontWeight.Bold, color = currentAccent)
-                            }
-                            Slider(
-                                value = parallaxStrength,
-                                valueRange = 0.2f..2.5f,
-                                onValueChange = {
-                                    parallaxStrength = it
-                                    cgPrefs.edit().putFloat("bgParallax3dStrength", it).apply()
-                                },
-                                colors = SliderDefaults.colors(
-                                    thumbColor = currentAccent,
-                                    activeTrackColor = currentAccent,
-                                    inactiveTrackColor = MinBorder
-                                )
-                            )
-                        }
-                    }
                     var bVal by remember { mutableFloatStateOf(cgPrefs.getFloat("bgBrightness", 0f)) }
                     var cVal by remember { mutableFloatStateOf(cgPrefs.getFloat("bgContrast", 1f)) }
                     var sVal by remember { mutableFloatStateOf(cgPrefs.getFloat("bgSaturation", 1f)) }

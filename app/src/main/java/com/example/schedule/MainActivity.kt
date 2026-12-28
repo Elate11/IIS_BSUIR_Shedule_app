@@ -1615,13 +1615,6 @@ fun MinimalistApp() {
     var bgVideoOffsetX by remember { mutableStateOf(sharedPreferences.getFloat("bgVideoOffsetX", 0.0f)) }
     var bgVideoOffsetY by remember { mutableStateOf(sharedPreferences.getFloat("bgVideoOffsetY", 0.0f)) }
     var bgVideoRotation by remember { mutableStateOf(sharedPreferences.getInt("bgVideoRotation", 0)) }
-    var bgFgImageUri by remember {
-        val saved = sharedPreferences.getString("bgFgImageUri", null)
-        val initial = if (saved != null && java.io.File(saved.substringBefore("?")).exists()) saved else null
-        mutableStateOf(initial)
-    }
-    var bgParallax3dEnabled by remember { mutableStateOf(sharedPreferences.getBoolean("bgParallax3dEnabled", false)) }
-    var bgParallax3dStrength by remember { mutableStateOf(sharedPreferences.getFloat("bgParallax3dStrength", 1.0f)) }
     var customButtonColorsEnabled by remember { mutableStateOf(sharedPreferences.getBoolean("custom_button_colors_enabled", false)) }
     var customButtonBgColor by remember {
         mutableStateOf(sharedPreferences.getInt("custom_button_bg_color", -1).let { if (it == -1) null else Color(it) })
@@ -1666,9 +1659,6 @@ fun MinimalistApp() {
                 "bgVideoOffsetX" -> bgVideoOffsetX = sp.getFloat("bgVideoOffsetX", 0.0f)
                 "bgVideoOffsetY" -> bgVideoOffsetY = sp.getFloat("bgVideoOffsetY", 0.0f)
                 "bgVideoRotation" -> bgVideoRotation = sp.getInt("bgVideoRotation", 0)
-                "bgFgImageUri" -> bgFgImageUri = sp.getString("bgFgImageUri", null)
-                "bgParallax3dEnabled" -> bgParallax3dEnabled = sp.getBoolean("bgParallax3dEnabled", false)
-                "bgParallax3dStrength" -> bgParallax3dStrength = sp.getFloat("bgParallax3dStrength", 1.0f)
                 "custom_button_colors_enabled" -> customButtonColorsEnabled = sp.getBoolean("custom_button_colors_enabled", false)
                 "custom_button_bg_color" -> customButtonBgColor = sp.getInt("custom_button_bg_color", -1).let { if (it == -1) null else Color(it) }
                 "custom_button_text_color" -> customButtonTextColor = sp.getInt("custom_button_text_color", -1).let { if (it == -1) null else Color(it) }
@@ -1694,27 +1684,6 @@ fun MinimalistApp() {
         }
         sharedPreferences.registerOnSharedPreferenceChangeListener(listener)
         onDispose { sharedPreferences.unregisterOnSharedPreferenceChangeListener(listener) }
-    }
-    
-    LaunchedEffect(bgMode, bgImageUri, bgParallax3dEnabled) {
-        if (bgMode == "Gallery" && bgImageUri != null && bgParallax3dEnabled) {
-            val savedSrc = sharedPreferences.getString("bgFgSourceUri", null)
-            val savedManual = sharedPreferences.getBoolean("bgFgIsManual", false)
-            val existingFg = bgFgImageUri?.substringBefore("?")?.let { java.io.File(it) }
-            val needsCutout = existingFg == null || !existingFg.exists() || (!savedManual && savedSrc != bgImageUri)
-            if (needsCutout) {
-                val res = extractForegroundSubjectCutout(context, bgImageUri!!)
-                if (res.path != null) {
-                    bgFgImageUri = res.path
-                    sharedPreferences.edit()
-                        .putString("bgFgImageUri", res.path)
-                        .putString("bgFgSourceUri", bgImageUri)
-                        .putBoolean("bgFgIsManual", false)
-                        .putString("bgFgStatus", res.message)
-                        .apply()
-                }
-            }
-        }
     }
 
     androidx.compose.runtime.LaunchedEffect(bgMode) { sharedPreferences.edit().putString("bgMode", bgMode).apply() }
@@ -1928,25 +1897,7 @@ fun MinimalistApp() {
         Box(
             modifier = rootModifier.snowTouchPassthrough(enabled = snowfallEnabled && snowfallInteractive)
         ) {
-            val use3dParallax = bgParallax3dEnabled && styleType != StyleType.Techno && (bgMode == "Gallery" || bgMode == "Video" || bgMode == "Gradient")
-            val (bgTiltX, bgTiltY) = rememberDeviceTilt(enabled = use3dParallax)
-            val pStrength = bgParallax3dStrength.coerceIn(0.2f, 2.5f)
             Box(modifier = Modifier.fillMaxSize()) {
-            val bgPhotoParallaxModifier = if (use3dParallax) {
-                Modifier.graphicsLayer {
-                    cameraDistance = 12f * density
-                    val overscan = (1.12f + 0.14f * pStrength).coerceIn(1.14f, 1.46f)
-                    scaleX = overscan
-                    scaleY = overscan
-                    val maxTx = size.width * (overscan - 1f) * 0.45f
-                    val maxTy = size.height * (overscan - 1f) * 0.45f
-                    translationX = (-bgTiltX * 42f * density * pStrength).coerceIn(-maxTx, maxTx)
-                    translationY = (-bgTiltY * 34f * density * pStrength).coerceIn(-maxTy, maxTy)
-                    rotationY = bgTiltX * 7.5f * pStrength.coerceAtMost(1.6f)
-                    rotationX = -bgTiltY * 5.5f * pStrength.coerceAtMost(1.6f)
-                }
-            } else Modifier
-
             val isCoveredByOverlay = showCustomization || showCampusFinder || activeProfileSubscreen != null
 
             if (bgMode == "Video" && bgVideoUri != null && styleType != StyleType.Techno) {
@@ -1965,9 +1916,6 @@ fun MinimalistApp() {
                     offsetYNorm = bgVideoOffsetY,
                     rotationDeg = bgVideoRotation,
                     isPaused = isCoveredByOverlay,
-                    parallaxX = if (use3dParallax) bgTiltX else 0f,
-                    parallaxY = if (use3dParallax) bgTiltY else 0f,
-                    parallaxStrength = if (use3dParallax) pStrength else 0f,
                     modifier = Modifier.fillMaxSize()
                 )
             } else if (bgMode == "Gallery" && bgImageUri != null) {
@@ -1976,33 +1924,11 @@ fun MinimalistApp() {
                     val targetFile = if (cleanPath != null) java.io.File(cleanPath) else null
                     if (targetFile != null && targetFile.exists()) targetFile else bgImageUri
                 }
-                val fgFile = remember(bgFgImageUri) {
-                    bgFgImageUri?.substringBefore("?")?.let { java.io.File(it) }?.takeIf { it.exists() }
-                }
-                val has3dSubjectLayer = use3dParallax && fgFile != null
                 val colorMatrixFilter = remember(bgBrightness, bgContrast, bgSaturation, bgWarmth) {
                     androidx.compose.ui.graphics.ColorFilter.colorMatrix(
                         buildBgColorMatrix(bgBrightness, bgContrast, bgSaturation, bgWarmth)
                     )
                 }
-
-                // Layer 1: Background image (moves backward opposite to foreground subject)
-                val backLayerMod = if (use3dParallax) {
-                    Modifier.graphicsLayer {
-                        cameraDistance = 12f * density
-                        val overscan = (1.10f + 0.12f * pStrength).coerceIn(1.12f, 1.42f)
-                        scaleX = overscan
-                        scaleY = overscan
-                        val maxTx = size.width * (overscan - 1f) * 0.45f
-                        val maxTy = size.height * (overscan - 1f) * 0.45f
-                        val bgMul = if (has3dSubjectLayer) 22f else 42f
-                        translationX = (-bgTiltX * bgMul * density * pStrength).coerceIn(-maxTx, maxTx)
-                        translationY = (-bgTiltY * (bgMul * 0.78f) * density * pStrength).coerceIn(-maxTy, maxTy)
-                        rotationY = bgTiltX * (if (has3dSubjectLayer) 3.5f else 7.5f) * pStrength.coerceAtMost(1.6f)
-                        rotationX = -bgTiltY * (if (has3dSubjectLayer) 2.5f else 5.5f) * pStrength.coerceAtMost(1.6f)
-                    }
-                } else Modifier
-
                 androidx.compose.runtime.key(bgImageUri) {
                     coil.compose.AsyncImage(
                         model = ImageRequest.Builder(context)
@@ -2014,65 +1940,11 @@ fun MinimalistApp() {
                             .diskCachePolicy(coil.request.CachePolicy.DISABLED)
                             .build(),
                         contentDescription = null,
-                        modifier = Modifier.fillMaxSize().then(backLayerMod).let { if (bgBlur > 0f) it.blur((bgBlur * 50).dp) else it },
+                        modifier = Modifier.fillMaxSize().let { if (bgBlur > 0f) it.blur((bgBlur * 50).dp) else it },
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
                         colorFilter = colorMatrixFilter
                     )
                 }
-
-                // Layer 2 & 3: Detached 3D Foreground Subject + Dynamic Cast Shadow
-                if (has3dSubjectLayer && fgFile != null) {
-                    val shadowLayerMod = Modifier.graphicsLayer {
-                        cameraDistance = 10f * density
-                        val overscan = (1.13f + 0.13f * pStrength).coerceIn(1.15f, 1.48f)
-                        scaleX = overscan
-                        scaleY = overscan
-                        translationX = (bgTiltX * 14f * density * pStrength)
-                        translationY = (bgTiltY * 12f * density * pStrength) + (10f * density)
-                        rotationY = -bgTiltX * 6f * pStrength.coerceAtMost(1.6f)
-                        rotationX = bgTiltY * 4.5f * pStrength.coerceAtMost(1.6f)
-                        alpha = 0.45f
-                    }
-                    val fgSubjectMod = Modifier.graphicsLayer {
-                        cameraDistance = 10f * density
-                        val overscan = (1.15f + 0.14f * pStrength).coerceIn(1.17f, 1.50f)
-                        scaleX = overscan
-                        scaleY = overscan
-                        translationX = (bgTiltX * 26f * density * pStrength)
-                        translationY = (bgTiltY * 20f * density * pStrength)
-                        rotationY = -bgTiltX * 8.5f * pStrength.coerceAtMost(1.6f)
-                        rotationX = bgTiltY * 6.5f * pStrength.coerceAtMost(1.6f)
-                    }
-                    androidx.compose.runtime.key(bgFgImageUri) {
-                        // Soft dynamic cast shadow behind cutout object
-                        coil.compose.AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(fgFile)
-                                .memoryCacheKey("${bgFgImageUri}_shadow")
-                                .diskCacheKey("${bgFgImageUri}_shadow")
-                                .crossfade(false)
-                                .build(),
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize().then(shadowLayerMod).blur(14.dp),
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                            colorFilter = androidx.compose.ui.graphics.ColorFilter.tint(Color.Black)
-                        )
-                        // Sharp floating 3D cutout foreground object
-                        coil.compose.AsyncImage(
-                            model = ImageRequest.Builder(context)
-                                .data(fgFile)
-                                .memoryCacheKey(bgFgImageUri)
-                                .diskCacheKey(bgFgImageUri)
-                                .crossfade(false)
-                                .build(),
-                            contentDescription = null,
-                            modifier = Modifier.fillMaxSize().then(fgSubjectMod),
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
-                            colorFilter = colorMatrixFilter
-                        )
-                    }
-                }
-
                 if (bgDim > 0f) {
                     Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = bgDim)))
                 }
@@ -2080,32 +1952,9 @@ fun MinimalistApp() {
                 Box(modifier = Modifier.fillMaxSize().background(if (styleType == StyleType.Techno) Color.Transparent else actualBg))
 
             } else if (bgMode == "Gradient" && styleType != StyleType.Techno) {
-                Box(modifier = Modifier.fillMaxSize().then(bgPhotoParallaxModifier)) {
-                    DynamicGradientBackground(accentColor = MinAccent, bgColor = if (effectiveIsDarkTheme) Color(0xFF101116) else Color(0xFFFAFAFA), isDarkTheme = effectiveIsDarkTheme)
-                }
+                DynamicGradientBackground(accentColor = MinAccent, bgColor = if (effectiveIsDarkTheme) Color(0xFF101116) else Color(0xFFFAFAFA), isDarkTheme = effectiveIsDarkTheme)
                 if (bgDim > 0f) {
                     Box(modifier = Modifier.fillMaxSize().background(Color.Black.copy(alpha = bgDim)))
-                }
-            }
-
-            // Dynamic 3D depth light sheen over the current wallpaper/video when 3D Parallax is enabled
-            if (use3dParallax && ((bgMode == "Gallery" && bgImageUri != null) || (bgMode == "Video" && bgVideoUri != null))) {
-                androidx.compose.foundation.Canvas(modifier = Modifier.fillMaxSize()) {
-                    val sheenFactor = pStrength.coerceIn(0.3f, 1.8f)
-                    val lightX = size.width * (0.5f + bgTiltX * 0.42f * sheenFactor)
-                    val lightY = size.height * (0.38f + bgTiltY * 0.36f * sheenFactor)
-                    val radius = maxOf(size.width, size.height) * 0.78f
-                    drawRect(
-                        brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                            colorStops = arrayOf(
-                                0.0f to Color.White.copy(alpha = (0.12f * sheenFactor).coerceAtMost(0.24f)),
-                                0.45f to Color.White.copy(alpha = (0.04f * sheenFactor).coerceAtMost(0.08f)),
-                                1.0f to Color.Black.copy(alpha = (0.12f * sheenFactor).coerceAtMost(0.24f))
-                            ),
-                            center = androidx.compose.ui.geometry.Offset(lightX, lightY),
-                            radius = radius.coerceAtLeast(10f)
-                        )
-                    )
                 }
             }
 
@@ -2249,14 +2098,7 @@ fun MinimalistApp() {
                 },
                 containerColor = Color.Transparent
             ) { paddingValues ->
-                val fgParallaxModifier = if (use3dParallax) {
-                    Modifier.graphicsLayer {
-                        val fgStr = pStrength.coerceAtMost(1.8f)
-                        translationX = bgTiltX * 9f * density * fgStr
-                        translationY = bgTiltY * 6f * density * fgStr
-                    }
-                } else Modifier
-                Box(modifier = Modifier.padding(paddingValues).fillMaxSize().background(Color.Transparent).then(fgParallaxModifier)) {
+                Box(modifier = Modifier.padding(paddingValues).fillMaxSize().background(Color.Transparent)) {
                 androidx.compose.foundation.pager.HorizontalPager(
                     state = pagerState,
                     userScrollEnabled = (navMode == NavigationMode.Swipe),
