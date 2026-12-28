@@ -1176,11 +1176,13 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
             indicatorColor = MinTextPrimary,
             canScrollBackward = { scheduleListState.canScrollBackward }
         ) { pullOffsetDp ->
+            val railPadScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceIn(1f, 1.32f)
+            val dateRailReservedEnd = (50f * railPadScale).dp
             LazyColumn(
                 state = scheduleListState,
                 modifier = Modifier.fillMaxSize()
                     .offset(y = pullOffsetDp)
-                    .padding(end = if (isSessionMode || !isDateRailVisible) 16.dp else 46.dp)
+                    .padding(end = if (isSessionMode || !isDateRailVisible) 16.dp else dateRailReservedEnd)
                     .graphicsLayer {
                         scaleX = scale
                         scaleY = scale
@@ -3055,7 +3057,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     // -------------------------------------------------------------
     if (!isSessionMode) {
         val density = androidx.compose.ui.platform.LocalDensity.current
-        val railWidthPx = with(density) { 80.dp.toPx() }
+        val railWidthPx = with(density) { (80f * density.fontScale.coerceIn(1f, 1.32f)).dp.toPx() }
         val railOffsetPx by animateFloatAsState(
             targetValue = if (isDateRailVisible) 0f else railWidthPx,
             animationSpec = spring(dampingRatio = 0.78f, stiffness = 380f),

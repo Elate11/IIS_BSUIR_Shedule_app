@@ -744,10 +744,13 @@ fun AppleVerticalDateRail(
         listState.animateScrollToItem(target)
     }
 
+    val railScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceIn(1f, 1.32f)
+    val railWidth = (50f * railScale).dp
+
     // Pure floating numbers in the air with dissolved top and bottom
     Box(
         modifier = modifier
-            .widthIn(min = 50.dp)
+            .width(railWidth)
             .fillMaxHeight()
             .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
             .drawWithContent {
@@ -806,7 +809,8 @@ fun AppleVerticalDateRail(
 
                 Box(
                     modifier = Modifier
-                        .defaultMinSize(minWidth = 46.dp, minHeight = 52.dp)
+                        .width(railWidth - 4.dp)
+                        .heightIn(min = 52.dp)
                         .padding(vertical = 3.dp)
                         .scale(scale)
                         .clickable(
