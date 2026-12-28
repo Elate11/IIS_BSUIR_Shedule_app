@@ -978,6 +978,282 @@ fun MinCustomizationView(
                 var showBtnBgPicker by remember { mutableStateOf(false) }
                 var showBtnTextPicker by remember { mutableStateOf(false) }
 
+                // Smart Wallpaper Palette Auto-Picker (Photo + 3-frame Video + Color Grading + WCAG contrast)
+                val paletteScope = rememberCoroutineScope()
+                var extractedPresets by remember { mutableStateOf<List<WallpaperPalettePreset>>(emptyList()) }
+                var isExtractingPalette by remember { mutableStateOf(false) }
+                var selectedPresetId by remember { mutableStateOf<String?>(null) }
+                var paletteStatusMessage by remember { mutableStateOf<String?>(null) }
+
+                data class PaletteUndoSnapshot(
+                    val wasDark: Boolean,
+                    val primaryInt: Int,
+                    val bgInt: Int,
+                    val btnEnabled: Boolean,
+                    val btnBgInt: Int,
+                    val btnTextInt: Int,
+                    val inputEnabled: Boolean,
+                    val inputBgInt: Int,
+                    val inputTextInt: Int
+                )
+                var undoSnapshot by remember { mutableStateOf<PaletteUndoSnapshot?>(null) }
+
+                val hasWallpaperMedia = (bgMode == "Gallery" && !bgImageUri.isNullOrBlank()) ||
+                    (bgMode == "Video" && !displayPrefs.getString("bgVideoUri", null).isNullOrBlank())
+
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(MinTextPrimary.copy(alpha = 0.04f))
+                        .border(1.dp, MinBorder, RoundedCornerShape(16.dp))
+                        .padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(CircleShape)
+                                .background(currentAccent.copy(alpha = 0.16f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.AutoAwesome,
+                                contentDescription = null,
+                                tint = currentAccent,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                "Лучшие цвета под обои",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = MinTextPrimary
+                            )
+                            Text(
+                                if (bgMode == "Video") "Анализ кадров видео + цветокор и WCAG-контраст"
+                                else "Анализ фото-обоев + цветокор и WCAG-контраст",
+                                fontSize = 12.5.sp,
+                                color = MinTextSecondary
+                            )
+                        }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Button(
+                            onClick = {
+                                AppHapticManager.playClick()
+                                val vPath = displayPrefs.getString("bgVideoUri", null)
+                                if (!hasWallpaperMedia) {
+                                    paletteStatusMessage = "Сначала установите фото- или видео-обои в блоке «Фон, видео и виджет»"
+                                    return@Button
+                                }
+                                isExtractingPalette = true
+                                paletteStatusMessage = null
+                                paletteScope.launch {
+                                    val presets = WallpaperPaletteExtractor.extractPresets(
+                                        context = context,
+                                        bgMode = bgMode,
+                                        bgImageUri = bgImageUri,
+                                        bgVideoUri = vPath,
+                                        brightness = displayPrefs.getFloat("bgBrightness", 0f),
+                                        contrast = displayPrefs.getFloat("bgContrast", 1f),
+                                        saturation = displayPrefs.getFloat("bgSaturation", 1f),
+                                        warmth = displayPrefs.getFloat("bgWarmth", 0f),
+                                        dim = bgDim
+                                    )
+                                    isExtractingPalette = false
+                                    if (presets.isNotEmpty()) {
+                                        extractedPresets = presets
+                                        selectedPresetId = null
+                                    } else {
+                                        paletteStatusMessage = "Не удалось проанализировать обои — попробуйте выбрать файл заново"
+                                    }
+                                }
+                            },
+                            enabled = !isExtractingPalette,
+                            modifier = Modifier.heightIn(min = 42.dp),
+                            shape = RoundedCornerShape(12.dp),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = currentAccent,
+                                contentColor = if (currentAccent.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
+                            )
+                        ) {
+                            if (isExtractingPalette) {
+                                androidx.compose.material3.CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                    color = if (currentAccent.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
+                                )
+                                Spacer(modifier = Modifier.width(8.dp))
+                            }
+                            Text(
+                                if (isExtractingPalette) "Анализ..." else if (extractedPresets.isEmpty()) "Подобрать цвета" else "Обновить подбор",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1
+                            )
+                        }
+
+                        if (undoSnapshot != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    AppHapticManager.playClick()
+                                    val snap = undoSnapshot ?: return@OutlinedButton
+                                    if (isDarkTheme != snap.wasDark) {
+                                        onThemeToggle()
+                                    }
+                                    onPrimaryColorChange(if (snap.primaryInt == -1) null else Color(snap.primaryInt))
+                                    onBackgroundColorChange(if (snap.bgInt == -1) null else Color(snap.bgInt))
+                                    btnColorsEnabled = snap.btnEnabled
+                                    btnBgOverride = if (snap.btnBgInt == -1) null else Color(snap.btnBgInt)
+                                    btnTextOverride = if (snap.btnTextInt == -1) null else Color(snap.btnTextInt)
+                                    displayPrefs.edit()
+                                        .putBoolean("custom_button_colors_enabled", snap.btnEnabled)
+                                        .putInt("custom_button_bg_color", snap.btnBgInt)
+                                        .putInt("custom_button_text_color", snap.btnTextInt)
+                                        .putBoolean("custom_input_colors_enabled", snap.inputEnabled)
+                                        .putInt("custom_input_bg_color", snap.inputBgInt)
+                                        .putInt("custom_input_text_color", snap.inputTextInt)
+                                        .apply()
+                                    selectedPresetId = null
+                                    undoSnapshot = null
+                                    paletteStatusMessage = "Прежние цвета восстановлены"
+                                },
+                                modifier = Modifier.heightIn(min = 42.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, MinBorder),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MinTextPrimary)
+                            ) {
+                                Text("Сбросить", fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                            }
+                        }
+                    }
+
+                    paletteStatusMessage?.let { msg ->
+                        Text(
+                            msg,
+                            fontSize = 12.5.sp,
+                            color = MinTextSecondary
+                        )
+                    }
+
+                    if (extractedPresets.isNotEmpty()) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            extractedPresets.forEach { preset ->
+                                val isSel = selectedPresetId == preset.id
+                                Column(
+                                    modifier = Modifier
+                                        .widthIn(min = 144.dp, max = 188.dp)
+                                        .clip(RoundedCornerShape(14.dp))
+                                        .background(
+                                            if (isSel) preset.accentColor.copy(alpha = 0.16f)
+                                            else MinTextPrimary.copy(alpha = 0.05f)
+                                        )
+                                        .border(
+                                            if (isSel) 2.dp else 1.dp,
+                                            if (isSel) preset.accentColor else MinBorder,
+                                            RoundedCornerShape(14.dp)
+                                        )
+                                        .clickable {
+                                            AppHapticManager.playClick()
+                                            if (undoSnapshot == null) {
+                                                undoSnapshot = PaletteUndoSnapshot(
+                                                    wasDark = isDarkTheme,
+                                                    primaryInt = displayPrefs.getInt("customPrimaryColor", -1),
+                                                    bgInt = displayPrefs.getInt("customBackgroundColor", -1),
+                                                    btnEnabled = displayPrefs.getBoolean("custom_button_colors_enabled", false),
+                                                    btnBgInt = displayPrefs.getInt("custom_button_bg_color", -1),
+                                                    btnTextInt = displayPrefs.getInt("custom_button_text_color", -1),
+                                                    inputEnabled = displayPrefs.getBoolean("custom_input_colors_enabled", false),
+                                                    inputBgInt = displayPrefs.getInt("custom_input_bg_color", -1),
+                                                    inputTextInt = displayPrefs.getInt("custom_input_text_color", -1)
+                                                )
+                                            }
+                                            if (systemDynamicThemeEnabled) {
+                                                onSystemDynamicThemeChange(false)
+                                            }
+                                            if (isDarkTheme != preset.recommendedDarkTheme) {
+                                                onThemeToggle()
+                                            }
+                                            onPrimaryColorChange(preset.accentColor)
+                                            onBackgroundColorChange(preset.backgroundColor)
+                                            onAccentChange(preset.accentColor)
+                                            btnColorsEnabled = true
+                                            btnBgOverride = preset.buttonBgColor
+                                            btnTextOverride = preset.buttonTextColor
+                                            displayPrefs.edit()
+                                                .putBoolean("custom_button_colors_enabled", true)
+                                                .putInt("custom_button_bg_color", preset.buttonBgColor.toArgb())
+                                                .putInt("custom_button_text_color", preset.buttonTextColor.toArgb())
+                                                .putBoolean("custom_input_colors_enabled", true)
+                                                .putInt("custom_input_bg_color", preset.inputBgColor.toArgb())
+                                                .putInt("custom_input_text_color", preset.inputTextColor.toArgb())
+                                                .apply()
+                                            selectedPresetId = preset.id
+                                            paletteStatusMessage = "Применён пресет «${preset.name}»"
+                                        }
+                                        .padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        preset.previewSwatches.forEach { swatch ->
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(22.dp)
+                                                    .clip(CircleShape)
+                                                    .background(swatch)
+                                                    .border(0.75.dp, MinTextPrimary.copy(alpha = 0.25f), CircleShape)
+                                            )
+                                        }
+                                    }
+                                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                        Text(
+                                            preset.name,
+                                            fontSize = 14.5.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = MinTextPrimary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            preset.subtitle,
+                                            fontSize = 11.5.sp,
+                                            color = MinTextSecondary,
+                                            maxLines = 2,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = MinBorder, thickness = 1.dp)
+                Spacer(modifier = Modifier.height(10.dp))
+
                 val previewBtnBg = if (btnColorsEnabled) (btnBgOverride ?: currentAccent) else currentAccent
                 val previewBtnText = if (btnColorsEnabled) {
                     btnTextOverride ?: if (previewBtnBg.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
@@ -1148,6 +1424,11 @@ fun MinCustomizationView(
                 }
                 var inputTextOverride by remember {
                     mutableStateOf(displayPrefs.getInt("custom_input_text_color", -1).let { if (it == -1) null else Color(it) })
+                }
+                LaunchedEffect(selectedPresetId, undoSnapshot) {
+                    inputColorsEnabled = displayPrefs.getBoolean("custom_input_colors_enabled", false)
+                    inputBgOverride = displayPrefs.getInt("custom_input_bg_color", -1).let { if (it == -1) null else Color(it) }
+                    inputTextOverride = displayPrefs.getInt("custom_input_text_color", -1).let { if (it == -1) null else Color(it) }
                 }
                 var showInputBgPicker by remember { mutableStateOf(false) }
                 var showInputTextPicker by remember { mutableStateOf(false) }
@@ -1943,7 +2224,7 @@ fun MinCustomizationView(
                 borderColor = MinBorder,
                 accentColor = currentAccent
             ) {
-            Text("Размер текста: ${String.format("%.1f", textSizeMultiplier)}x", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = MinTextPrimary, style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple))
+            Text("Размер текста: ${String.format(java.util.Locale.US, "%.1f", textSizeMultiplier)}x", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = MinTextPrimary, style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple))
             Slider(
                 value = textSizeMultiplier,
                 onValueChange = { onTextSizeChange(it) },
@@ -1954,6 +2235,262 @@ fun MinCustomizationView(
                     inactiveTrackColor = MinBorder
                 )
             )
+
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = MinBorder, thickness = 1.dp)
+            Spacer(modifier = Modifier.height(12.dp))
+
+            // Custom Font Picker for Entire App (Built-in + User .ttf / .otf files)
+            val fontScope = rememberCoroutineScope()
+            var isImportingFont by remember { mutableStateOf(false) }
+            val activeFontId = CustomFontManager.activeFontId
+            val importedCustomFonts = CustomFontManager.importedFonts
+
+            val fontFileLauncher = rememberLauncherForActivityResult(
+                contract = ActivityResultContracts.OpenDocument()
+            ) { uri ->
+                if (uri != null) {
+                    isImportingFont = true
+                    fontScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        val imported = CustomFontManager.importCustomFont(context, uri)
+                        withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            isImportingFont = false
+                            if (imported != null) {
+                                onFontChange(CustomFontManager.activeFontFamily)
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Шрифт «${imported.displayName}» установлен",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            } else {
+                                android.widget.Toast.makeText(
+                                    context,
+                                    "Выберите корректный файл шрифта (.ttf или .otf)",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
+                            }
+                        }
+                    }
+                }
+            }
+
+            Text(
+                "Шрифт всего приложения",
+                fontSize = 18.sp,
+                fontWeight = FontWeight.Bold,
+                color = MinTextPrimary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                "Применяется ко всем экранам, карточкам, диалогам и полям ввода",
+                fontSize = 12.5.sp,
+                color = MinTextSecondary
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Live font preview card
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(MinTextPrimary.copy(alpha = 0.05f))
+                    .border(1.dp, MinBorder, RoundedCornerShape(14.dp))
+                    .padding(horizontal = 14.dp, vertical = 12.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Text(
+                        "Аа Бб Вв 0123456789",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MinTextPrimary,
+                        fontFamily = CustomFontManager.activeFontFamily
+                    )
+                    Text(
+                        "10:05 · СЯП (ЛК) · 205-3 к.",
+                        fontSize = 13.5.sp,
+                        color = MinTextSecondary,
+                        fontFamily = CustomFontManager.activeFontFamily
+                    )
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Built-in fonts horizontal list
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                CustomFontManager.builtInOptions.forEach { opt ->
+                    val isSel = activeFontId == opt.id
+                    val optFamily = remember(opt.id) { CustomFontManager.resolveFontFamily(opt.id) }
+                    Column(
+                        modifier = Modifier
+                            .widthIn(min = 112.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(if (isSel) currentAccent.copy(alpha = 0.16f) else MinTextPrimary.copy(alpha = 0.04f))
+                            .border(
+                                if (isSel) 2.dp else 1.dp,
+                                if (isSel) currentAccent else MinBorder,
+                                RoundedCornerShape(14.dp)
+                            )
+                            .clickable {
+                                AppHapticManager.playClick()
+                                val family = CustomFontManager.selectFont(context, opt.id)
+                                onFontChange(family)
+                            }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            opt.label,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = if (isSel) currentAccent else MinTextPrimary,
+                            fontFamily = optFamily,
+                            maxLines = 1
+                        )
+                        Text(
+                            opt.subtitle,
+                            fontSize = 11.sp,
+                            color = MinTextSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(10.dp))
+
+            // Import custom .ttf / .otf button + Reset button
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Button(
+                    onClick = {
+                        AppHapticManager.playClick()
+                        fontFileLauncher.launch(arrayOf("*/*"))
+                    },
+                    enabled = !isImportingFont,
+                    modifier = Modifier.heightIn(min = 42.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = currentAccent,
+                        contentColor = if (currentAccent.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.UploadFile,
+                        contentDescription = null,
+                        modifier = Modifier.size(17.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        if (isImportingFont) "Загрузка..." else "Загрузить свой (.ttf / .otf)",
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+
+                if (activeFontId != CustomFontManager.FONT_GOOGLE_SANS) {
+                    OutlinedButton(
+                        onClick = {
+                            AppHapticManager.playClick()
+                            val family = CustomFontManager.selectFont(context, CustomFontManager.FONT_GOOGLE_SANS)
+                            onFontChange(family)
+                        },
+                        modifier = Modifier.heightIn(min = 42.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MinBorder),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MinTextPrimary)
+                    ) {
+                        Text("Сбросить", fontSize = 13.5.sp, fontWeight = FontWeight.Medium, maxLines = 1)
+                    }
+                }
+            }
+
+            // User-imported custom fonts list
+            if (importedCustomFonts.isNotEmpty()) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    "Мои шрифты (${importedCustomFonts.size})",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MinTextSecondary
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    importedCustomFonts.forEach { entry ->
+                        val isSel = activeFontId == entry.id
+                        val entryFamily = remember(entry.filePath) {
+                            CustomFontManager.loadFontFamilyFromFile(entry.filePath) ?: CustomFontManager.activeFontFamily
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isSel) currentAccent.copy(alpha = 0.14f) else MinTextPrimary.copy(alpha = 0.04f))
+                                .border(
+                                    if (isSel) 1.5.dp else 1.dp,
+                                    if (isSel) currentAccent else MinBorder,
+                                    RoundedCornerShape(12.dp)
+                                )
+                                .clickable {
+                                    AppHapticManager.playClick()
+                                    val family = CustomFontManager.selectFont(context, entry.id)
+                                    onFontChange(family)
+                                }
+                                .padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    entry.displayName,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isSel) currentAccent else MinTextPrimary,
+                                    fontFamily = entryFamily,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    "Аа Бб Вв 012345",
+                                    fontSize = 12.sp,
+                                    color = MinTextSecondary,
+                                    fontFamily = entryFamily,
+                                    maxLines = 1
+                                )
+                            }
+                            IconButton(
+                                onClick = {
+                                    AppHapticManager.playClick()
+                                    CustomFontManager.deleteCustomFont(context, entry.id)
+                                    onFontChange(CustomFontManager.activeFontFamily)
+                                },
+                                modifier = Modifier.size(36.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.DeleteOutline,
+                                    contentDescription = "Удалить шрифт",
+                                    tint = MinTextSecondary,
+                                    modifier = Modifier.size(19.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = MinBorder, thickness = 1.dp)
             Spacer(modifier = Modifier.height(12.dp))
                         var fullLessonDetailsEnabled by remember {
                 mutableStateOf(displayPrefs.getBoolean("full_lesson_details_enabled", false))

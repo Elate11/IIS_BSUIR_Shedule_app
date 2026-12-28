@@ -675,7 +675,7 @@ fun AutoResizedText(
         },
         fontSize = resizedFontSize,
         fontWeight = fontWeight,
-        fontFamily = fontFamily,
+        fontFamily = fontFamily ?: CustomFontManager.activeFontFamily,
         textAlign = textAlign,
         maxLines = maxLines,
         softWrap = maxLines > 1,
@@ -1493,7 +1493,14 @@ fun MinimalistApp() {
             androidx.compose.ui.text.font.Font(com.example.schedule.R.font.google_sans_bold, androidx.compose.ui.text.font.FontWeight.Bold)
         )
     }
-    var fontFamily: androidx.compose.ui.text.font.FontFamily by remember { mutableStateOf(GoogleSans) }
+    remember(context, GoogleSans) {
+        CustomFontManager.init(context, GoogleSans)
+        true
+    }
+    var fontFamily: androidx.compose.ui.text.font.FontFamily by remember { mutableStateOf(CustomFontManager.activeFontFamily) }
+    LaunchedEffect(CustomFontManager.activeFontFamily) {
+        fontFamily = CustomFontManager.activeFontFamily
+    }
     var textSizeMultiplier by remember { mutableStateOf(sharedPreferences.getFloat("textSizeMultiplier", 1.25f).let { if (it == 1f) 1.25f else it }) }
     var isLoggedIn by remember { mutableStateOf(sharedPreferences.getBoolean("is_logged_in", false)) }
     var selectedGroup by remember { mutableStateOf(
@@ -2332,7 +2339,7 @@ fun MinimalistApp() {
                     transitionsEnabled = transitionsEnabled,
                     transitionType = transitionType,
                     transitionSpeedMultiplier = transitionSpeedMultiplier,
-                    fontFamily = fontFamily,
+                    fontFamily = fontFamily ?: CustomFontManager.activeFontFamily,
                     textSizeMultiplier = textSizeMultiplier,
                     bgMode = bgMode,
                     bgImageUri = bgImageUri,
@@ -2414,7 +2421,11 @@ fun MinimalistApp() {
 
     val currentDensity = androidx.compose.ui.platform.LocalDensity.current
     val currentTypography = androidx.compose.material3.MaterialTheme.typography
-    val activeFontFamily = if (styleType == StyleType.Techno) vt323FontFamily else fontFamily
+    val activeFontFamily = if (styleType == StyleType.Techno && CustomFontManager.activeFontId == CustomFontManager.FONT_GOOGLE_SANS) {
+        vt323FontFamily
+    } else {
+        CustomFontManager.activeFontFamily
+    }
     val appTypography = androidx.compose.material3.Typography(
         displayLarge = currentTypography.displayLarge.copy(fontFamily = activeFontFamily),
         displayMedium = currentTypography.displayMedium.copy(fontFamily = activeFontFamily),

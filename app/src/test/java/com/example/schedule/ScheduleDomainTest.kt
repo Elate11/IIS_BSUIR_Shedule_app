@@ -130,4 +130,42 @@ class ScheduleDomainTest {
         assertFalse("Authorization leaked: $scrubbed", scrubbed.contains("BearerTopSecretToken"))
         assertTrue(scrubbed.contains("[REDACTED]"))
     }
+
+    @Test
+    fun `WallpaperPaletteExtractor builds 4 WCAG-readable presets from dark and bright frames`() {
+        // Dark deep-blue neon wallpaper pixels
+        val darkBluePixels = IntArray(400) { i ->
+            if (i % 5 == 0) 0xFF3A86FF.toInt() else 0xFF0E1628.toInt()
+        }
+        val darkPresets = WallpaperPaletteExtractor.buildPresetsFromPixels(darkBluePixels)
+        assertEquals(4, darkPresets.size)
+        for (p in darkPresets) {
+            assertTrue("Expected dark theme for dark wallpaper", p.recommendedDarkTheme)
+            val btnContrast = WallpaperPaletteExtractor.wcagContrastRatio(p.buttonTextColor, p.buttonBgColor)
+            val inputContrast = WallpaperPaletteExtractor.wcagContrastRatio(p.inputTextColor, p.inputBgColor)
+            assertTrue("${p.id} button contrast too low: $btnContrast", btnContrast >= 4.5f)
+            assertTrue("${p.id} input contrast too low: $inputContrast", inputContrast >= 4.5f)
+        }
+
+        // Bright warm pastel wallpaper pixels
+        val brightWarmPixels = IntArray(400) { i ->
+            if (i % 4 == 0) 0xFFFFB5A7.toInt() else 0xFFF8EDEB.toInt()
+        }
+        val lightPresets = WallpaperPaletteExtractor.buildPresetsFromPixels(brightWarmPixels)
+        assertEquals(4, lightPresets.size)
+        for (p in lightPresets) {
+            assertFalse("Expected light theme for bright wallpaper", p.recommendedDarkTheme)
+            val btnContrast = WallpaperPaletteExtractor.wcagContrastRatio(p.buttonTextColor, p.buttonBgColor)
+            val inputContrast = WallpaperPaletteExtractor.wcagContrastRatio(p.inputTextColor, p.inputBgColor)
+            assertTrue("${p.id} button contrast too low: $btnContrast", btnContrast >= 4.5f)
+            assertTrue("${p.id} input contrast too low: $inputContrast", inputContrast >= 4.5f)
+        }
+    }
+
+    @Test
+    fun `CustomFontManager sanitizeDisplayName cleans font file names`() {
+        assertEquals("JetBrains Mono Regular", CustomFontManager.sanitizeDisplayName("JetBrains_Mono-Regular.ttf"))
+        assertEquals("SF Pro Display", CustomFontManager.sanitizeDisplayName("/storage/emulated/0/Download/SF-Pro_Display.otf"))
+        assertEquals("Мой шрифт", CustomFontManager.sanitizeDisplayName("   "))
+    }
 }

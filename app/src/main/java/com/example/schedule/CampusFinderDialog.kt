@@ -1058,7 +1058,7 @@ private fun MinimalSearchBar(
                 value = query,
                 onValueChange = onQueryChange,
                 singleLine = true,
-                textStyle = TextStyle(fontSize = 15.sp, color = resolvedText),
+                textStyle = TextStyle(fontSize = 15.sp, color = resolvedText, fontFamily = CustomFontManager.activeFontFamily),
                 cursorBrush = SolidColor(resolvedText),
                 modifier = Modifier.fillMaxWidth()
             )

@@ -150,7 +150,7 @@ object AppleTypography {
         fontWeight = FontWeight.SemiBold,
         letterSpacing = (-0.5).sp,
         lineHeight = 1.12.em,
-        fontFamily = fontFamily
+        fontFamily = fontFamily ?: CustomFontManager.activeFontFamily
     )
 
     fun displayLg(fontFamily: FontFamily? = null) = TextStyle(
@@ -158,7 +158,7 @@ object AppleTypography {
         fontWeight = FontWeight.SemiBold,
         letterSpacing = (-0.4).sp,
         lineHeight = 1.15.em,
-        fontFamily = fontFamily
+        fontFamily = fontFamily ?: CustomFontManager.activeFontFamily
     )
 
     fun displayMd(fontFamily: FontFamily? = null) = TextStyle(
@@ -166,7 +166,7 @@ object AppleTypography {
         fontWeight = FontWeight.SemiBold,
         letterSpacing = (-0.35).sp,
         lineHeight = 1.22.em,
-        fontFamily = fontFamily
+        fontFamily = fontFamily ?: CustomFontManager.activeFontFamily
     )
 
     fun lead(fontFamily: FontFamily? = null) = TextStyle(
@@ -174,7 +174,7 @@ object AppleTypography {
         fontWeight = FontWeight.Normal,
         letterSpacing = 0.sp,
         lineHeight = 1.28.em,
-        fontFamily = fontFamily
+        fontFamily = fontFamily ?: CustomFontManager.activeFontFamily
     )
 
     fun tagline(fontFamily: FontFamily? = null) = TextStyle(
@@ -182,7 +182,7 @@ object AppleTypography {
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.sp,
         lineHeight = 1.26.em,
-        fontFamily = fontFamily
+        fontFamily = fontFamily ?: CustomFontManager.activeFontFamily
     )
 
     fun bodyStrong(fontFamily: FontFamily? = null) = TextStyle(
@@ -190,7 +190,7 @@ object AppleTypography {
         fontWeight = FontWeight.SemiBold,
         letterSpacing = (-0.3).sp,
         lineHeight = 1.28.em,
-        fontFamily = fontFamily
+        fontFamily = fontFamily ?: CustomFontManager.activeFontFamily
     )
 
     fun body(fontFamily: FontFamily? = null) = TextStyle(
@@ -198,7 +198,7 @@ object AppleTypography {
         fontWeight = FontWeight.Normal,
         letterSpacing = (-0.3).sp,
         lineHeight = 1.35.em,
-        fontFamily = fontFamily
+        fontFamily = fontFamily ?: CustomFontManager.activeFontFamily
     )
 
     fun caption(fontFamily: FontFamily? = null) = TextStyle(
@@ -206,7 +206,7 @@ object AppleTypography {
         fontWeight = FontWeight.Normal,
         letterSpacing = (-0.2).sp,
         lineHeight = 1.28.em,
-        fontFamily = fontFamily
+        fontFamily = fontFamily ?: CustomFontManager.activeFontFamily
     )
 
     fun captionStrong(fontFamily: FontFamily? = null) = TextStyle(
@@ -214,7 +214,7 @@ object AppleTypography {
         fontWeight = FontWeight.SemiBold,
         letterSpacing = (-0.2).sp,
         lineHeight = 1.28.em,
-        fontFamily = fontFamily
+        fontFamily = fontFamily ?: CustomFontManager.activeFontFamily
     )
 
     fun buttonUtility(fontFamily: FontFamily? = null) = TextStyle(
@@ -222,7 +222,7 @@ object AppleTypography {
         fontWeight = FontWeight.Normal,
         letterSpacing = (-0.2).sp,
         lineHeight = 1.25.em,
-        fontFamily = fontFamily
+        fontFamily = fontFamily ?: CustomFontManager.activeFontFamily
     )
 
     fun finePrint(fontFamily: FontFamily? = null) = TextStyle(
@@ -230,7 +230,7 @@ object AppleTypography {
         fontWeight = FontWeight.Normal,
         letterSpacing = (-0.1).sp,
         lineHeight = 1.25.em,
-        fontFamily = fontFamily
+        fontFamily = fontFamily ?: CustomFontManager.activeFontFamily
     )
 
     fun heroDisplayLarge(fontFamily: FontFamily? = null) = displayLg(fontFamily)
