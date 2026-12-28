@@ -1,5 +1,7 @@
 package com.example.schedule
 
+import android.content.Intent
+import android.net.Uri
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -10,10 +12,11 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.MeetingRoom
-import androidx.compose.material.icons.outlined.PersonSearch
+import androidx.compose.material.icons.outlined.NearMe
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -21,14 +24,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
+import coil.compose.AsyncImage
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -36,15 +43,43 @@ import kotlinx.coroutines.withContext
 import java.io.File
 import java.util.Calendar
 
-private data class AuditoryStatus(
-    val auditory: String,
-    val building: String,
-    val isBusyNow: Boolean,
-    val busyInfo: String? = null,
-    val nextFreeOrBusy: String? = null
+private data class RoomSlot(
+    val start: String,
+    val end: String,
+    val startMin: Int,
+    val endMin: Int,
+    val subject: String,
+    val type: String,
+    val groupOrTeacher: String
 )
 
-private fun parseTimeMinutes(timeStr: String?): Int? {
+private data class RoomRecord(
+    val auditory: String,
+    val buildingKey: String,
+    val floor: String,
+    val slotsToday: List<RoomSlot>,
+    val activeSlot: RoomSlot?,
+    val nextSlot: RoomSlot?
+)
+
+private data class BsuirBuildingInfo(
+    val key: String,
+    val label: String,
+    val address: String,
+    val mapQuery: String
+)
+
+private val bsuirBuildings = listOf(
+    BsuirBuildingInfo("1", "1 корп.", "ул. П. Бровки, 6", "БГУИР 1 корпус, ул. Петруся Бровки 6, Минск"),
+    BsuirBuildingInfo("2", "2 корп.", "ул. П. Бровки, 4", "БГУИР 2 корпус, ул. Петруся Бровки 4, Минск"),
+    BsuirBuildingInfo("3", "3 корп.", "ул. П. Бровки, 10", "БГУИР 3 корпус, ул. Петруся Бровки 10, Минск"),
+    BsuirBuildingInfo("4", "4 корп.", "ул. Гикало, 9", "БГУИР 4 корпус, ул. Гикало 9, Минск"),
+    BsuirBuildingInfo("5", "5 корп.", "ул. Платонова, 39", "БГУИР 5 корпус, ул. Платонова 39, Минск"),
+    BsuirBuildingInfo("7", "7 корп.", "ул. Козлова, 28", "БГУИР 7 корпус, ул. Козлова 28, Минск"),
+    BsuirBuildingInfo("8", "8 корп.", "ул. Козлова, 28", "БГУИР 8 корпус, ул. Козлова 28, Минск")
+)
+
+private fun parseTimeMin(timeStr: String?): Int? {
     if (timeStr.isNullOrBlank()) return null
     val p = timeStr.trim().split(":")
     if (p.size < 2) return null
@@ -53,17 +88,28 @@ private fun parseTimeMinutes(timeStr: String?): Int? {
     return h * 60 + m
 }
 
-private fun extractBuilding(auditory: String): String {
+private fun parseBuildingKey(auditory: String): String {
     val clean = auditory.replace(Regex("(?i)ауд\\.?\\s*"), "").trim()
     val dash = clean.substringAfterLast("-", "")
     val digit = dash.firstOrNull { it.isDigit() }
-    return if (digit != null) "${digit} к." else "Др."
+    return digit?.toString() ?: ""
+}
+
+private fun parseFloor(auditory: String): String {
+    val clean = auditory.replace(Regex("(?i)ауд\\.?\\s*"), "").trim()
+    val roomNum = clean.substringBefore("-").filter { it.isDigit() }
+    return when {
+        roomNum.length >= 3 -> "${roomNum.first()} эт."
+        else -> ""
+    }
 }
 
 /**
- * Campus Finder dialog:
- * 1) "Где преподаватель?" — find any BSUIR teacher's live room & today's classes
- * 2) "Свободные аудитории" — scan cached schedules (and quick-sync popular rooms) to see free/busy auditories right now
+ * Clean, Apple-minimalist BSUIR Navigator:
+ * - Full-screen sheet matching the app's typography & surface restraint
+ * - Tab 0: Find any teacher (with real photos, live room + progress bar, today's timeline)
+ * - Tab 1: Buildings & Auditories (real BSUIR addresses + Maps route, clean typographic room grid,
+ *   tap any room to inspect its full schedule for today)
  */
 @Composable
 fun CampusFinderDialog(
@@ -76,25 +122,28 @@ fun CampusFinderDialog(
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val solidBg = if (isDarkTheme) Color(0xFF13141B) else Color(0xFFF6F7FA)
-    val cardBg = if (isDarkTheme) Color(0xFF1C1E28) else Color.White
+
+    val surfaceBg = if (isDarkTheme) Color(0xFF0E0F14) else Color(0xFFF6F6F9)
+    val elevatedBg = if (isDarkTheme) Color(0xFF171922) else Color.White
+    val subtleFill = MinTextPrimary.copy(alpha = if (isDarkTheme) 0.06f else 0.05f)
+    val hairline = MinBorder.copy(alpha = 0.65f)
     val accentFg = if (MinAccent.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
 
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Teacher, 1 = Auditories
+    var selectedTab by remember { mutableIntStateOf(0) }
 
-    // --- Tab 0: Teacher Finder ---
+    // --- Tab 0: Teachers ---
     var teachers by remember { mutableStateOf(BsuirApi.getCachedAllEmployees()) }
     var teacherQuery by remember { mutableStateOf("") }
     var selectedTeacher by remember { mutableStateOf<BsuirEmployee?>(null) }
     var teacherSchedule by remember { mutableStateOf<BsuirScheduleResponse?>(null) }
     var loadingTeacher by remember { mutableStateOf(false) }
 
-    // --- Tab 1: Free Auditories ---
+    // --- Tab 1: Buildings & Auditories ---
     var selectedBuilding by remember { mutableStateOf("Все") }
-    var audSearch by remember { mutableStateOf("") }
-    var audStatuses by remember { mutableStateOf<List<AuditoryStatus>>(emptyList()) }
-    var scannedFilesCount by remember { mutableIntStateOf(0) }
-    var scanningAuds by remember { mutableStateOf(false) }
+    var roomQuery by remember { mutableStateOf("") }
+    var rooms by remember { mutableStateOf<List<RoomRecord>>(emptyList()) }
+    var selectedRoom by remember { mutableStateOf<RoomRecord?>(null) }
+    var scanningRooms by remember { mutableStateOf(false) }
 
     val dayNamesRu = listOf("Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье")
     val (todayDow, todayWeek) = remember { getBsuirWeekForCalendarDay(7) }
@@ -115,19 +164,17 @@ fun CampusFinderDialog(
         }
     }
 
-    fun scanCachedAuditories() {
+    fun scanRoomsFromCache() {
         scope.launch {
-            scanningAuds = true
-            val result = withContext(Dispatchers.IO) {
+            scanningRooms = true
+            val built = withContext(Dispatchers.IO) {
                 val gson = Gson()
                 val cacheDir = File(context.applicationContext.filesDir, "bsuir_schedule_cache")
                 val files = cacheDir.listFiles { f ->
                     f.name.startsWith("sched_") && f.name.endsWith(".json")
                 }?.toList() ?: emptyList()
 
-                val allAuds = mutableSetOf<String>()
-                val busyMap = mutableMapOf<String, String>()
-                val nextMap = mutableMapOf<String, Pair<Int, String>>()
+                val slotsByRoom = mutableMapOf<String, MutableList<RoomSlot>>()
 
                 for (f in files) {
                     try {
@@ -136,24 +183,35 @@ fun CampusFinderDialog(
                         val dayLessons = sched[todayKey] ?: emptyList()
                         for (l in dayLessons) {
                             val auds = l.auditories ?: continue
+                            val matchesWeek = l.weekNumber == null || l.weekNumber.contains(todayWeek)
+                            val activeDate = l.announcement == true || isLessonActiveOnDate(
+                                l.dateLesson, l.startLessonDate, l.endLessonDate, todayDateStr
+                            )
+                            val st = parseTimeMin(l.startLessonTime)
+                            val et = parseTimeMin(l.endLessonTime)
+                            val empName = l.employees?.firstOrNull()?.let { e ->
+                                listOfNotNull(e.lastName, e.firstName?.firstOrNull()?.let { "$it." })
+                                    .joinToString(" ")
+                            }.orEmpty()
+                            val grpName = l.studentGroups?.mapNotNull { it.name }?.take(2)?.joinToString(", ").orEmpty()
+                            val meta = empName.ifBlank { grpName }
+
                             for (rawAud in auds) {
                                 val aud = rawAud.replace(Regex("(?i)ауд\\.?\\s*"), "").trim()
                                 if (aud.isBlank()) continue
-                                allAuds.add(aud)
-                                val matchesWeek = l.weekNumber == null || l.weekNumber.contains(todayWeek)
-                                val activeDate = l.announcement == true || isLessonActiveOnDate(
-                                    l.dateLesson, l.startLessonDate, l.endLessonDate, todayDateStr
-                                )
-                                if (!matchesWeek || !activeDate) continue
-                                val st = parseTimeMinutes(l.startLessonTime) ?: continue
-                                val et = parseTimeMinutes(l.endLessonTime) ?: continue
-                                val label = "${l.subject.orEmpty().ifBlank { "Занятие" }} (${l.startLessonTime}-${l.endLessonTime})"
-                                if (nowMin in st until et) {
-                                    busyMap[aud] = label
-                                } else if (st > nowMin) {
-                                    val prev = nextMap[aud]
-                                    if (prev == null || st < prev.first) {
-                                        nextMap[aud] = st to "занята с ${l.startLessonTime}"
+                                val bucket = slotsByRoom.getOrPut(aud) { mutableListOf() }
+                                if (matchesWeek && activeDate && st != null && et != null) {
+                                    val slot = RoomSlot(
+                                        start = l.startLessonTime.orEmpty(),
+                                        end = l.endLessonTime.orEmpty(),
+                                        startMin = st,
+                                        endMin = et,
+                                        subject = l.subject.orEmpty().ifBlank { "Занятие" },
+                                        type = l.lessonTypeAbbrev.orEmpty(),
+                                        groupOrTeacher = meta
+                                    )
+                                    if (bucket.none { it.startMin == slot.startMin && it.subject == slot.subject }) {
+                                        bucket.add(slot)
                                     }
                                 }
                             }
@@ -162,28 +220,28 @@ fun CampusFinderDialog(
                     }
                 }
 
-                val list = allAuds.map { aud ->
-                    val busy = busyMap[aud]
-                    AuditoryStatus(
+                slotsByRoom.entries.map { (aud, slots) ->
+                    val sorted = slots.sortedBy { it.startMin }
+                    val active = sorted.firstOrNull { nowMin in it.startMin until it.endMin }
+                    val next = sorted.firstOrNull { it.startMin > nowMin }
+                    RoomRecord(
                         auditory = aud,
-                        building = extractBuilding(aud),
-                        isBusyNow = busy != null,
-                        busyInfo = busy,
-                        nextFreeOrBusy = if (busy == null) nextMap[aud]?.second ?: "свободна до конца дня" else null
+                        buildingKey = parseBuildingKey(aud),
+                        floor = parseFloor(aud),
+                        slotsToday = sorted,
+                        activeSlot = active,
+                        nextSlot = next
                     )
-                }.sortedWith(compareBy<AuditoryStatus> { it.isBusyNow }.thenBy { it.building }.thenBy { it.auditory })
-
-                files.size to list
+                }.sortedWith(compareBy<RoomRecord> { it.buildingKey }.thenBy { it.auditory })
             }
-            scannedFilesCount = result.first
-            audStatuses = result.second
-            scanningAuds = false
+            rooms = built
+            scanningRooms = false
         }
     }
 
     LaunchedEffect(selectedTab) {
-        if (selectedTab == 1 && audStatuses.isEmpty()) {
-            scanCachedAuditories()
+        if (selectedTab == 1 && rooms.isEmpty()) {
+            scanRoomsFromCache()
         }
     }
 
@@ -191,279 +249,240 @@ fun CampusFinderDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxSize()
-                .background(Color.Black.copy(alpha = 0.84f))
+                .background(surfaceBg)
                 .statusBarsPadding()
                 .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 14.dp),
-            contentAlignment = Alignment.Center
         ) {
-            Column(
+            // Minimal iOS-style top bar
+            Row(
                 modifier = Modifier
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(solidBg)
-                    .border(1.dp, MinBorder, RoundedCornerShape(24.dp))
-                    .padding(16.dp)
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                // Header
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Text("Навигатор БГУИР", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MinTextPrimary)
-                    IconButton(onClick = onDismiss, modifier = Modifier.size(32.dp)) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Закрыть", tint = MinTextSecondary)
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Mode switcher
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    listOf(
-                        0 to ("Преподаватель" to Icons.Outlined.PersonSearch),
-                        1 to ("Аудитории" to Icons.Outlined.MeetingRoom)
-                    ).forEach { (idx, pair) ->
-                        val active = selectedTab == idx
-                        Row(
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(42.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (active) MinAccent else cardBg)
-                                .border(1.dp, if (active) MinAccent else MinBorder, RoundedCornerShape(14.dp))
-                                .clickable {
-                                    AppHapticManager.playClick()
-                                    selectedTab = idx
-                                },
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.Center
-                        ) {
-                            Icon(
-                                pair.second,
-                                contentDescription = null,
-                                tint = if (active) accentFg else MinTextSecondary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                pair.first,
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = if (active) accentFg else MinTextPrimary
-                            )
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.clickable {
+                        AppHapticManager.playClick()
+                        when {
+                            selectedTab == 0 && selectedTeacher != null -> selectedTeacher = null
+                            selectedTab == 1 && selectedRoom != null -> selectedRoom = null
+                            else -> onDismiss()
                         }
                     }
-                }
-
-                Spacer(modifier = Modifier.height(12.dp))
-
-                if (selectedTab == 0) {
-                    // --- TAB 0: WHERE IS TEACHER NOW ---
-                    OutlinedTextField(
-                        value = teacherQuery,
-                        onValueChange = {
-                            teacherQuery = it
-                            selectedTeacher = null
-                        },
-                        placeholder = { Text("Фамилия преподавателя...", color = MinTextSecondary) },
-                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = MinTextSecondary) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = MinAccent,
-                            unfocusedBorderColor = MinBorder,
-                            focusedTextColor = MinTextPrimary,
-                            unfocusedTextColor = MinTextPrimary
-                        )
+                ) {
+                    Icon(
+                        Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
+                        contentDescription = "Назад",
+                        tint = MinTextPrimary,
+                        modifier = Modifier.size(28.dp)
                     )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = when {
+                            selectedTab == 0 && selectedTeacher != null -> "Преподаватель"
+                            selectedTab == 1 && selectedRoom != null -> "Ауд. ${selectedRoom!!.auditory}"
+                            else -> "Поиск"
+                        },
+                        fontSize = 26.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MinTextPrimary
+                    )
+                }
 
-                    Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = "$todayWeek нед. · ${todayKey.take(2)}",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = MinTextSecondary
+                )
+            }
 
-                    if (selectedTeacher != null) {
-                        val emp = selectedTeacher!!
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(emp.fullName.ifBlank { emp.fio.orEmpty() }, fontSize = 16.sp, fontWeight = FontWeight.Bold, color = MinTextPrimary)
-                                val dept = emp.academicDepartment?.joinToString(", ").orEmpty()
-                                if (dept.isNotBlank()) {
-                                    Text(dept, fontSize = 12.sp, color = MinTextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                }
-                            }
-                            TextButton(onClick = { selectedTeacher = null }) {
-                                Text("К списку", color = MinAccent, fontWeight = FontWeight.SemiBold)
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(8.dp))
+            // Clean segmented switch (only on root level)
+            if (selectedTeacher == null && selectedRoom == null) {
+                Box(modifier = Modifier.padding(horizontal = 20.dp)) {
+                    AppleSegmentedControl(
+                        items = listOf("Преподаватели", "Аудитории"),
+                        selectedIndex = selectedTab,
+                        onSelectIndex = { idx ->
+                            AppHapticManager.playClick()
+                            selectedTab = idx
+                        },
+                        isDarkTheme = isDarkTheme,
+                        accentColor = MinTextPrimary
+                    )
+                }
+                Spacer(modifier = Modifier.height(14.dp))
+            }
 
-                        if (loadingTeacher) {
-                            Box(modifier = Modifier.fillMaxWidth().padding(32.dp), contentAlignment = Alignment.Center) {
-                                CircularProgressIndicator(color = MinAccent)
-                            }
-                        } else {
-                            val sched = teacherSchedule?.let {
-                                if (!it.schedules.isNullOrEmpty()) it.schedules else it.nextSchedules
-                            } ?: emptyMap()
-                            val todayLessons = (sched[todayKey] ?: emptyList()).filter { l ->
-                                (l.weekNumber == null || l.weekNumber.contains(todayWeek)) &&
-                                    (l.announcement == true || isLessonActiveOnDate(l.dateLesson, l.startLessonDate, l.endLessonDate, todayDateStr))
-                            }.sortedBy { parseTimeMinutes(it.startLessonTime) ?: 9999 }
-
-                            val activeNow = todayLessons.firstOrNull { l ->
-                                val s = parseTimeMinutes(l.startLessonTime) ?: return@firstOrNull false
-                                val e = parseTimeMinutes(l.endLessonTime) ?: return@firstOrNull false
-                                nowMin in s until e
-                            }
-                            val nextLesson = todayLessons.firstOrNull { l ->
-                                val s = parseTimeMinutes(l.startLessonTime) ?: return@firstOrNull false
-                                s > nowMin
-                            }
-
-                            // Live status card
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(16.dp))
-                                    .background(if (activeNow != null) Color(0xFF22C55E).copy(alpha = 0.16f) else cardBg)
-                                    .border(
-                                        1.dp,
-                                        if (activeNow != null) Color(0xFF22C55E).copy(alpha = 0.55f) else MinBorder,
-                                        RoundedCornerShape(16.dp)
-                                    )
-                                    .padding(14.dp)
-                            ) {
-                                if (activeNow != null) {
-                                    val aud = activeNow.auditories?.joinToString(", ").orEmpty().ifBlank { "аудитория не указана" }
-                                    val grps = activeNow.studentGroups?.mapNotNull { it.name }?.joinToString(", ").orEmpty()
-                                    val left = ((parseTimeMinutes(activeNow.endLessonTime) ?: nowMin) - nowMin).coerceAtLeast(1)
-                                    Text("● СЕЙЧАС НА ПАРЕ · осталось $left мин", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Color(0xFF22C55E))
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text("Ауд. $aud", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MinTextPrimary)
-                                    Text(
-                                        "${activeNow.subject.orEmpty()} (${activeNow.lessonTypeAbbrev.orEmpty()}) · ${activeNow.startLessonTime}–${activeNow.endLessonTime}",
-                                        fontSize = 13.5.sp,
-                                        color = MinTextSecondary
-                                    )
-                                    if (grps.isNotBlank()) {
-                                        Text("Группы: $grps", fontSize = 12.5.sp, color = MinTextSecondary)
-                                    }
-                                } else if (nextLesson != null) {
-                                    val aud = nextLesson.auditories?.joinToString(", ").orEmpty().ifBlank { "—" }
-                                    Text("Сейчас пары нет", fontSize = 13.sp, fontWeight = FontWeight.Bold, color = MinAccent)
-                                    Spacer(modifier = Modifier.height(2.dp))
-                                    Text(
-                                        "Ближайшая в ${nextLesson.startLessonTime} · Ауд. $aud (${nextLesson.subject.orEmpty()})",
-                                        fontSize = 13.5.sp,
-                                        color = MinTextPrimary
-                                    )
-                                } else {
-                                    Text("На сегодня ($todayKey, $todayWeek нед.) пар больше нет", fontSize = 14.sp, color = MinTextSecondary)
-                                }
-                            }
-
-                            Spacer(modifier = Modifier.height(10.dp))
-                            Text("Сегодня ($todayKey, $todayWeek нед.)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MinTextSecondary)
-                            Spacer(modifier = Modifier.height(6.dp))
-
-                            LazyColumn(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                items(todayLessons) { l ->
-                                    val aud = l.auditories?.joinToString(", ").orEmpty().ifBlank { "—" }
-                                    val grps = l.studentGroups?.mapNotNull { it.name }?.joinToString(", ").orEmpty()
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(cardBg)
-                                            .border(1.dp, MinBorder, RoundedCornerShape(14.dp))
-                                            .padding(12.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Column(modifier = Modifier.width(56.dp)) {
-                                            Text(l.startLessonTime.orEmpty(), fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = MinTextPrimary)
-                                            Text(l.endLessonTime.orEmpty(), fontSize = 11.5.sp, color = MinTextSecondary)
-                                        }
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text("${l.subject.orEmpty()} (${l.lessonTypeAbbrev.orEmpty()})", fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary)
-                                            if (grps.isNotBlank()) {
-                                                Text(grps, fontSize = 12.sp, color = MinTextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                                            }
-                                        }
-                                        Text(aud, fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = MinAccent)
-                                    }
-                                }
-                            }
+            if (selectedTab == 0) {
+                // =========================================================
+                // TAB 0: TEACHERS (clean editorial list + live detail view)
+                // =========================================================
+                if (selectedTeacher != null) {
+                    val emp = selectedTeacher!!
+                    if (loadingTeacher) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = MinAccent, strokeWidth = 2.dp)
                         }
                     } else {
-                        val filtered = remember(teachers, teacherQuery) {
-                            val q = teacherQuery.trim()
-                            val list = if (q.isBlank()) teachers.take(40) else {
-                                teachers.filter {
-                                    it.fullName.contains(q, ignoreCase = true) ||
-                                        (it.fio?.contains(q, ignoreCase = true) == true)
-                                }.take(50)
-                            }
-                            list
+                        val sched = teacherSchedule?.let {
+                            if (!it.schedules.isNullOrEmpty()) it.schedules else it.nextSchedules
+                        } ?: emptyMap()
+                        val todayLessons = (sched[todayKey] ?: emptyList()).filter { l ->
+                            (l.weekNumber == null || l.weekNumber.contains(todayWeek)) &&
+                                (l.announcement == true || isLessonActiveOnDate(l.dateLesson, l.startLessonDate, l.endLessonDate, todayDateStr))
+                        }.sortedBy { parseTimeMin(it.startLessonTime) ?: 9999 }
+
+                        val activeNow = todayLessons.firstOrNull { l ->
+                            val s = parseTimeMin(l.startLessonTime) ?: return@firstOrNull false
+                            val e = parseTimeMin(l.endLessonTime) ?: return@firstOrNull false
+                            nowMin in s until e
                         }
+                        val nextLesson = todayLessons.firstOrNull { l ->
+                            val s = parseTimeMin(l.startLessonTime) ?: return@firstOrNull false
+                            s > nowMin
+                        }
+
                         LazyColumn(
-                            modifier = Modifier.weight(1f),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
-                            items(filtered) { emp ->
-                                Row(
+                            item {
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    TeacherAvatar(emp, subtleFill, MinTextPrimary, size = 56)
+                                    Spacer(modifier = Modifier.width(14.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            emp.fullName.ifBlank { emp.fio.orEmpty() },
+                                            fontSize = 18.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = MinTextPrimary
+                                        )
+                                        val sub = listOfNotNull(
+                                            emp.degree?.takeIf { it.isNotBlank() },
+                                            emp.rank?.takeIf { it.isNotBlank() },
+                                            emp.academicDepartment?.firstOrNull()?.takeIf { it.isNotBlank() }
+                                        ).joinToString(" · ")
+                                        if (sub.isNotBlank()) {
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            Text(sub, fontSize = 13.sp, color = MinTextSecondary)
+                                        }
+                                    }
+                                }
+                            }
+
+                            // Quiet typographic live location card
+                            item {
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .clip(RoundedCornerShape(14.dp))
-                                        .background(cardBg)
-                                        .border(1.dp, MinBorder, RoundedCornerShape(14.dp))
-                                        .clickable {
-                                            AppHapticManager.playClick()
-                                            selectedTeacher = emp
-                                            val uid = emp.urlId
-                                            if (!uid.isNullOrBlank()) {
-                                                loadingTeacher = true
-                                                scope.launch {
-                                                    teacherSchedule = BsuirApi.getOrFetchEmployeeSchedule(uid)
-                                                    loadingTeacher = false
-                                                }
-                                            }
-                                        }
-                                        .padding(horizontal = 14.dp, vertical = 12.dp),
-                                    verticalAlignment = Alignment.CenterVertically
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(elevatedBg)
+                                        .border(1.dp, if (activeNow != null) MinAccent.copy(alpha = 0.45f) else hairline, RoundedCornerShape(18.dp))
+                                        .padding(16.dp)
                                 ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(34.dp)
-                                            .clip(CircleShape)
-                                            .background(MinAccent.copy(alpha = 0.16f)),
-                                        contentAlignment = Alignment.Center
-                                    ) {
-                                        Text(
-                                            (emp.lastName?.firstOrNull() ?: emp.fio?.firstOrNull() ?: '?').toString(),
+                                    if (activeNow != null) {
+                                        val aud = activeNow.auditories?.joinToString(", ").orEmpty().ifBlank { "—" }
+                                        val sMin = parseTimeMin(activeNow.startLessonTime) ?: nowMin
+                                        val eMin = parseTimeMin(activeNow.endLessonTime) ?: (nowMin + 80)
+                                        val prog = ((nowMin - sMin).toFloat() / (eMin - sMin).coerceAtLeast(1)).coerceIn(0f, 1f)
+                                        val left = (eMin - nowMin).coerceAtLeast(1)
+
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.Bottom
+                                        ) {
+                                            Column {
+                                                Text("СЕЙЧАС В АУДИТОРИИ", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MinAccent, letterSpacing = 0.8.sp)
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Text(aud, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = MinTextPrimary)
+                                            }
+                                            Text("ещё $left мин", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MinTextSecondary)
+                                        }
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        LinearProgressIndicator(
+                                            progress = { prog },
+                                            modifier = Modifier.fillMaxWidth().height(4.dp).clip(CircleShape),
                                             color = MinAccent,
-                                            fontWeight = FontWeight.Bold
+                                            trackColor = subtleFill
                                         )
+                                        Spacer(modifier = Modifier.height(10.dp))
+                                        Text(
+                                            "${activeNow.subject.orEmpty()} (${activeNow.lessonTypeAbbrev.orEmpty()}) · ${activeNow.startLessonTime}–${activeNow.endLessonTime}",
+                                            fontSize = 14.sp,
+                                            color = MinTextPrimary
+                                        )
+                                        val grps = activeNow.studentGroups?.mapNotNull { it.name }?.joinToString(", ").orEmpty()
+                                        if (grps.isNotBlank()) {
+                                            Text("Группы: $grps", fontSize = 12.5.sp, color = MinTextSecondary)
+                                        }
+                                    } else if (nextLesson != null) {
+                                        val aud = nextLesson.auditories?.joinToString(", ").orEmpty().ifBlank { "—" }
+                                        Text("СЛЕДУЮЩАЯ ПАРА", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MinTextSecondary, letterSpacing = 0.8.sp)
+                                        Spacer(modifier = Modifier.height(4.dp))
+                                        Text("${nextLesson.startLessonTime} · Ауд. $aud", fontSize = 20.sp, fontWeight = FontWeight.Bold, color = MinTextPrimary)
+                                        Text(nextLesson.subject.orEmpty(), fontSize = 14.sp, color = MinTextSecondary)
+                                    } else {
+                                        Text("На сегодня занятий больше нет", fontSize = 15.sp, color = MinTextSecondary)
                                     }
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(emp.fullName.ifBlank { emp.fio.orEmpty() }, fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary)
-                                        val rank = listOfNotNull(emp.rank, emp.degree).filter { it.isNotBlank() }.joinToString(", ")
-                                        if (rank.isNotBlank()) {
-                                            Text(rank, fontSize = 12.sp, color = MinTextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                }
+                            }
+
+                            if (todayLessons.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        "Сегодня, $todayKey",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MinTextSecondary
+                                    )
+                                }
+                                item {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .background(elevatedBg)
+                                            .border(1.dp, hairline, RoundedCornerShape(18.dp))
+                                    ) {
+                                        todayLessons.forEachIndexed { idx, l ->
+                                            val aud = l.auditories?.joinToString(", ").orEmpty().ifBlank { "—" }
+                                            val grps = l.studentGroups?.mapNotNull { it.name }?.joinToString(", ").orEmpty()
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 16.dp, vertical = 13.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Column(modifier = Modifier.width(52.dp)) {
+                                                    Text(l.startLessonTime.orEmpty(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary)
+                                                    Text(l.endLessonTime.orEmpty(), fontSize = 12.sp, color = MinTextSecondary)
+                                                }
+                                                Column(modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) {
+                                                    Text(
+                                                        "${l.subject.orEmpty()} ${l.lessonTypeAbbrev.orEmpty()}".trim(),
+                                                        fontSize = 14.5.sp,
+                                                        fontWeight = FontWeight.Medium,
+                                                        color = MinTextPrimary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    if (grps.isNotBlank()) {
+                                                        Text(grps, fontSize = 12.sp, color = MinTextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                                    }
+                                                }
+                                                Text(aud, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MinAccent)
+                                            }
+                                            if (idx < todayLessons.lastIndex) {
+                                                HorizontalDivider(color = hairline, thickness = 0.5.dp, modifier = Modifier.padding(horizontal = 16.dp))
+                                            }
                                         }
                                     }
                                 }
@@ -471,122 +490,499 @@ fun CampusFinderDialog(
                         }
                     }
                 } else {
-                    // --- TAB 1: FREE AUDITORIES ---
-                    OutlinedTextField(
-                        value = audSearch,
-                        onValueChange = { audSearch = it },
-                        placeholder = { Text("Поиск аудитории (напр. 305-4)...", color = MinTextSecondary) },
-                        leadingIcon = { Icon(Icons.Outlined.Search, contentDescription = null, tint = MinTextSecondary) },
-                        singleLine = true,
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(14.dp),
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = MinAccent,
-                            unfocusedBorderColor = MinBorder,
-                            focusedTextColor = MinTextPrimary,
-                            unfocusedTextColor = MinTextPrimary
-                        )
+                    // Search bar
+                    MinimalSearchBar(
+                        query = teacherQuery,
+                        placeholder = "Фамилия преподавателя",
+                        onQueryChange = { teacherQuery = it },
+                        bg = subtleFill,
+                        textPrimary = MinTextPrimary,
+                        textSecondary = MinTextSecondary,
+                        modifier = Modifier.padding(horizontal = 20.dp)
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
-                    val buildings = remember(audStatuses) {
-                        listOf("Все") + audStatuses.map { it.building }.distinct().sorted()
+                    val filtered = remember(teachers, teacherQuery) {
+                        val q = teacherQuery.trim()
+                        if (q.isBlank()) teachers.take(40) else {
+                            teachers.filter {
+                                it.fullName.contains(q, ignoreCase = true) ||
+                                    (it.fio?.contains(q, ignoreCase = true) == true)
+                            }.take(60)
+                        }
                     }
-                    Row(
-                        modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp)
                     ) {
-                        buildings.forEach { b ->
-                            AppleOptionChip(
-                                label = b,
-                                isSelected = selectedBuilding == b,
-                                onClick = {
-                                    AppHapticManager.playClick()
-                                    selectedBuilding = b
-                                },
-                                isDarkTheme = isDarkTheme,
-                                accentColor = MinAccent,
-                                unselectedBg = Color.Transparent,
-                                unselectedTextColor = MinTextPrimary,
-                                selectedTextColor = accentFg,
-                                borderColorOverride = MinBorder
-                            )
+                        items(filtered, key = { it.urlId ?: it.fullName }) { emp ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable {
+                                        AppHapticManager.playClick()
+                                        selectedTeacher = emp
+                                        val uid = emp.urlId
+                                        if (!uid.isNullOrBlank()) {
+                                            loadingTeacher = true
+                                            scope.launch {
+                                                teacherSchedule = BsuirApi.getOrFetchEmployeeSchedule(uid)
+                                                loadingTeacher = false
+                                            }
+                                        }
+                                    }
+                                    .padding(vertical = 11.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                TeacherAvatar(emp, subtleFill, MinTextPrimary, size = 40)
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        emp.fullName.ifBlank { emp.fio.orEmpty() },
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.Medium,
+                                        color = MinTextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    val dept = listOfNotNull(emp.rank, emp.academicDepartment?.firstOrNull())
+                                        .filter { it.isNotBlank() }
+                                        .joinToString(" · ")
+                                    if (dept.isNotBlank()) {
+                                        Text(dept, fontSize = 12.5.sp, color = MinTextSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                                    }
+                                }
+                            }
+                            HorizontalDivider(color = hairline, thickness = 0.5.dp)
                         }
                     }
-
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        "Просканировано расписаний в кэше: $scannedFilesCount · $todayKey, $todayWeek нед.",
-                        fontSize = 12.sp,
-                        color = MinTextSecondary
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-
-                    if (scanningAuds) {
-                        Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
-                            CircularProgressIndicator(color = MinAccent)
-                        }
-                    } else {
-                        val filteredAuds = remember(audStatuses, selectedBuilding, audSearch) {
-                            audStatuses.filter { item ->
-                                (selectedBuilding == "Все" || item.building == selectedBuilding) &&
-                                    (audSearch.isBlank() || item.auditory.contains(audSearch.trim(), ignoreCase = true))
+                }
+            } else {
+                // =========================================================
+                // TAB 1: BUILDINGS & ROOMS (clean typographic grid, zero traffic-light slop)
+                // =========================================================
+                if (selectedRoom != null) {
+                    val room = selectedRoom!!
+                    val bInfo = bsuirBuildings.firstOrNull { it.key == room.buildingKey }
+                    LazyColumn(
+                        modifier = Modifier.fillMaxSize(),
+                        contentPadding = PaddingValues(horizontal = 20.dp, vertical = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
+                        item {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(elevatedBg)
+                                    .border(1.dp, hairline, RoundedCornerShape(18.dp))
+                                    .padding(16.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Column {
+                                        Text(
+                                            listOfNotNull(bInfo?.label, room.floor.takeIf { it.isNotBlank() }).joinToString(" · ").ifBlank { "Аудитория БГУИР" },
+                                            fontSize = 13.sp,
+                                            color = MinTextSecondary
+                                        )
+                                        if (bInfo != null) {
+                                            Text(bInfo.address, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = MinTextPrimary)
+                                        }
+                                    }
+                                    if (bInfo != null) {
+                                        Row(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(subtleFill)
+                                                .clickable {
+                                                    AppHapticManager.playClick()
+                                                    try {
+                                                        val uri = Uri.parse("geo:0,0?q=${Uri.encode(bInfo.mapQuery)}")
+                                                        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                                    } catch (_: Throwable) {
+                                                    }
+                                                }
+                                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Icon(Icons.Outlined.NearMe, contentDescription = null, tint = MinAccent, modifier = Modifier.size(15.dp))
+                                            Spacer(modifier = Modifier.width(5.dp))
+                                            Text("Карта", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MinAccent)
+                                        }
+                                    }
+                                }
                             }
                         }
-                        if (filteredAuds.isEmpty()) {
-                            Box(modifier = Modifier.fillMaxWidth().weight(1f), contentAlignment = Alignment.Center) {
+
+                        item {
+                            Text("Занятия сегодня ($todayKey)", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MinTextSecondary)
+                        }
+
+                        if (room.slotsToday.isEmpty()) {
+                            item {
                                 Text(
-                                    "Аудитории появятся после загрузки расписания групп или преподавателей",
-                                    color = MinTextSecondary,
-                                    fontSize = 13.5.sp
+                                    "По загруженным расписаниям на сегодня пар в этой аудитории не найдено.",
+                                    fontSize = 14.sp,
+                                    color = MinTextSecondary
                                 )
                             }
                         } else {
-                            LazyColumn(
-                                modifier = Modifier.weight(1f),
-                                verticalArrangement = Arrangement.spacedBy(7.dp)
+                            item {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(elevatedBg)
+                                        .border(1.dp, hairline, RoundedCornerShape(18.dp))
+                                ) {
+                                    room.slotsToday.forEachIndexed { idx, slot ->
+                                        val isCurrent = nowMin in slot.startMin until slot.endMin
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 16.dp, vertical = 13.dp),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Column(modifier = Modifier.width(54.dp)) {
+                                                Text(
+                                                    slot.start,
+                                                    fontSize = 14.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = if (isCurrent) MinAccent else MinTextPrimary
+                                                )
+                                                Text(slot.end, fontSize = 12.sp, color = MinTextSecondary)
+                                            }
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    "${slot.subject} ${slot.type}".trim(),
+                                                    fontSize = 14.5.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    color = if (isCurrent) MinAccent else MinTextPrimary
+                                                )
+                                                if (slot.groupOrTeacher.isNotBlank()) {
+                                                    Text(slot.groupOrTeacher, fontSize = 12.5.sp, color = MinTextSecondary)
+                                                }
+                                            }
+                                        }
+                                        if (idx < room.slotsToday.lastIndex) {
+                                            HorizontalDivider(color = hairline, thickness = 0.5.dp, modifier = Modifier.padding(horizontal = 16.dp))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    MinimalSearchBar(
+                        query = roomQuery,
+                        placeholder = "Номер аудитории (напр. 305-4)",
+                        onQueryChange = { roomQuery = it },
+                        bg = subtleFill,
+                        textPrimary = MinTextPrimary,
+                        textSecondary = MinTextSecondary,
+                        modifier = Modifier.padding(horizontal = 20.dp)
+                    )
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Building selector chips
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 20.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val chipKeys = listOf("Все" to "Все") + bsuirBuildings.map { it.key to it.label }
+                        chipKeys.forEach { (key, label) ->
+                            val selected = selectedBuilding == key
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(12.dp))
+                                    .background(if (selected) MinTextPrimary else subtleFill)
+                                    .clickable {
+                                        AppHapticManager.playClick()
+                                        selectedBuilding = key
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp)
                             ) {
-                                items(filteredAuds) { item ->
-                                    val statusColor = if (item.isBusyNow) Color(0xFFEF4444) else Color(0xFF22C55E)
+                                Text(
+                                    label,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = if (selected) surfaceBg else MinTextPrimary
+                                )
+                            }
+                        }
+                    }
+
+                    // Show real BSUIR building address + Maps button when a specific building is selected
+                    val activeBuilding = bsuirBuildings.firstOrNull { it.key == selectedBuilding }
+                    if (activeBuilding != null) {
+                        Spacer(modifier = Modifier.height(10.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 20.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(elevatedBg)
+                                .border(1.dp, hairline, RoundedCornerShape(14.dp))
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column {
+                                Text(activeBuilding.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary)
+                                Text(activeBuilding.address, fontSize = 12.5.sp, color = MinTextSecondary)
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(subtleFill)
+                                    .clickable {
+                                        AppHapticManager.playClick()
+                                        try {
+                                            val uri = Uri.parse("geo:0,0?q=${Uri.encode(activeBuilding.mapQuery)}")
+                                            context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                                        } catch (_: Throwable) {
+                                        }
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Outlined.NearMe, contentDescription = null, tint = MinAccent, modifier = Modifier.size(14.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Маршрут", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MinAccent)
+                            }
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    if (scanningRooms) {
+                        Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                            CircularProgressIndicator(color = MinAccent, strokeWidth = 2.dp)
+                        }
+                    } else {
+                        val filtered = remember(rooms, selectedBuilding, roomQuery) {
+                            rooms.filter { r ->
+                                (selectedBuilding == "Все" || r.buildingKey == selectedBuilding) &&
+                                    (roomQuery.isBlank() || r.auditory.contains(roomQuery.trim(), ignoreCase = true))
+                            }
+                        }
+                        val freeRooms = remember(filtered) { filtered.filter { it.activeSlot == null } }
+                        val busyRooms = remember(filtered) { filtered.filter { it.activeSlot != null } }
+
+                        LazyColumn(
+                            modifier = Modifier.fillMaxSize(),
+                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                        ) {
+                            if (freeRooms.isNotEmpty()) {
+                                item {
+                                    Text(
+                                        "Свободные сейчас · ${freeRooms.size}",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MinTextSecondary
+                                    )
+                                }
+                                // Clean 3-column typographic room tile grid (NO green dots, NO repetitive labels!)
+                                items(freeRooms.chunked(3)) { rowRooms ->
                                     Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        rowRooms.forEach { r ->
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(elevatedBg)
+                                                    .border(1.dp, hairline, RoundedCornerShape(14.dp))
+                                                    .clickable {
+                                                        AppHapticManager.playClick()
+                                                        selectedRoom = r
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 11.dp)
+                                            ) {
+                                                Text(
+                                                    r.auditory,
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MinTextPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Text(
+                                                    text = r.nextSlot?.let { "до ${it.start}" } ?: "весь день",
+                                                    fontSize = 11.5.sp,
+                                                    color = MinTextSecondary,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                        repeat(3 - rowRooms.size) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (busyRooms.isNotEmpty()) {
+                                item {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        "Сейчас идут пары · ${busyRooms.size}",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MinTextSecondary
+                                    )
+                                }
+                                item {
+                                    Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .clip(RoundedCornerShape(14.dp))
-                                            .background(cardBg)
-                                            .border(1.dp, MinBorder, RoundedCornerShape(14.dp))
-                                            .padding(horizontal = 14.dp, vertical = 11.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                            .clip(RoundedCornerShape(16.dp))
+                                            .background(elevatedBg)
+                                            .border(1.dp, hairline, RoundedCornerShape(16.dp))
                                     ) {
-                                        Box(
-                                            modifier = Modifier
-                                                .size(10.dp)
-                                                .clip(CircleShape)
-                                                .background(statusColor)
-                                        )
-                                        Spacer(modifier = Modifier.width(10.dp))
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(item.auditory, fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MinTextPrimary)
-                                            Text(
-                                                item.busyInfo ?: item.nextFreeOrBusy ?: "",
-                                                fontSize = 12.sp,
-                                                color = MinTextSecondary,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
+                                        busyRooms.forEachIndexed { idx, r ->
+                                            val active = r.activeSlot!!
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clickable {
+                                                        AppHapticManager.playClick()
+                                                        selectedRoom = r
+                                                    }
+                                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    r.auditory,
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MinTextPrimary,
+                                                    modifier = Modifier.width(74.dp),
+                                                    maxLines = 1
+                                                )
+                                                Text(
+                                                    "${active.subject} ${active.type}".trim(),
+                                                    fontSize = 14.sp,
+                                                    color = MinTextSecondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                                Text(
+                                                    "до ${active.end}",
+                                                    fontSize = 12.5.sp,
+                                                    color = MinTextSecondary
+                                                )
+                                            }
+                                            if (idx < busyRooms.lastIndex) {
+                                                HorizontalDivider(color = hairline, thickness = 0.5.dp, modifier = Modifier.padding(horizontal = 14.dp))
+                                            }
                                         }
-                                        Text(
-                                            if (item.isBusyNow) "Занята" else "Свободна",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = statusColor
-                                        )
                                     }
+                                }
+                            }
+
+                            if (filtered.isEmpty()) {
+                                item {
+                                    Text(
+                                        "Аудитории появятся из кэша загруженных расписаний — открой нужные группы или преподавателей.",
+                                        fontSize = 14.sp,
+                                        color = MinTextSecondary,
+                                        modifier = Modifier.padding(top = 12.dp)
+                                    )
                                 }
                             }
                         }
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun TeacherAvatar(
+    emp: BsuirEmployee,
+    fallbackBg: Color,
+    textPrimary: Color,
+    size: Int
+) {
+    val photo = emp.photoLink?.takeIf { it.isNotBlank() }
+    val initial = (emp.lastName?.firstOrNull() ?: emp.fio?.firstOrNull() ?: '?').toString()
+    Box(
+        modifier = Modifier
+            .size(size.dp)
+            .clip(CircleShape)
+            .background(fallbackBg),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(initial, fontSize = (size * 0.38f).sp, fontWeight = FontWeight.SemiBold, color = textPrimary)
+        if (photo != null) {
+            AsyncImage(
+                model = photo,
+                contentDescription = null,
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        }
+    }
+}
+
+@Composable
+private fun MinimalSearchBar(
+    query: String,
+    placeholder: String,
+    onQueryChange: (String) -> Unit,
+    bg: Color,
+    textPrimary: Color,
+    textSecondary: Color,
+    modifier: Modifier = Modifier
+) {
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .height(44.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .padding(horizontal = 14.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Icon(Icons.Outlined.Search, contentDescription = null, tint = textSecondary, modifier = Modifier.size(18.dp))
+        Spacer(modifier = Modifier.width(8.dp))
+        Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
+            if (query.isEmpty()) {
+                Text(placeholder, fontSize = 15.sp, color = textSecondary)
+            }
+            BasicTextField(
+                value = query,
+                onValueChange = onQueryChange,
+                singleLine = true,
+                textStyle = TextStyle(fontSize = 15.sp, color = textPrimary),
+                cursorBrush = SolidColor(textPrimary),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+        if (query.isNotEmpty()) {
+            Icon(
+                Icons.Outlined.Close,
+                contentDescription = "Очистить",
+                tint = textSecondary,
+                modifier = Modifier
+                    .size(18.dp)
+                    .clickable { onQueryChange("") }
+            )
         }
     }
 }
