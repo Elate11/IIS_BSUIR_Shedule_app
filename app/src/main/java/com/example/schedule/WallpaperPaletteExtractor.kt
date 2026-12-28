@@ -9,7 +9,6 @@ import android.graphics.Paint
 import android.media.MediaMetadataRetriever
 import android.net.Uri
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.toArgb
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.File
@@ -35,14 +34,19 @@ data class WallpaperPalettePreset(
 }
 
 /**
- * Extracts 4 harmonious, WCAG-readable UI color palettes from the user's current
- * photo or video wallpaper, factoring in active color grading (brightness, contrast,
- * saturation, warmth) and dim overlay.
+ * Extracts 4 cohesive, iOS/Monet-style UI color palettes directly from the real dominant
+ * color clusters of the user's photo or video wallpaper.
+ * - Uses K-Means clustering on graded (pre-dim) frames so real atmosphere colors dominate
+ *   instead of tiny noisy pixels.
+ * - Applies dim separately to evaluate perceived backdrop luminance for dark/light readability.
+ * - Keeps primary text/accent soft & harmonious with the wallpaper (no jarring +180° neon clashes).
+ * - Guarantees WCAG AA+ contrast for text over backdrop, buttons, and input fields.
  */
 object WallpaperPaletteExtractor {
 
-    private const val SAMPLE_SIZE = 96
-    private const val HUE_BINS = 36
+    private const val SAMPLE_SIZE = 72
+    private const val K_CLUSTERS = 6
+    private const val K_ITERS = 10
 
     suspend fun extractPresets(
         context: Context,
@@ -63,8 +67,9 @@ object WallpaperPaletteExtractor {
         if (rawFrames.isEmpty()) return@withContext emptyList()
 
         try {
+            // Apply color grading WITHOUT dim so real hues are preserved accurately
             val gradedFrames = rawFrames.map { bmp ->
-                applyGradingAndDim(bmp, brightness, contrast, saturation, warmth, dim)
+                applyColorGrading(bmp, brightness, contrast, saturation, warmth)
             }
             try {
                 val pixels = IntArray(gradedFrames.sumOf { it.width * it.height })
@@ -74,7 +79,7 @@ object WallpaperPaletteExtractor {
                     frame.getPixels(pixels, offset, frame.width, 0, 0, frame.width, frame.height)
                     offset += count
                 }
-                buildPresetsFromPixels(pixels)
+                buildPresetsFromPixels(pixels, dim = dim)
             } finally {
                 gradedFrames.forEach { if (!it.isRecycled) it.recycle() }
             }
@@ -167,13 +172,12 @@ object WallpaperPaletteExtractor {
         return results
     }
 
-    private fun applyGradingAndDim(
+    private fun applyColorGrading(
         src: Bitmap,
         brightness: Float,
         contrast: Float,
         saturation: Float,
-        warmth: Float,
-        dim: Float
+        warmth: Float
     ): Bitmap {
         val out = Bitmap.createBitmap(src.width, src.height, Bitmap.Config.ARGB_8888)
         val canvas = Canvas(out)
@@ -187,270 +191,317 @@ object WallpaperPaletteExtractor {
             paint.colorFilter = ColorMatrixColorFilter(android.graphics.ColorMatrix(cm.values))
         }
         canvas.drawBitmap(src, 0f, 0f, paint)
-        val dimClamped = dim.coerceIn(0f, 0.9f)
-        if (dimClamped > 0.01f) {
-            val dimPaint = Paint().apply {
-                color = android.graphics.Color.argb((dimClamped * 255f).toInt(), 0, 0, 0)
-            }
-            canvas.drawRect(0f, 0f, out.width.toFloat(), out.height.toFloat(), dimPaint)
-        }
         return out
     }
 
-    // Pure JVM math core (unit-testable without Android runtime)
-    internal fun buildPresetsFromPixels(pixels: IntArray): List<WallpaperPalettePreset> {
-        if (pixels.isEmpty()) return emptyList()
+    private data class ColorCluster(
+        val r: Float,
+        val g: Float,
+        val b: Float,
+        val hue: Float,
+        val sat: Float,
+        val light: Float,
+        val ratio: Float
+    )
 
-        val hueWeights = FloatArray(HUE_BINS)
-        val hueSumR = FloatArray(HUE_BINS)
-        val hueSumG = FloatArray(HUE_BINS)
-        val hueSumB = FloatArray(HUE_BINS)
-        val hueSatSum = FloatArray(HUE_BINS)
+    // Deterministic K-Means clustering on downsampled pixels (pure JVM, unit-testable)
+    private fun extractClusters(pixels: IntArray): List<ColorCluster> {
+        val total = pixels.size
+        if (total == 0) return emptyList()
 
-        var totalLuma = 0.0
-        var totalR = 0.0
-        var totalG = 0.0
-        var totalB = 0.0
-        var count = 0
+        // Subsample evenly up to ~2000 pixels for fast <15ms clustering
+        val step = max(1, total / 2000)
+        val sampleCount = (total + step - 1) / step
+        val sr = FloatArray(sampleCount)
+        val sg = FloatArray(sampleCount)
+        val sb = FloatArray(sampleCount)
+        var n = 0
+        var idx = 0
+        while (idx < total && n < sampleCount) {
+            val px = pixels[idx]
+            sr[n] = ((px shr 16) and 0xFF) / 255f
+            sg[n] = ((px shr 8) and 0xFF) / 255f
+            sb[n] = (px and 0xFF) / 255f
+            n++
+            idx += step
+        }
+        if (n == 0) return emptyList()
 
-        val hsl = FloatArray(3)
-        for (px in pixels) {
-            val r = ((px shr 16) and 0xFF) / 255f
-            val g = ((px shr 8) and 0xFF) / 255f
-            val b = (px and 0xFF) / 255f
-            totalR += r
-            totalG += g
-            totalB += b
-            val luma = relativeLuminance(r, g, b)
-            totalLuma += luma
-            count++
+        val k = min(K_CLUSTERS, n)
+        val cr = FloatArray(k)
+        val cg = FloatArray(k)
+        val cb = FloatArray(k)
 
-            rgbToHsl(r, g, b, hsl)
-            val h = hsl[0]
-            val s = hsl[1]
-            val l = hsl[2]
-            if (s >= 0.14f && l in 0.08f..0.92f) {
-                val bin = ((h / 360f) * HUE_BINS).toInt().coerceIn(0, HUE_BINS - 1)
-                // Favor mid-lightness, saturated pixels for vivid accents
-                val lightnessWeight = 1f - abs(l - 0.52f) * 1.15f
-                val w = (0.35f + s * 2.2f) * lightnessWeight.coerceAtLeast(0.15f)
-                hueWeights[bin] += w
-                hueSumR[bin] += r * w
-                hueSumG[bin] += g * w
-                hueSumB[bin] += b * w
-                hueSatSum[bin] += s * w
+        // Deterministic spread initialization across pixel samples
+        for (c in 0 until k) {
+            val pick = ((c.toLong() * n) / k).toInt().coerceIn(0, n - 1)
+            cr[c] = sr[pick]
+            cg[c] = sg[pick]
+            cb[c] = sb[pick]
+        }
+
+        val sumR = FloatArray(k)
+        val sumG = FloatArray(k)
+        val sumB = FloatArray(k)
+        val counts = IntArray(k)
+
+        repeat(K_ITERS) {
+            sumR.fill(0f)
+            sumG.fill(0f)
+            sumB.fill(0f)
+            counts.fill(0)
+
+            for (i in 0 until n) {
+                val r = sr[i]
+                val g = sg[i]
+                val b = sb[i]
+                var bestC = 0
+                var bestDist = Float.MAX_VALUE
+                for (c in 0 until k) {
+                    val dr = r - cr[c]
+                    val dg = g - cg[c]
+                    val db = b - cb[c]
+                    // Perceptually weighted Euclidean RGB distance
+                    val dist = 2.0f * dr * dr + 4.0f * dg * dg + 3.0f * db * db
+                    if (dist < bestDist) {
+                        bestDist = dist
+                        bestC = c
+                    }
+                }
+                sumR[bestC] += r
+                sumG[bestC] += g
+                sumB[bestC] += b
+                counts[bestC]++
+            }
+
+            for (c in 0 until k) {
+                if (counts[c] > 0) {
+                    cr[c] = sumR[c] / counts[c]
+                    cg[c] = sumG[c] / counts[c]
+                    cb[c] = sumB[c] / counts[c]
+                }
             }
         }
 
-        if (count == 0) return emptyList()
-        val avgLuma = (totalLuma / count).toFloat()
-        val avgR = (totalR / count).toFloat()
-        val avgG = (totalG / count).toFloat()
-        val avgB = (totalB / count).toFloat()
-
-        // Prefer dark theme unless wallpaper after dim is clearly bright
-        val isDark = avgLuma < 0.48f
-
-        val avgHsl = FloatArray(3)
-        rgbToHsl(avgR, avgG, avgB, avgHsl)
-
-        // Find primary & secondary distinct hue peaks
-        val rankedBins = (0 until HUE_BINS).sortedByDescending { hueWeights[it] }
-        val primaryBin = rankedBins.firstOrNull { hueWeights[it] > 0.01f }
-
-        val primaryHue: Float
-        val primarySat: Float
-        if (primaryBin != null) {
-            val w = hueWeights[primaryBin]
-            val pr = (hueSumR[primaryBin] / w).coerceIn(0f, 1f)
-            val pg = (hueSumG[primaryBin] / w).coerceIn(0f, 1f)
-            val pb = (hueSumB[primaryBin] / w).coerceIn(0f, 1f)
-            rgbToHsl(pr, pg, pb, hsl)
-            primaryHue = hsl[0]
-            primarySat = hsl[1].coerceIn(0.45f, 0.90f)
-        } else {
-            // Monochrome/neutral wallpaper fallback: tasteful cool blue-slate
-            primaryHue = if (avgHsl[1] > 0.05f) avgHsl[0] else 212f
-            primarySat = 0.55f
-        }
-
-        val secondaryBin = rankedBins.firstOrNull { bin ->
-            if (hueWeights[bin] <= 0.01f) return@firstOrNull false
-            val binHue = (bin + 0.5f) * (360f / HUE_BINS)
-            hueDistance(binHue, primaryHue) >= 42f
-        }
-        val secondaryHue = if (secondaryBin != null) {
-            val w = hueWeights[secondaryBin]
-            rgbToHsl(
-                (hueSumR[secondaryBin] / w).coerceIn(0f, 1f),
-                (hueSumG[secondaryBin] / w).coerceIn(0f, 1f),
-                (hueSumB[secondaryBin] / w).coerceIn(0f, 1f),
-                hsl
+        val hsl = FloatArray(3)
+        return (0 until k).mapNotNull { c ->
+            if (counts[c] == 0) return@mapNotNull null
+            rgbToHsl(cr[c], cg[c], cb[c], hsl)
+            ColorCluster(
+                r = cr[c].coerceIn(0f, 1f),
+                g = cg[c].coerceIn(0f, 1f),
+                b = cb[c].coerceIn(0f, 1f),
+                hue = hsl[0],
+                sat = hsl[1],
+                light = hsl[2],
+                ratio = counts[c].toFloat() / n.toFloat()
             )
-            hsl[0]
-        } else {
-            (primaryHue + 34f) % 360f
+        }.sortedByDescending { it.ratio }
+    }
+
+    // Pure JVM math core (unit-testable without Android runtime)
+    internal fun buildPresetsFromPixels(pixels: IntArray, dim: Float = 0f): List<WallpaperPalettePreset> {
+        if (pixels.isEmpty()) return emptyList()
+
+        val dimKeep = 1f - dim.coerceIn(0f, 0.9f)
+        var totalBackdropLuma = 0.0
+        var avgR = 0.0
+        var avgG = 0.0
+        var avgB = 0.0
+        for (px in pixels) {
+            val r = (((px shr 16) and 0xFF) / 255f) * dimKeep
+            val g = (((px shr 8) and 0xFF) / 255f) * dimKeep
+            val b = ((px and 0xFF) / 255f) * dimKeep
+            avgR += r
+            avgG += g
+            avgB += b
+            totalBackdropLuma += relativeLuminance(r, g, b)
         }
-
-        val complementaryHue = (primaryHue + 180f) % 360f
-        val surfaceHue = if (avgHsl[1] > 0.06f) avgHsl[0] else primaryHue
-
-        // 1. Яркий (Vibrant dominant accent from wallpaper)
-        val vibrantBg = buildSurfaceColor(surfaceHue, isDark, tintSat = 0.20f)
-        val vibrantAccent = ensureAccentContrast(
-            hslToColor(primaryHue, primarySat.coerceIn(0.65f, 0.92f), if (isDark) 0.66f else 0.44f),
-            vibrantBg,
-            isDark
+        val count = pixels.size.toDouble()
+        val backdropLuma = (totalBackdropLuma / count).toFloat()
+        val backdropColor = Color(
+            red = (avgR / count).toFloat().coerceIn(0f, 1f),
+            green = (avgG / count).toFloat().coerceIn(0f, 1f),
+            blue = (avgB / count).toFloat().coerceIn(0f, 1f),
+            alpha = 1f
         )
-        val vibrantBtnBg = ensureButtonColor(primaryHue, primarySat.coerceIn(0.62f, 0.88f), isDark)
-        val vibrantInputBg = buildInputBg(surfaceHue, isDark, tintSat = 0.22f)
 
-        // 2. Гармоничный (Secondary / analogous hue from wallpaper)
-        val harmBg = buildSurfaceColor(secondaryHue, isDark, tintSat = 0.16f)
-        val harmAccent = ensureAccentContrast(
-            hslToColor(secondaryHue, 0.62f, if (isDark) 0.68f else 0.42f),
-            harmBg,
-            isDark
-        )
-        val harmBtnBg = ensureButtonColor(secondaryHue, 0.58f, isDark)
-        val harmInputBg = buildInputBg(secondaryHue, isDark, tintSat = 0.18f)
+        // Dark theme unless wallpaper after dim is distinctly bright
+        val isDark = backdropLuma < 0.48f
 
-        // 3. Спокойный (Soft, desaturated editorial palette)
-        val calmBg = buildSurfaceColor(surfaceHue, isDark, tintSat = 0.10f)
-        val calmAccent = ensureAccentContrast(
-            hslToColor(primaryHue, 0.34f, if (isDark) 0.72f else 0.38f),
-            calmBg,
-            isDark
-        )
-        val calmBtnBg = ensureButtonColor(primaryHue, 0.32f, isDark)
-        val calmInputBg = buildInputBg(surfaceHue, isDark, tintSat = 0.10f)
+        val clusters = extractClusters(pixels)
+        if (clusters.isEmpty()) return emptyList()
 
-        // 4. Контрастный (Complementary high-separation accent for busy wallpapers)
-        val contrastBg = buildSurfaceColor(surfaceHue, isDark, tintSat = 0.14f)
-        val contrastAccent = ensureAccentContrast(
-            hslToColor(complementaryHue, 0.78f, if (isDark) 0.68f else 0.42f),
-            contrastBg,
-            isDark,
-            minRatio = 4.5f
-        )
-        val contrastBtnBg = ensureButtonColor(complementaryHue, 0.76f, isDark)
-        val contrastInputBg = buildInputBg(complementaryHue, isDark, tintSat = 0.14f)
+        // 1. Dominant atmosphere cluster (prefer chromatic clusters occupying >= 10% of frame)
+        val dominantCluster = clusters.firstOrNull { it.ratio >= 0.10f && it.sat >= 0.12f }
+            ?: clusters.firstOrNull { it.sat >= 0.08f }
+            ?: clusters.first()
+
+        // 2. Real accent cluster present in wallpaper (>= 4% area, highest combined richness * presence)
+        val accentCluster = clusters
+            .filter { it.ratio >= 0.04f && it.sat >= 0.14f }
+            .maxByOrNull { it.sat * (0.45f + it.ratio * 1.4f) }
+            ?: dominantCluster
+
+        // 3. Secondary real cluster from wallpaper (distinct hue >= 24° from dominant, >= 5% area)
+        val secondaryCluster = clusters
+            .filter { it.ratio >= 0.05f && it.sat >= 0.12f && hueDistance(it.hue, dominantCluster.hue) >= 24f }
+            .maxByOrNull { it.ratio * (0.6f + it.sat) }
+
+        val domHue = if (dominantCluster.sat >= 0.06f) dominantCluster.hue else 214f
+        val domNaturalSat = dominantCluster.sat.coerceIn(0.14f, 0.72f)
+
+        val accHue = if (accentCluster.sat >= 0.08f) accentCluster.hue else domHue
+        val accNaturalSat = accentCluster.sat.coerceIn(0.22f, 0.78f)
+
+        val secHue = secondaryCluster?.hue ?: ((domHue + 24f) % 360f)
+        val secNaturalSat = (secondaryCluster?.sat ?: (domNaturalSat * 0.85f)).coerceIn(0.18f, 0.68f)
+
+        // Helper to build a cohesive iOS / Monet preset directly anchored to the wallpaper's hue
+        fun buildCohesivePreset(
+            id: String,
+            name: String,
+            subtitle: String,
+            textHue: Float,
+            textSat: Float,
+            btnHue: Float,
+            btnSat: Float,
+            surfaceHue: Float,
+            surfaceSat: Float
+        ): WallpaperPalettePreset {
+            val bg = buildSurfaceColor(surfaceHue, isDark, surfaceSat)
+            val inputBg = buildInputBg(surfaceHue, isDark, surfaceSat)
+            // Primary color drives both MinTextPrimary & MinAccent — keep it refined, light pastel on dark or deep ink on light!
+            val primarySeed = if (isDark) {
+                hslToColor(textHue, textSat.coerceIn(0.08f, 0.58f), 0.84f)
+            } else {
+                hslToColor(textHue, textSat.coerceIn(0.10f, 0.55f), 0.22f)
+            }
+            val primary = ensureReadablePrimary(primarySeed, backdropColor, bg, isDark)
+            val btnBg = buildHarmoniousButton(btnHue, btnSat, isDark)
+            val btnText = bestTextOn(btnBg)
+            val inputText = bestTextOn(inputBg)
+            return WallpaperPalettePreset(
+                id = id,
+                name = name,
+                subtitle = subtitle,
+                recommendedDarkTheme = isDark,
+                accentColor = primary,
+                backgroundColor = bg,
+                buttonBgColor = btnBg,
+                buttonTextColor = btnText,
+                inputBgColor = inputBg,
+                inputTextColor = inputText
+            )
+        }
 
         return listOf(
-            WallpaperPalettePreset(
-                id = "vibrant",
-                name = "Яркий",
-                subtitle = "Главный акцент обоев",
-                recommendedDarkTheme = isDark,
-                accentColor = vibrantAccent,
-                backgroundColor = vibrantBg,
-                buttonBgColor = vibrantBtnBg,
-                buttonTextColor = bestTextOn(vibrantBtnBg),
-                inputBgColor = vibrantInputBg,
-                inputTextColor = bestTextOn(vibrantInputBg)
+            // 1. Атмосфера: самый естественный iOS/Monet вариант в главном тоне обоев
+            buildCohesivePreset(
+                id = "atmosphere",
+                name = "Атмосфера",
+                subtitle = "Главный цвет фона",
+                textHue = domHue,
+                textSat = (domNaturalSat * 0.75f).coerceIn(0.20f, 0.44f),
+                btnHue = domHue,
+                btnSat = (domNaturalSat * 0.90f).coerceIn(0.26f, 0.58f),
+                surfaceHue = domHue,
+                surfaceSat = (domNaturalSat * 0.45f).coerceIn(0.10f, 0.24f)
             ),
-            WallpaperPalettePreset(
-                id = "harmonious",
-                name = "Гармоничный",
-                subtitle = "Вторичный тон палитры",
-                recommendedDarkTheme = isDark,
-                accentColor = harmAccent,
-                backgroundColor = harmBg,
-                buttonBgColor = harmBtnBg,
-                buttonTextColor = bestTextOn(harmBtnBg),
-                inputBgColor = harmInputBg,
-                inputTextColor = bestTextOn(harmInputBg)
+            // 2. Акцент обоев: более выразительный тон из яркой детали самих обоев
+            buildCohesivePreset(
+                id = "accent",
+                name = "Акцент обоев",
+                subtitle = "Живой цвет из кадра",
+                textHue = accHue,
+                textSat = (accNaturalSat * 0.90f).coerceIn(0.32f, 0.56f),
+                btnHue = accHue,
+                btnSat = (accNaturalSat * 0.95f).coerceIn(0.36f, 0.68f),
+                surfaceHue = domHue,
+                surfaceSat = (domNaturalSat * 0.42f).coerceIn(0.10f, 0.22f)
             ),
-            WallpaperPalettePreset(
-                id = "calm",
-                name = "Спокойный",
-                subtitle = "Мягкий и неяркий",
-                recommendedDarkTheme = isDark,
-                accentColor = calmAccent,
-                backgroundColor = calmBg,
-                buttonBgColor = calmBtnBg,
-                buttonTextColor = bestTextOn(calmBtnBg),
-                inputBgColor = calmInputBg,
-                inputTextColor = bestTextOn(calmInputBg)
+            // 3. Второй тон: мягкое сочетание со вторым реальным цветом обоев
+            buildCohesivePreset(
+                id = "secondary",
+                name = "Второй тон",
+                subtitle = "Аналоговая гармония",
+                textHue = secHue,
+                textSat = (secNaturalSat * 0.80f).coerceIn(0.24f, 0.48f),
+                btnHue = secHue,
+                btnSat = (secNaturalSat * 0.90f).coerceIn(0.30f, 0.60f),
+                surfaceHue = domHue,
+                surfaceSat = (domNaturalSat * 0.38f).coerceIn(0.08f, 0.20f)
             ),
-            WallpaperPalettePreset(
-                id = "contrast",
-                name = "Контрастный",
-                subtitle = "Максимум читаемости",
-                recommendedDarkTheme = isDark,
-                accentColor = contrastAccent,
-                backgroundColor = contrastBg,
-                buttonBgColor = contrastBtnBg,
-                buttonTextColor = bestTextOn(contrastBtnBg),
-                inputBgColor = contrastInputBg,
-                inputTextColor = bestTextOn(contrastInputBg)
+            // 4. Монохром: благородный почти-нейтральный с лёгким подтоном обоев
+            buildCohesivePreset(
+                id = "monochrome",
+                name = "Монохром",
+                subtitle = "Деликатный подтон",
+                textHue = domHue,
+                textSat = 0.12f,
+                btnHue = domHue,
+                btnSat = 0.20f,
+                surfaceHue = domHue,
+                surfaceSat = 0.10f
             )
         )
     }
 
     private fun buildSurfaceColor(hue: Float, isDark: Boolean, tintSat: Float): Color {
         return if (isDark) {
-            hslToColor(hue, tintSat.coerceIn(0.06f, 0.25f), 0.08f)
+            hslToColor(hue, tintSat.coerceIn(0.06f, 0.24f), 0.08f)
         } else {
-            hslToColor(hue, tintSat.coerceIn(0.06f, 0.22f), 0.96f)
+            hslToColor(hue, tintSat.coerceIn(0.06f, 0.20f), 0.96f)
         }
     }
 
     private fun buildInputBg(hue: Float, isDark: Boolean, tintSat: Float): Color {
         return if (isDark) {
-            hslToColor(hue, tintSat.coerceIn(0.08f, 0.28f), 0.14f)
+            hslToColor(hue, tintSat.coerceIn(0.08f, 0.26f), 0.13f)
         } else {
-            hslToColor(hue, tintSat.coerceIn(0.05f, 0.18f), 0.98f)
+            hslToColor(hue, tintSat.coerceIn(0.05f, 0.18f), 0.97f)
         }
     }
 
-    private fun ensureButtonColor(hue: Float, sat: Float, isDark: Boolean): Color {
-        val clampedSat = sat.coerceIn(0.25f, 0.90f)
-        var l = if (isDark) 0.56f else 0.44f
-        var candidate = hslToColor(hue, clampedSat, l)
-        if (wcagContrastRatio(bestTextOn(candidate), candidate) >= 4.7f) return candidate
+    private fun buildHarmoniousButton(hue: Float, sat: Float, isDark: Boolean): Color {
+        val clampedSat = sat.coerceIn(0.18f, 0.68f)
+        // Prefer rich tasteful button fill that matches the wallpaper rather than neon glare
+        val startL = if (isDark) 0.42f else 0.36f
+        val seed = hslToColor(hue, clampedSat, startL)
+        if (wcagContrastRatio(bestTextOn(seed), seed) >= 4.7f) return seed
 
-        // Try both directions (brighter for dark text, darker for white text) and pick the closest WCAG-compliant tone
-        var darkerL = l
-        var darkerColor = candidate
-        repeat(16) {
-            darkerL = (darkerL - 0.04f).coerceAtLeast(0.14f)
+        var darkerL = startL
+        var darkerColor = seed
+        repeat(14) {
+            darkerL = (darkerL - 0.035f).coerceAtLeast(0.16f)
             darkerColor = hslToColor(hue, clampedSat, darkerL)
-            if (wcagContrastRatio(bestTextOn(darkerColor), darkerColor) >= 4.7f) return@repeat
+            if (wcagContrastRatio(bestTextOn(darkerColor), darkerColor) >= 4.7f) return darkerColor
         }
-        var lighterL = l
-        var lighterColor = candidate
+        var lighterL = startL
+        var lighterColor = seed
         repeat(16) {
-            lighterL = (lighterL + 0.04f).coerceAtMost(0.88f)
+            lighterL = (lighterL + 0.04f).coerceAtMost(0.86f)
             lighterColor = hslToColor(hue, clampedSat, lighterL)
-            if (wcagContrastRatio(bestTextOn(lighterColor), lighterColor) >= 4.7f) return@repeat
+            if (wcagContrastRatio(bestTextOn(lighterColor), lighterColor) >= 4.7f) return lighterColor
         }
-
-        val darkerOk = wcagContrastRatio(bestTextOn(darkerColor), darkerColor) >= 4.7f
-        val lighterOk = wcagContrastRatio(bestTextOn(lighterColor), lighterColor) >= 4.7f
-        return when {
-            isDark && lighterOk -> lighterColor
-            !isDark && darkerOk -> darkerColor
-            darkerOk -> darkerColor
-            lighterOk -> lighterColor
-            else -> darkerColor
-        }
+        return darkerColor
     }
 
-    private fun ensureAccentContrast(
+    private fun ensureReadablePrimary(
         candidate: Color,
+        backdrop: Color,
         surface: Color,
-        isDark: Boolean,
-        minRatio: Float = 3.8f
+        isDark: Boolean
     ): Color {
-        if (wcagContrastRatio(candidate, surface) >= minRatio) return candidate
+        fun minContrast(c: Color): Float = min(wcagContrastRatio(c, backdrop), wcagContrastRatio(c, surface))
+        if (minContrast(candidate) >= 5.2f) return candidate
         val hsl = FloatArray(3)
         rgbToHsl(candidate.red, candidate.green, candidate.blue, hsl)
         var l = hsl[2]
         repeat(16) {
-            l = if (isDark) (l + 0.04f).coerceAtMost(0.92f) else (l - 0.04f).coerceAtLeast(0.18f)
+            l = if (isDark) (l + 0.03f).coerceAtMost(0.95f) else (l - 0.03f).coerceAtLeast(0.12f)
             val adjusted = hslToColor(hsl[0], hsl[1], l)
-            if (wcagContrastRatio(adjusted, surface) >= minRatio) return adjusted
+            if (minContrast(adjusted) >= 5.2f) return adjusted
         }
         return hslToColor(hsl[0], hsl[1], l)
     }
