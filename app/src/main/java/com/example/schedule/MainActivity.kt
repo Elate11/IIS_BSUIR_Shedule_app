@@ -1768,6 +1768,7 @@ fun MinimalistApp() {
         else if (activeDynamicColorScheme != null) {
             androidx.compose.ui.graphics.lerp(activeDynamicColorScheme.surface, activeDynamicColorScheme.surfaceVariant, 0.55f)
         }
+        else if (customInputColorsEnabled && customInputBgColor != null) customInputBgColor ?: AppleTokens.Tile2
         else if (effectiveIsDarkTheme) AppleTokens.Tile2 else AppleTokens.CanvasWhite
 
     val MinBorder = if (isTechnoStyle) Color(0xFF00FF41).copy(alpha = 0.25f)

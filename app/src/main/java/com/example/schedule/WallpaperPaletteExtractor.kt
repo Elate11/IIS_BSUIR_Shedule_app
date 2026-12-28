@@ -406,7 +406,7 @@ object WallpaperPaletteExtractor {
                 btnHue = domHue,
                 btnSat = (domNaturalSat * 0.90f).coerceIn(0.26f, 0.58f),
                 surfaceHue = domHue,
-                surfaceSat = (domNaturalSat * 0.45f).coerceIn(0.10f, 0.24f)
+                surfaceSat = (domNaturalSat * 0.75f).coerceIn(0.26f, 0.46f)
             ),
             // 2. Акцент обоев: более выразительный тон из яркой детали самих обоев
             buildCohesivePreset(
@@ -417,20 +417,20 @@ object WallpaperPaletteExtractor {
                 textSat = (accNaturalSat * 0.90f).coerceIn(0.32f, 0.56f),
                 btnHue = accHue,
                 btnSat = (accNaturalSat * 0.95f).coerceIn(0.36f, 0.68f),
-                surfaceHue = domHue,
-                surfaceSat = (domNaturalSat * 0.42f).coerceIn(0.10f, 0.22f)
+                surfaceHue = accHue,
+                surfaceSat = (accNaturalSat * 0.72f).coerceIn(0.28f, 0.48f)
             ),
             // 3. Второй тон: мягкое сочетание со вторым реальным цветом обоев
             buildCohesivePreset(
                 id = "secondary",
                 name = "Второй тон",
-                subtitle = "Аналоговая гармония",
+                subtitle = "Мягкое сочетание",
                 textHue = secHue,
                 textSat = (secNaturalSat * 0.80f).coerceIn(0.24f, 0.48f),
                 btnHue = secHue,
                 btnSat = (secNaturalSat * 0.90f).coerceIn(0.30f, 0.60f),
-                surfaceHue = domHue,
-                surfaceSat = (domNaturalSat * 0.38f).coerceIn(0.08f, 0.20f)
+                surfaceHue = secHue,
+                surfaceSat = (secNaturalSat * 0.68f).coerceIn(0.24f, 0.44f)
             ),
             // 4. Монохром: благородный почти-нейтральный с лёгким подтоном обоев
             buildCohesivePreset(
@@ -440,9 +440,9 @@ object WallpaperPaletteExtractor {
                 textHue = domHue,
                 textSat = 0.12f,
                 btnHue = domHue,
-                btnSat = 0.20f,
+                btnSat = 0.22f,
                 surfaceHue = domHue,
-                surfaceSat = 0.10f
+                surfaceSat = 0.18f
             )
         )
     }
@@ -457,9 +457,9 @@ object WallpaperPaletteExtractor {
 
     private fun buildInputBg(hue: Float, isDark: Boolean, tintSat: Float): Color {
         return if (isDark) {
-            hslToColor(hue, tintSat.coerceIn(0.08f, 0.26f), 0.13f)
+            hslToColor(hue, tintSat.coerceIn(0.18f, 0.48f), 0.20f)
         } else {
-            hslToColor(hue, tintSat.coerceIn(0.05f, 0.18f), 0.97f)
+            hslToColor(hue, tintSat.coerceIn(0.12f, 0.30f), 0.92f)
         }
     }
 

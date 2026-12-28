@@ -1037,8 +1037,7 @@ fun MinCustomizationView(
                                 color = MinTextPrimary
                             )
                             Text(
-                                if (bgMode == "Video") "Анализ кадров видео + цветокор и WCAG-контраст"
-                                else "Анализ фото-обоев + цветокор и WCAG-контраст",
+                                "Подбирает цвета текста, кнопок и полей под обои",
                                 fontSize = 12.5.sp,
                                 color = MinTextSecondary
                             )
@@ -1508,6 +1507,46 @@ fun MinCustomizationView(
                             .padding(top = 8.dp, bottom = 4.dp),
                         horizontalAlignment = Alignment.CenterHorizontally
                     ) {
+                        if (hasWallpaperMedia) {
+                            OutlinedButton(
+                                onClick = {
+                                    AppHapticManager.playClick()
+                                    val vPath = displayPrefs.getString("bgVideoUri", null)
+                                    paletteScope.launch {
+                                        val presets = WallpaperPaletteExtractor.extractPresets(
+                                            context = context,
+                                            bgMode = bgMode,
+                                            bgImageUri = bgImageUri,
+                                            bgVideoUri = vPath,
+                                            brightness = displayPrefs.getFloat("bgBrightness", 0f),
+                                            contrast = displayPrefs.getFloat("bgContrast", 1f),
+                                            saturation = displayPrefs.getFloat("bgSaturation", 1f),
+                                            warmth = displayPrefs.getFloat("bgWarmth", 0f),
+                                            dim = bgDim
+                                        )
+                                        val best = presets.firstOrNull()
+                                        if (best != null) {
+                                            inputBgOverride = best.inputBgColor
+                                            inputTextOverride = best.inputTextColor
+                                            displayPrefs.edit()
+                                                .putBoolean("custom_input_colors_enabled", true)
+                                                .putInt("custom_input_bg_color", best.inputBgColor.toArgb())
+                                                .putInt("custom_input_text_color", best.inputTextColor.toArgb())
+                                                .apply()
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 40.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, currentAccent.copy(alpha = 0.55f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = currentAccent)
+                            ) {
+                                Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Подобрать цвет полей под обои", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                            }
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
