@@ -234,7 +234,7 @@ fun Modifier.snowTouchPassthrough(enabled: Boolean): Modifier {
 
             val startX = down.position.x
             val startY = down.position.y
-            val minBallRadius = 8f * dPx
+            val minBallRadius = 5.5f * dPx
             val maxBallRadius = 64f * dPx
 
             var activeBall: OrganicSnowball? = null
@@ -243,15 +243,16 @@ fun Modifier.snowTouchPassthrough(enabled: Boolean): Modifier {
 
             synchronized(SnowPhysicsBridge.lock) {
                 activeBall = SnowPhysicsBridge.snowballs.lastOrNull { sb ->
-                    val hitR = sb.radius + 24f * dPx
+                    val hitR = sb.radius + 26f * dPx
                     (sb.x - startX).pow(2) + (sb.y - startY).pow(2) <= hitR.pow(2)
                 }
                 if (activeBall != null) {
                     startedOnBall = true
                 }
                 val localGround = SnowPhysicsBridge.groundYAtLocked(startX)
-                // Active interactive band: anywhere inside the snowdrift + 26dp above its top surface
-                inSnowZone = startY >= (localGround - 26f * dPx)
+                // Always responsive across the bottom snow band (even when snowdrift is still thin) across all tabs
+                val topEdge = minOf(localGround - 34f * dPx, h - 54f * dPx)
+                inSnowZone = startY >= topEdge
             }
 
             if (!startedOnBall && !inSnowZone) return@awaitEachGesture
@@ -548,18 +549,18 @@ fun InteractiveSnowOverlay(
         f.vy = gy * f.baseSpeed * 0.8f
     }
 
-    // Seed gentle natural base snow on launch
+    // Start with a very thin natural dusting (~4dp) so the snowdrift builds up gradually rather than starting huge
     LaunchedEffect(canvasSize.height) {
         if (!renderBackFlakesOnly && canvasSize.height > 200) {
             synchronized(SnowPhysicsBridge.lock) {
                 if (SnowPhysicsBridge.driftHeights.all { it <= 0.5f }) {
-                    val base = (canvasSize.height * currentDriftRatio * 0.22f).coerceIn(10f * densityPx, 48f * densityPx)
+                    val base = 4.0f * densityPx
                     for (i in 0 until driftCols) {
                         val u = i.toFloat() / (driftCols - 1).toFloat()
-                        val natural = 0.78f + sin(u * Math.PI.toFloat() * 1.8f + 0.4f) * 0.16f +
-                            sin(u * Math.PI.toFloat() * 4.3f) * 0.08f
+                        val natural = 0.72f + sin(u * Math.PI.toFloat() * 1.9f + 0.4f) * 0.20f +
+                            sin(u * Math.PI.toFloat() * 4.5f) * 0.08f
                         SnowPhysicsBridge.driftHeights[i] = (base * natural).coerceAtLeast(0f)
-                        SnowPhysicsBridge.backRidgeHeights[i] = SnowPhysicsBridge.driftHeights[i] * 1.12f
+                        SnowPhysicsBridge.backRidgeHeights[i] = SnowPhysicsBridge.driftHeights[i] * 1.10f
                     }
                 }
             }
@@ -610,7 +611,7 @@ fun InteractiveSnowOverlay(
                         val colW = w / (driftCols - 1)
                         val maxDriftPx = (h * currentDriftRatio).coerceIn(28f * densityPx, h * 0.45f)
                         val fillBoost = safeCoerce(currentDriftRatio / 0.16f, 0.75f, 2.6f) * currentAccumSpeed
-                        val minBallRadius = 8f * densityPx
+                        val minBallRadius = 5.5f * densityPx
                         val maxBallRadius = 64f * densityPx
 
                         val (gx, gy) = gravityState.value

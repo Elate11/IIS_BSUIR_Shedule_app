@@ -439,6 +439,35 @@ object AppHapticManager {
             e.printStackTrace()
         }
     }
+
+    /**
+     * Ultra-crisp subtle tick haptic (like iOS Taptic wheel) for date rail scrubbing & slider detents.
+     */
+    fun playTick() {
+        val ctx = appContext ?: return
+        if (!isEnabled || strength <= 0.05f) return
+        try {
+            val vibrator = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
+                val vm = ctx.getSystemService(android.content.Context.VIBRATOR_MANAGER_SERVICE) as? android.os.VibratorManager
+                vm?.defaultVibrator
+            } else {
+                @Suppress("DEPRECATION")
+                ctx.getSystemService(android.content.Context.VIBRATOR_SERVICE) as? android.os.Vibrator
+            }
+            if (vibrator != null && vibrator.hasVibrator()) {
+                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+                    vibrator.vibrate(android.os.VibrationEffect.createPredefined(android.os.VibrationEffect.EFFECT_TICK))
+                } else if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.O) {
+                    val amp = (strength * 140).toInt().coerceIn(1, 255)
+                    vibrator.vibrate(android.os.VibrationEffect.createOneShot(6L, amp))
+                } else {
+                    @Suppress("DEPRECATION")
+                    vibrator.vibrate(6L)
+                }
+            }
+        } catch (_: Throwable) {
+        }
+    }
 }
 
 

@@ -246,7 +246,19 @@ fun CampusFinderDialog(
     }
 
     Dialog(
-        onDismissRequest = onDismiss,
+        onDismissRequest = {
+            when {
+                selectedTab == 0 && selectedTeacher != null -> {
+                    AppHapticManager.playTick()
+                    selectedTeacher = null
+                }
+                selectedTab == 1 && selectedRoom != null -> {
+                    AppHapticManager.playTick()
+                    selectedRoom = null
+                }
+                else -> onDismiss()
+            }
+        },
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
         Column(
@@ -986,3 +998,130 @@ private fun MinimalSearchBar(
         }
     }
 }
+
+/**
+ * Compact minimal route popup when tapping an auditory chip (e.g. "305-4") directly on a lesson card.
+ */
+@Composable
+fun AuditoryRouteDialog(
+    auditory: String,
+    isDarkTheme: Boolean,
+    MinBorder: Color,
+    MinTextPrimary: Color,
+    MinTextSecondary: Color,
+    MinAccent: Color,
+    onDismiss: () -> Unit
+) {
+    val context = LocalContext.current
+    val firstRoom = remember(auditory) { auditory.split(",").firstOrNull()?.trim().orEmpty() }
+    val buildingKey = remember(firstRoom) { parseBuildingKey(firstRoom) }
+    val floor = remember(firstRoom) { parseFloor(firstRoom) }
+    val buildingInfo = remember(buildingKey) { bsuirBuildings.firstOrNull { it.key == buildingKey } }
+
+    val cardBg = if (isDarkTheme) Color(0xFF161822) else Color.White
+    val btnColors = LocalAppButtonColors.current
+    val routeBg = if (btnColors.containerColor != Color.Unspecified) btnColors.containerColor else MinAccent
+    val routeFg = if (btnColors.contentColor != Color.Unspecified) btnColors.contentColor else {
+        if (routeBg.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp))
+                .background(cardBg)
+                .border(1.dp, MinBorder, RoundedCornerShape(22.dp))
+                .padding(20.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        "Ауд. $auditory",
+                        fontSize = 22.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MinTextPrimary
+                    )
+                    val meta = listOfNotNull(
+                        buildingInfo?.label,
+                        floor.takeIf { it.isNotBlank() }
+                    ).joinToString(" · ")
+                    if (meta.isNotBlank()) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(meta, fontSize = 14.sp, color = MinTextSecondary)
+                    }
+                }
+                IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
+                    Icon(Icons.Outlined.Close, contentDescription = "Закрыть", tint = MinTextSecondary)
+                }
+            }
+
+            Spacer(modifier = Modifier.height(12.dp))
+            HorizontalDivider(color = MinBorder.copy(alpha = 0.6f), thickness = 0.7.dp)
+            Spacer(modifier = Modifier.height(12.dp))
+
+            if (buildingInfo != null) {
+                Text("Адрес корпуса", fontSize = 12.sp, color = MinTextSecondary)
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(buildingInfo.address, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = MinTextPrimary)
+                Spacer(modifier = Modifier.height(16.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(46.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(routeBg)
+                        .clickable {
+                            AppHapticManager.playClick()
+                            try {
+                                val uri = Uri.parse("geo:0,0?q=${Uri.encode(buildingInfo.mapQuery)}")
+                                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                            } catch (_: Throwable) {
+                            }
+                            onDismiss()
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(Icons.Outlined.NearMe, contentDescription = null, tint = routeFg, modifier = Modifier.size(18.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("Открыть маршрут", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = routeFg)
+                }
+            } else {
+                Text(
+                    "Номер корпуса не распознан — открыть на карте главный корпус БГУИР (ул. П. Бровки, 6).",
+                    fontSize = 13.5.sp,
+                    color = MinTextSecondary
+                )
+                Spacer(modifier = Modifier.height(14.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(44.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(routeBg)
+                        .clickable {
+                            AppHapticManager.playClick()
+                            try {
+                                val uri = Uri.parse("geo:0,0?q=${Uri.encode("БГУИР 1 корпус, ул. Петруся Бровки 6, Минск")}")
+                                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
+                            } catch (_: Throwable) {
+                            }
+                            onDismiss()
+                        },
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Icon(Icons.Outlined.NearMe, contentDescription = null, tint = routeFg, modifier = Modifier.size(17.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Text("БГУИР на карте", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = routeFg)
+                }
+            }
+        }
+    }
+}
+

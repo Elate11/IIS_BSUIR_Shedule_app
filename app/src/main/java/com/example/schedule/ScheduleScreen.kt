@@ -363,6 +363,28 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     }
     var scheduleRefreshTrigger by remember { mutableIntStateOf(0) }
     val scheduleListState = androidx.compose.foundation.lazy.rememberLazyListState()
+    var isOfflineCacheMode by remember { mutableStateOf(false) }
+    var lastSyncTimeLabel by remember { mutableStateOf("") }
+    var selectedAuditoryForRoute by remember { mutableStateOf<String?>(null) }
+
+    // Smart scroll-direction detector to softly hide floating pills while scrolling down
+    var floatingPillsVisible by remember { mutableStateOf(true) }
+    LaunchedEffect(scheduleListState) {
+        var prevIndex = scheduleListState.firstVisibleItemIndex
+        var prevOffset = scheduleListState.firstVisibleItemScrollOffset
+        snapshotFlow { scheduleListState.firstVisibleItemIndex to scheduleListState.firstVisibleItemScrollOffset }
+            .collect { (idx, off) ->
+                if (idx == 0 && off < 40) {
+                    floatingPillsVisible = true
+                } else if (idx > prevIndex || (idx == prevIndex && off > prevOffset + 24)) {
+                    floatingPillsVisible = false
+                } else if (idx < prevIndex || (idx == prevIndex && off < prevOffset - 16)) {
+                    floatingPillsVisible = true
+                }
+                prevIndex = idx
+                prevOffset = off
+            }
+    }
     var lessons by remember(effectiveGroup, scheduleRefreshTrigger) {
         val localTarget = dataManager.getLessonsForTarget(effectiveGroup)
         mutableStateOf(localTarget)
@@ -566,6 +588,8 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
 
             if (response != null) {
                 isScheduleLoadError = false
+                isOfflineCacheMode = false
+                lastSyncTimeLabel = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date())
                 val startEx = response.startExamsDate ?: ""
                 val endEx = response.endExamsDate ?: ""
                 dataManager.saveSessionPeriod(targetGrp, startEx, endEx)
@@ -574,6 +598,12 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 dataManager.saveExams(targetGrp, parsedExams)
                 sessionExams = parsedExams
             } else {
+                isOfflineCacheMode = true
+                val savedAt = context.getSharedPreferences("schedule_prefs", android.content.Context.MODE_PRIVATE)
+                    .getLong("lessons_updated_at_${targetGrp.trim()}", 0L)
+                if (savedAt > 0L) {
+                    lastSyncTimeLabel = java.text.SimpleDateFormat("HH:mm", java.util.Locale.getDefault()).format(java.util.Date(savedAt))
+                }
                 sessionExams = dataManager.getExams(targetGrp)
                 sessionPeriod = dataManager.getSessionPeriod(targetGrp)
             }
@@ -1179,6 +1209,17 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             contentDescription = "Навигатор БГУИР",
                             tint = MinTextSecondary,
                             modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+                if (isOfflineCacheMode && lessons.isNotEmpty()) {
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        val cacheText = if (lastSyncTimeLabel.isNotBlank()) "Офлайн · кэш от $lastSyncTimeLabel" else "Офлайн · из кэша"
+                        Text(
+                            text = cacheText,
+                            fontSize = 11.5.sp,
+                            color = MinTextSecondary.copy(alpha = 0.72f)
                         )
                     }
                 }
@@ -2189,6 +2230,48 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
             }
         } else {
             filteredLessons.forEachIndexed { idx, lesson ->
+                if (idx > 0) {
+                    val prevEndMin = lessonStartTimeMinutes(filteredLessons[idx - 1].endTime)
+                    val curStartMin = lessonStartTimeMinutes(lesson.startTime)
+                    val gapMin = if (prevEndMin in 1 until 9999 && curStartMin in 1 until 9999) {
+                        curStartMin - prevEndMin
+                    } else 0
+                    if (gapMin >= 30) {
+                        item(key = "gap_${selectedDateFormatted}_$idx") {
+                            val gapLabel = if (gapMin >= 60) {
+                                val h = gapMin / 60
+                                val m = gapMin % 60
+                                if (m > 0) "окно $h ч $m мин" else "окно $h ч"
+                            } else {
+                                "окно $gapMin мин"
+                            }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 16.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                HorizontalDivider(
+                                    modifier = Modifier.weight(1f),
+                                    thickness = 0.6.dp,
+                                    color = MinBorder.copy(alpha = 0.55f)
+                                )
+                                Text(
+                                    text = gapLabel,
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MinTextSecondary.copy(alpha = 0.75f),
+                                    modifier = Modifier.padding(horizontal = 10.dp)
+                                )
+                                HorizontalDivider(
+                                    modifier = Modifier.weight(1f),
+                                    thickness = 0.6.dp,
+                                    color = MinBorder.copy(alpha = 0.55f)
+                                )
+                            }
+                        }
+                    }
+                }
                 item(key = "${selectedDateFormatted}_${idx}_${lesson.title}_${lesson.startTime}_${lesson.lessonType}_${lesson.subgroup}") {
                     val parallaxDepth = 1f + (idx % 3) * 0.35f
                     Box(
@@ -2231,6 +2314,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 selectedLessonForSheet = lesson
                             },
                             onLongClick = { noteLessonToAdd = lesson },
+                            onAuditoryClick = { aud -> selectedAuditoryForRoute = aud },
                             onTeacherClick = { urlId, name ->
                                     inlineTeacherData = null
                                     onGroupSelected(urlId)
@@ -2887,8 +2971,10 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 weekDays = weekDays,
                 selectedDayIndex = selectedDayIndex,
                 onDaySelected = { index ->
+                    if (index != selectedDayIndex) {
+                        AppHapticManager.playTick()
+                    }
                     selectedDayIndex = index
-                    AppHapticManager.playClick()
                     if (fullWeeklyScheduleEnabled && !isSessionMode) {
                         val (rawDow, rawWeek) = getBsuirWeekForCalendarDay(index)
                         val (targetDow, targetWeek) = if (rawDow == 7) {
@@ -2985,8 +3071,81 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         }
     }
 
+    // Quick floating "Сегодня" pill (bottom-left) when viewing another day, auto-hides on scroll down
+    AnimatedVisibility(
+        visible = selectedDayIndex != 7 && !isSessionMode && floatingPillsVisible,
+        enter = androidx.compose.animation.fadeIn(tween(180)) + androidx.compose.animation.slideInVertically(tween(220)) { it / 2 },
+        exit = androidx.compose.animation.fadeOut(tween(160)) + androidx.compose.animation.slideOutVertically(tween(180)) { it / 2 },
+        modifier = Modifier
+            .align(Alignment.BottomStart)
+            .padding(bottom = 28.dp, start = 20.dp)
+    ) {
+        val todayBg = if (isDarkTheme) Color(0xFF1C1E28).copy(alpha = 0.94f) else Color.White.copy(alpha = 0.95f)
+        Box(
+            modifier = Modifier
+                .shadow(
+                    elevation = if (isDarkTheme) 10.dp else 6.dp,
+                    shape = RoundedCornerShape(AppleTokens.RadiusPill),
+                    ambientColor = Color.Black.copy(alpha = 0.16f)
+                )
+                .clip(RoundedCornerShape(AppleTokens.RadiusPill))
+                .background(todayBg)
+                .border(1.dp, MinBorder, RoundedCornerShape(AppleTokens.RadiusPill))
+                .clickable {
+                    AppHapticManager.playTick()
+                    selectedDayIndex = 7
+                    if (fullWeeklyScheduleEnabled || weeklyScrollScheduleEnabled) {
+                        val todayIdx = if (fullWeeklyScheduleEnabled) {
+                            val (td, tw) = getBsuirWeekForCalendarDay(7)
+                            fullWeeklyPairToItemIndex[tw to td] ?: 1
+                        } else {
+                            weeklyDayToItemIndex[7] ?: 1
+                        }
+                        isProgrammaticScroll = true
+                        scheduleScrollScope.launch {
+                            try {
+                                scheduleListState.animateScrollToItem(todayIdx)
+                            } finally {
+                                isProgrammaticScroll = false
+                            }
+                        }
+                    } else {
+                        scheduleScrollScope.launch {
+                            scheduleListState.animateScrollToItem(0)
+                        }
+                    }
+                }
+                .padding(horizontal = 16.dp, vertical = 11.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Outlined.Today,
+                    contentDescription = "Сегодня",
+                    tint = MinAccent,
+                    modifier = Modifier.size(17.dp)
+                )
+                Text(
+                    text = "Сегодня",
+                    style = AppleTypography.bodyStrong().copy(fontSize = 14.sp),
+                    color = MinTextPrimary
+                )
+            }
+        }
+    }
+
     val hasSession = isSessionMode || isSessionPeriodActive(sessionPeriod.first, sessionPeriod.second, sessionExams)
-    if (hasSession) {
+    AnimatedVisibility(
+        visible = hasSession && (floatingPillsVisible || isSessionMode),
+        enter = androidx.compose.animation.fadeIn(tween(180)) + androidx.compose.animation.slideInVertically(tween(220)) { it / 2 },
+        exit = androidx.compose.animation.fadeOut(tween(160)) + androidx.compose.animation.slideOutVertically(tween(180)) { it / 2 },
+        modifier = Modifier
+            .align(Alignment.BottomEnd)
+            .padding(bottom = 28.dp, end = 20.dp)
+    ) {
         val fabInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         val fabPressed by fabInteraction.collectIsPressedAsState()
         val fabScale by animateFloatAsState(
@@ -3000,8 +3159,6 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         val sessionFabFg = if (sessionBtnColors.contentColor != Color.Unspecified) sessionBtnColors.contentColor else Color.White
         Box(
             modifier = Modifier
-                .align(Alignment.BottomEnd)
-                .padding(bottom = 28.dp, end = 20.dp)
                 .scale(fabScale)
                 .shadow(
                     elevation = if (isDarkTheme) 14.dp else 8.dp,
@@ -3039,6 +3196,18 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 )
             }
         }
+    }
+
+    if (selectedAuditoryForRoute != null) {
+        AuditoryRouteDialog(
+            auditory = selectedAuditoryForRoute!!,
+            isDarkTheme = isDarkTheme,
+            MinBorder = MinBorder,
+            MinTextPrimary = MinTextPrimary,
+            MinTextSecondary = MinTextSecondary,
+            MinAccent = MinAccent,
+            onDismiss = { selectedAuditoryForRoute = null }
+        )
     }
     
     if (showScheduleSettings) {
@@ -3202,6 +3371,7 @@ fun MinLessonCard(
     showInlineProgress: Boolean = false,
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = {},
+    onAuditoryClick: ((String) -> Unit)? = null,
     onTeacherClick: (String, String) -> Unit = { _, _ -> }
 ) {
     val styleType = LocalStyleType.current
@@ -3414,12 +3584,21 @@ fun MinLessonCard(
                 }
             }
             if (cleanAuditory.isNotBlank()) {
+                val canOpenRoute = onAuditoryClick != null && cleanAuditory != "—" && !cleanAuditory.equals("спортзал", ignoreCase = true)
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(MinCardBg)
                         .border(1.dp, MinBorder, RoundedCornerShape(8.dp))
+                        .then(
+                            if (canOpenRoute) {
+                                Modifier.clickable {
+                                    AppHapticManager.playTick()
+                                    onAuditoryClick?.invoke(cleanAuditory)
+                                }
+                            } else Modifier
+                        )
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
