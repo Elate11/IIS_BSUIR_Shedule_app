@@ -1835,8 +1835,13 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
 
             // Lesson Type Filter Segment (Все, ЛР, ЛК, ПЗ)
             item {
+                val useHorizontalScroll = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.30f
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = if (useHorizontalScroll) {
+                        Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                    } else {
+                        Modifier.fillMaxWidth()
+                    },
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
@@ -1856,8 +1861,11 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                         }
 
                         Box(
-                            modifier = Modifier
-                                .weight(1f)
+                            modifier = (if (useHorizontalScroll) {
+                                Modifier.widthIn(min = 72.dp)
+                            } else {
+                                Modifier.weight(1f)
+                            })
                                 .heightIn(min = 38.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(if (isSel) activeColor.copy(alpha = if (isDarkTheme) 0.22f else 0.16f) else MinCardBg)
@@ -1866,7 +1874,7 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                                     AppHapticManager.playClick()
                                     selectedLessonTypeFilter = typeOption
                                 }
-                                .padding(horizontal = 6.dp, vertical = 6.dp),
+                                .padding(horizontal = if (useHorizontalScroll) 14.dp else 6.dp, vertical = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             AutoResizedText(

@@ -2522,7 +2522,7 @@ fun MinCustomizationView(
                     val isSelected = key == selectedTiming
                     Box(
                         modifier = Modifier
-                            .height(44.dp)
+                            .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(Color.Transparent)
                             .border(
@@ -2677,16 +2677,24 @@ fun MinCustomizationView(
                 NavigationMode.Buttons to "Кнопки"
             )
 
+            val scrollNavModes = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.30f
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = if (scrollNavModes) {
+                    Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                } else {
+                    Modifier.fillMaxWidth()
+                },
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 navModes.forEach { (mode, label) ->
                     val isSelected = navMode == mode
                     Box(
-                        modifier = Modifier
-                            .weight(1f)
+                        modifier = (if (scrollNavModes) {
+                            Modifier.widthIn(min = 96.dp)
+                        } else {
+                            Modifier.weight(1f)
+                        })
                             .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(if (isSelected) MinTextPrimary.copy(alpha = 0.12f) else Color.Transparent)
@@ -2698,7 +2706,8 @@ fun MinCustomizationView(
                             .clickable {
                                 AppHapticManager.playClick()
                                 onNavModeChange(mode)
-                            },
+                            }
+                            .padding(horizontal = if (scrollNavModes) 14.dp else 6.dp, vertical = 6.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         AutoResizedText(

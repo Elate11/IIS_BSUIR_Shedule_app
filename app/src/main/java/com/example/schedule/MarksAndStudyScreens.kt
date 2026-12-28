@@ -736,6 +736,8 @@ fun AppleSegmentedControl(
     val textActive = accentColor ?: if (isDarkTheme) Color.White else AppleTokens.Ink
     val textInactive = if (isDarkTheme) Color.White.copy(alpha = 0.55f) else AppleTokens.InkMuted48
 
+    val scrollSegments = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.30f && items.size >= 3
+
     androidx.compose.foundation.layout.Box(
         modifier = modifier
             .fillMaxWidth()
@@ -745,14 +747,21 @@ fun AppleSegmentedControl(
             .padding(2.dp)
     ) {
         androidx.compose.foundation.layout.Row(
-            modifier = androidx.compose.ui.Modifier.fillMaxWidth().height(IntrinsicSize.Min),
+            modifier = (if (scrollSegments) {
+                androidx.compose.ui.Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+            } else {
+                androidx.compose.ui.Modifier.fillMaxWidth()
+            }).height(IntrinsicSize.Min),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
         ) {
             items.forEachIndexed { index, title ->
                 val isSelected = index == selectedIndex
                 androidx.compose.foundation.layout.Box(
-                    modifier = androidx.compose.ui.Modifier
-                        .weight(1f)
+                    modifier = (if (scrollSegments) {
+                        androidx.compose.ui.Modifier.widthIn(min = 96.dp)
+                    } else {
+                        androidx.compose.ui.Modifier.weight(1f)
+                    })
                         .fillMaxHeight()
                         .heightIn(min = 36.dp)
                         .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
@@ -775,7 +784,7 @@ fun AppleSegmentedControl(
                                 onSelectIndex(index)
                             }
                         )
-                        .padding(horizontal = 6.dp, vertical = 6.dp),
+                        .padding(horizontal = if (scrollSegments) 14.dp else 6.dp, vertical = 6.dp),
                     contentAlignment = androidx.compose.ui.Alignment.Center
                 ) {
                     AutoResizedText(
