@@ -62,6 +62,13 @@ import androidx.compose.ui.unit.sp
  * - Elevation: Single whisper-soft shadow / 1px hairlines / frosted blur, no decorative gradients
  * - Micro-interaction: scale(0.95f) on button active/press state
  */
+data class AppButtonColorConfig(
+    val containerColor: Color = Color.Unspecified,
+    val contentColor: Color = Color.Unspecified
+)
+
+val LocalAppButtonColors = compositionLocalOf { AppButtonColorConfig() }
+
 object AppleTokens {
     // Brand & Interactive Accent
     val ActionBlue = Color(0xFF0066CC)         // {colors.primary} #0066cc
@@ -240,14 +247,19 @@ fun AppleButtonPrimary(
         label = "btnScale"
     )
 
+    val customBtnColors = LocalAppButtonColors.current
     val bgColor = if (!enabled) {
         if (isDarkTheme) Color(0xFF3A3A3C) else Color(0xFFE5E5EA)
+    } else if (customBtnColors.containerColor != Color.Unspecified) {
+        customBtnColors.containerColor
     } else {
         if (isDarkTheme) AppleTokens.FocusBlue else AppleTokens.ActionBlue
     }
 
     val contentColor = if (!enabled) {
-        if (isDarkTheme) AppleTokens.InkMuted48 else AppleTokens.InkMuted48
+        AppleTokens.InkMuted48
+    } else if (customBtnColors.contentColor != Color.Unspecified) {
+        customBtnColors.contentColor
     } else {
         Color.White
     }
@@ -309,7 +321,14 @@ fun AppleButtonSecondaryPill(
         label = "secBtnScale"
     )
 
-    val blueColor = if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue
+    val customBtnColors = LocalAppButtonColors.current
+    val blueColor = if (customBtnColors.containerColor != Color.Unspecified) {
+        customBtnColors.containerColor
+    } else if (isDarkTheme) {
+        AppleTokens.SkyLinkBlue
+    } else {
+        AppleTokens.ActionBlue
+    }
 
     Surface(
         onClick = {

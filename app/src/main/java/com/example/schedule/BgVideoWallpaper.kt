@@ -654,12 +654,15 @@ fun BgVideoEditorDialog(
                 }
 
                 Spacer(modifier = Modifier.height(4.dp))
+                val applyBtnColors = LocalAppButtonColors.current
+                val applyBg = if (applyBtnColors.containerColor != Color.Unspecified) applyBtnColors.containerColor else MinAccent
+                val applyFg = if (applyBtnColors.contentColor != Color.Unspecified) applyBtnColors.contentColor else presetSelectedFg
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(50.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(MinAccent)
+                        .background(applyBg)
                         .clickable {
                             AppHapticManager.playClick()
                             onApply(
@@ -670,7 +673,7 @@ fun BgVideoEditorDialog(
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("Применить видео-обои", color = presetSelectedFg, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("Применить видео-обои", color = applyFg, fontWeight = FontWeight.Bold, fontSize = 15.sp)
                 }
             }
         }

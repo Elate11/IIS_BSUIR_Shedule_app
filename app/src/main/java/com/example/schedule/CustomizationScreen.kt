@@ -954,6 +954,180 @@ fun MinCustomizationView(
 
                 Spacer(modifier = Modifier.height(12.dp))
                 HorizontalDivider(color = MinBorder, thickness = 1.dp)
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Custom Button & Button Text Colors (defaults to theme color when toggled off)
+                var btnColorsEnabled by remember { mutableStateOf(displayPrefs.getBoolean("custom_button_colors_enabled", false)) }
+                var btnBgOverride by remember {
+                    mutableStateOf(displayPrefs.getInt("custom_button_bg_color", -1).let { if (it == -1) null else Color(it) })
+                }
+                var btnTextOverride by remember {
+                    mutableStateOf(displayPrefs.getInt("custom_button_text_color", -1).let { if (it == -1) null else Color(it) })
+                }
+                var showBtnBgPicker by remember { mutableStateOf(false) }
+                var showBtnTextPicker by remember { mutableStateOf(false) }
+
+                val previewBtnBg = if (btnColorsEnabled && btnBgOverride != null) btnBgOverride!! else currentAccent
+                val previewBtnText = if (btnColorsEnabled && btnTextOverride != null) btnTextOverride!! else {
+                    if (previewBtnBg.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
+                }
+
+                if (showBtnBgPicker) {
+                    ColorPickerDialog(
+                        initialColor = previewBtnBg,
+                        onColorSelected = { col ->
+                            btnBgOverride = col
+                            displayPrefs.edit().putInt("custom_button_bg_color", col.toArgb()).apply()
+                        },
+                        onDismiss = { showBtnBgPicker = false }
+                    )
+                }
+                if (showBtnTextPicker) {
+                    ColorPickerDialog(
+                        initialColor = previewBtnText,
+                        onColorSelected = { col ->
+                            btnTextOverride = col
+                            displayPrefs.edit().putInt("custom_button_text_color", col.toArgb()).apply()
+                        },
+                        onDismiss = { showBtnTextPicker = false }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            "Свой цвет кнопок и текста",
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MinTextPrimary,
+                            style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+                        )
+                        Text(
+                            if (btnColorsEnabled) "Настроены вручную для кнопок (Сессия и др.)" else "Подтягивается автоматически из темы",
+                            fontSize = 13.sp,
+                            color = MinTextSecondary
+                        )
+                    }
+                    Switch(
+                        checked = btnColorsEnabled,
+                        onCheckedChange = { enabled ->
+                            AppHapticManager.playClick()
+                            btnColorsEnabled = enabled
+                            displayPrefs.edit().putBoolean("custom_button_colors_enabled", enabled).apply()
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = currentAccent,
+                            checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                            checkedBorderColor = currentAccent,
+                            uncheckedThumbColor = MinTextSecondary,
+                            uncheckedTrackColor = MinBg,
+                            uncheckedBorderColor = MinBorder
+                        )
+                    )
+                }
+
+                AnimatedVisibility(visible = btnColorsEnabled) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp, bottom = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        // Live button preview pill
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(AppleTokens.RadiusPill))
+                                .background(previewBtnBg)
+                                .padding(horizontal = 20.dp, vertical = 9.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                "Пример кнопки",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = previewBtnText
+                            )
+                        }
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                AutoResizedText("Фон кнопок", fontSize = 16.sp, minFontSize = 10.sp, fontWeight = FontWeight.Bold, color = MinTextPrimary, maxLines = 1)
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .border(1.dp, MinTextSecondary.copy(alpha = 0.5f), CircleShape)
+                                        .clip(CircleShape)
+                                        .background(previewBtnBg)
+                                        .clickable {
+                                            AppHapticManager.playClick()
+                                            showBtnBgPicker = true
+                                        }
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                AutoResizedText(
+                                    "Сброс",
+                                    fontSize = 14.sp,
+                                    minFontSize = 10.sp,
+                                    color = MinTextSecondary,
+                                    maxLines = 1,
+                                    modifier = Modifier.clickable {
+                                        AppHapticManager.playClick()
+                                        btnBgOverride = null
+                                        displayPrefs.edit().putInt("custom_button_bg_color", -1).apply()
+                                    }
+                                )
+                            }
+
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                AutoResizedText("Текст кнопок", fontSize = 16.sp, minFontSize = 10.sp, fontWeight = FontWeight.Bold, color = MinTextPrimary, maxLines = 1)
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .border(1.dp, MinTextSecondary.copy(alpha = 0.5f), CircleShape)
+                                        .clip(CircleShape)
+                                        .background(previewBtnText)
+                                        .clickable {
+                                            AppHapticManager.playClick()
+                                            showBtnTextPicker = true
+                                        }
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                AutoResizedText(
+                                    "Сброс",
+                                    fontSize = 14.sp,
+                                    minFontSize = 10.sp,
+                                    color = MinTextSecondary,
+                                    maxLines = 1,
+                                    modifier = Modifier.clickable {
+                                        AppHapticManager.playClick()
+                                        btnTextOverride = null
+                                        displayPrefs.edit().putInt("custom_button_text_color", -1).apply()
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = MinBorder, thickness = 1.dp)
                 Spacer(modifier = Modifier.height(14.dp))
             Text("Сочетания цветов", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = MinTextSecondary)
             Spacer(modifier = Modifier.height(16.dp))

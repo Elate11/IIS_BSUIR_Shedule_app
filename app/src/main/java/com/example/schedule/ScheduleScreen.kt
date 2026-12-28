@@ -2995,6 +2995,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
             label = "sessionFabScale"
         )
 
+        val sessionBtnColors = LocalAppButtonColors.current
+        val sessionFabBg = if (sessionBtnColors.containerColor != Color.Unspecified) sessionBtnColors.containerColor else MinAccent
+        val sessionFabFg = if (sessionBtnColors.contentColor != Color.Unspecified) sessionBtnColors.contentColor else Color.White
         Box(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -3003,11 +3006,11 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 .shadow(
                     elevation = if (isDarkTheme) 14.dp else 8.dp,
                     shape = RoundedCornerShape(AppleTokens.RadiusPill),
-                    spotColor = MinAccent.copy(alpha = 0.45f),
+                    spotColor = sessionFabBg.copy(alpha = 0.45f),
                     ambientColor = Color.Black.copy(alpha = 0.2f)
                 )
                 .clip(RoundedCornerShape(AppleTokens.RadiusPill))
-                .background(MinAccent)
+                .background(sessionFabBg)
                 .clickable(
                     interactionSource = fabInteraction,
                     indication = null,
@@ -3026,13 +3029,13 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 Icon(
                     imageVector = if (isSessionMode) Icons.Outlined.CalendarToday else Icons.Outlined.School,
                     contentDescription = if (isSessionMode) "Расписание" else "Сессия",
-                    tint = Color.White,
+                    tint = sessionFabFg,
                     modifier = Modifier.size(19.dp)
                 )
                 Text(
                     text = if (isSessionMode) "Расписание" else "Сессия",
                     style = AppleTypography.bodyStrong().copy(fontSize = 14.5.sp),
-                    color = Color.White
+                    color = sessionFabFg
                 )
             }
         }

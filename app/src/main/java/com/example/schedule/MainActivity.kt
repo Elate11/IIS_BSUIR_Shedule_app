@@ -1552,6 +1552,13 @@ fun MinimalistApp() {
     }
     var bgParallax3dEnabled by remember { mutableStateOf(sharedPreferences.getBoolean("bgParallax3dEnabled", false)) }
     var bgParallax3dStrength by remember { mutableStateOf(sharedPreferences.getFloat("bgParallax3dStrength", 1.0f)) }
+    var customButtonColorsEnabled by remember { mutableStateOf(sharedPreferences.getBoolean("custom_button_colors_enabled", false)) }
+    var customButtonBgColor by remember {
+        mutableStateOf(sharedPreferences.getInt("custom_button_bg_color", -1).let { if (it == -1) null else Color(it) })
+    }
+    var customButtonTextColor by remember {
+        mutableStateOf(sharedPreferences.getInt("custom_button_text_color", -1).let { if (it == -1) null else Color(it) })
+    }
     var snowfallEnabled by remember { mutableStateOf(sharedPreferences.getBoolean("snowfall_enabled", false)) }
     var snowfallAmount by remember { mutableStateOf(sharedPreferences.getFloat("snowfall_amount", 60f)) }
     var snowfallSize by remember { mutableStateOf(sharedPreferences.getFloat("snowfall_size", 1.0f)) }
@@ -1583,6 +1590,9 @@ fun MinimalistApp() {
                 "bgFgImageUri" -> bgFgImageUri = sp.getString("bgFgImageUri", null)
                 "bgParallax3dEnabled" -> bgParallax3dEnabled = sp.getBoolean("bgParallax3dEnabled", false)
                 "bgParallax3dStrength" -> bgParallax3dStrength = sp.getFloat("bgParallax3dStrength", 1.0f)
+                "custom_button_colors_enabled" -> customButtonColorsEnabled = sp.getBoolean("custom_button_colors_enabled", false)
+                "custom_button_bg_color" -> customButtonBgColor = sp.getInt("custom_button_bg_color", -1).let { if (it == -1) null else Color(it) }
+                "custom_button_text_color" -> customButtonTextColor = sp.getInt("custom_button_text_color", -1).let { if (it == -1) null else Color(it) }
                 "snowfall_enabled" -> snowfallEnabled = sp.getBoolean("snowfall_enabled", false)
                 "snowfall_amount" -> snowfallAmount = sp.getFloat("snowfall_amount", 60f)
                 "snowfall_size" -> snowfallSize = sp.getFloat("snowfall_size", 1.0f)
@@ -2236,8 +2246,20 @@ fun MinimalistApp() {
         labelSmall = currentTypography.labelSmall.copy(fontFamily = activeFontFamily)
     )
 
+    val effectiveButtonBg = if (customButtonColorsEnabled && customButtonBgColor != null) {
+        customButtonBgColor!!
+    } else {
+        MinAccent
+    }
+    val effectiveButtonText = if (customButtonColorsEnabled && customButtonTextColor != null) {
+        customButtonTextColor!!
+    } else {
+        if (effectiveButtonBg.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
+    }
+
     CompositionLocalProvider(
         LocalStyleType provides styleType,
+        LocalAppButtonColors provides AppButtonColorConfig(effectiveButtonBg, effectiveButtonText),
         androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density = currentDensity.density, fontScale = currentDensity.fontScale * textSizeMultiplier),
         androidx.compose.material3.LocalTextStyle provides androidx.compose.material3.LocalTextStyle.current.copy(fontFamily = activeFontFamily)
     ) {
