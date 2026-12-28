@@ -1749,6 +1749,8 @@ fun MinimalistApp() {
     val pagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { items.size })
     val coroutineScope = rememberCoroutineScope()
     val selectedItem = pagerState.currentPage
+    var showCampusFinder by remember { mutableStateOf(false) }
+    var showCustomization by remember { mutableStateOf(false) }
 
     // Multi-level Back Navigation System:
     // Level 1: If on Оценки (1), Заметки (2), or Профиль (3), return to Расписание (0)
@@ -2116,7 +2118,7 @@ fun MinimalistApp() {
                         }
                     ) {
                         when (page) {
-                            0 -> MinScheduleScreen(MinBg, actualBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, effectiveIsDarkTheme, selectedGroup, { selectedGroup = it }, selectedSubgroup, { selectedSubgroup = it; groupPrefs.edit().putInt("subgroup", it).apply() })
+                            0 -> MinScheduleScreen(MinBg, actualBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, effectiveIsDarkTheme, selectedGroup, { selectedGroup = it }, selectedSubgroup, { selectedSubgroup = it; groupPrefs.edit().putInt("subgroup", it).apply() }, onOpenCampusFinder = { showCampusFinder = true })
                             1 -> MinMarksScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, effectiveIsDarkTheme, onBack = {})
                             2 -> MinNotesScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, selectedGroup = selectedGroup, isDarkTheme = effectiveIsDarkTheme)
                             3 -> MinProfileScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, effectiveIsDarkTheme, MinAccent, particlesEnabled, particleSizeMultiplier, transitionsEnabled, transitionType, transitionSpeedMultiplier, fontFamily, textSizeMultiplier, bgMode, bgImageUri, bgBlur, bgDim, bgEmoji, customParticleColor, {
@@ -2154,7 +2156,8 @@ fun MinimalistApp() {
                                 if (enabled && styleType == StyleType.Techno) {
                                     styleType = StyleType.Minimal
                                 }
-                            })
+                            },
+                            onOpenCustomization = { showCustomization = true })
                         }
                     }
                 }
@@ -2249,6 +2252,99 @@ fun MinimalistApp() {
                 isDarkTheme = effectiveIsDarkTheme,
                 accentColor = MinAccent,
                 touchPosition = radialTouchPosition
+            )
+        }
+
+        if (showCustomization) {
+            androidx.activity.compose.BackHandler(onBack = { showCustomization = false })
+            Box(modifier = Modifier.fillMaxSize().zIndex(190f)) {
+                MinCustomizationView(
+                    MinBg = MinBg,
+                    MinBorder = MinBorder,
+                    MinTextPrimary = MinTextPrimary,
+                    MinTextSecondary = MinTextSecondary,
+                    isDarkTheme = effectiveIsDarkTheme,
+                    currentAccent = MinAccent,
+                    particlesEnabled = particlesEnabled,
+                    particleSizeMultiplier = particleSizeMultiplier,
+                    transitionsEnabled = transitionsEnabled,
+                    transitionType = transitionType,
+                    transitionSpeedMultiplier = transitionSpeedMultiplier,
+                    fontFamily = fontFamily,
+                    textSizeMultiplier = textSizeMultiplier,
+                    bgMode = bgMode,
+                    bgImageUri = bgImageUri,
+                    bgBlur = bgBlur,
+                    bgDim = bgDim,
+                    bgEmoji = bgEmoji,
+                    customParticleColor = customParticleColor,
+                    onThemeToggle = {
+                        if (systemDynamicThemeEnabled) {
+                            systemDynamicThemeEnabled = false
+                            sharedPreferences.edit().putBoolean("system_dynamic_theme_enabled", false).apply()
+                        }
+                        isDarkTheme = !isDarkTheme
+                        customPrimaryColor = null
+                        customBackgroundColor = null
+                        customParticleColor = null
+                        sharedPreferences.edit().remove("customPrimaryColor").remove("customBackgroundColor").remove("customParticleColor").apply()
+                    },
+                    onAccentChange = { customPrimaryColor = it },
+                    onParticlesToggle = { particlesEnabled = it },
+                    onParticleSizeChange = { particleSizeMultiplier = it },
+                    onTransitionsToggle = { transitionsEnabled = it },
+                    onTransitionTypeChange = { transitionType = it },
+                    onTransitionSpeedChange = { transitionSpeedMultiplier = it },
+                    onFontChange = { fontFamily = it },
+                    onTextSizeChange = { textSizeMultiplier = it },
+                    onPrimaryColorChange = {
+                        if (it != null && systemDynamicThemeEnabled) {
+                            systemDynamicThemeEnabled = false
+                            sharedPreferences.edit().putBoolean("system_dynamic_theme_enabled", false).apply()
+                        }
+                        customPrimaryColor = it
+                    },
+                    onBackgroundColorChange = {
+                        if (it != null && systemDynamicThemeEnabled) {
+                            systemDynamicThemeEnabled = false
+                            sharedPreferences.edit().putBoolean("system_dynamic_theme_enabled", false).apply()
+                        }
+                        customBackgroundColor = it
+                        if (it != null) {
+                            isDarkTheme = it.luminance() < 0.5f
+                        }
+                    },
+                    onBgModeChange = { bgMode = it },
+                    onBgImageUriChange = { bgImageUri = it },
+                    onBgBlurChange = { bgBlur = it },
+                    onBgDimChange = { bgDim = it },
+                    onBgEmojiChange = { bgEmoji = it },
+                    onParticleColorChange = { customParticleColor = it },
+                    onStyleChange = { styleType = it },
+                    navMode = navMode,
+                    onNavModeChange = { navMode = it },
+                    systemDynamicThemeEnabled = systemDynamicThemeEnabled,
+                    onSystemDynamicThemeChange = { enabled ->
+                        systemDynamicThemeEnabled = enabled
+                        sharedPreferences.edit().putBoolean("system_dynamic_theme_enabled", enabled).apply()
+                        if (enabled && styleType == StyleType.Techno) {
+                            styleType = StyleType.Minimal
+                        }
+                    },
+                    onBack = { showCustomization = false }
+                )
+            }
+        }
+
+        if (showCampusFinder) {
+            CampusFinderScreen(
+                isDarkTheme = effectiveIsDarkTheme,
+                MinBorder = MinBorder,
+                MinTextPrimary = MinTextPrimary,
+                MinTextSecondary = MinTextSecondary,
+                MinAccent = MinAccent,
+                onDismiss = { showCampusFinder = false },
+                modifier = Modifier.fillMaxSize().zIndex(300f)
             )
         }
     }

@@ -1,11 +1,11 @@
 package com.example.schedule
 
-import android.content.Intent
-import android.net.Uri
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -16,7 +16,6 @@ import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.KeyboardArrowLeft
 import androidx.compose.material.icons.outlined.Close
-import androidx.compose.material.icons.outlined.NearMe
 import androidx.compose.material.icons.outlined.Search
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -25,7 +24,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
-import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
@@ -33,8 +31,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.compose.ui.window.Dialog
-import androidx.compose.ui.window.DialogProperties
 import coil.compose.AsyncImage
 import com.google.gson.Gson
 import kotlinx.coroutines.Dispatchers
@@ -65,18 +61,17 @@ private data class RoomRecord(
 private data class BsuirBuildingInfo(
     val key: String,
     val label: String,
-    val address: String,
-    val mapQuery: String
+    val address: String
 )
 
 private val bsuirBuildings = listOf(
-    BsuirBuildingInfo("1", "1 корп.", "ул. П. Бровки, 6", "БГУИР 1 корпус, ул. Петруся Бровки 6, Минск"),
-    BsuirBuildingInfo("2", "2 корп.", "ул. П. Бровки, 4", "БГУИР 2 корпус, ул. Петруся Бровки 4, Минск"),
-    BsuirBuildingInfo("3", "3 корп.", "ул. П. Бровки, 10", "БГУИР 3 корпус, ул. Петруся Бровки 10, Минск"),
-    BsuirBuildingInfo("4", "4 корп.", "ул. Гикало, 9", "БГУИР 4 корпус, ул. Гикало 9, Минск"),
-    BsuirBuildingInfo("5", "5 корп.", "ул. Платонова, 39", "БГУИР 5 корпус, ул. Платонова 39, Минск"),
-    BsuirBuildingInfo("7", "7 корп.", "ул. Козлова, 28", "БГУИР 7 корпус, ул. Козлова 28, Минск"),
-    BsuirBuildingInfo("8", "8 корп.", "ул. Козлова, 28", "БГУИР 8 корпус, ул. Козлова 28, Минск")
+    BsuirBuildingInfo("1", "1 корп.", "ул. П. Бровки, 6"),
+    BsuirBuildingInfo("2", "2 корп.", "ул. П. Бровки, 4"),
+    BsuirBuildingInfo("3", "3 корп.", "ул. П. Бровки, 10"),
+    BsuirBuildingInfo("4", "4 корп.", "ул. Гикало, 9"),
+    BsuirBuildingInfo("5", "5 корп.", "ул. Платонова, 39"),
+    BsuirBuildingInfo("7", "7 корп.", "ул. Козлова, 28"),
+    BsuirBuildingInfo("8", "8 корп.", "ул. Козлова, 28")
 )
 
 private fun parseTimeMin(timeStr: String?): Int? {
@@ -105,20 +100,20 @@ private fun parseFloor(auditory: String): String {
 }
 
 /**
- * Clean, Apple-minimalist BSUIR Navigator:
- * - Full-screen sheet matching the app's typography & surface restraint
+ * Clean, Apple-minimalist BSUIR Navigator (full-screen overlay):
+ * - Edge-to-edge full-screen surface matching the app's typography & surface restraint
  * - Tab 0: Find any teacher (with real photos, live room + progress bar, today's timeline)
- * - Tab 1: Buildings & Auditories (real BSUIR addresses + Maps route, clean typographic room grid,
- *   tap any room to inspect its full schedule for today)
+ * - Tab 1: Buildings & Auditories (clean typographic room grid, tap any room to inspect today's schedule)
  */
 @Composable
-fun CampusFinderDialog(
+fun CampusFinderScreen(
     isDarkTheme: Boolean,
     MinBorder: Color,
     MinTextPrimary: Color,
     MinTextSecondary: Color,
     MinAccent: Color,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -127,7 +122,6 @@ fun CampusFinderDialog(
     val elevatedBg = if (isDarkTheme) Color(0xFF171922) else Color.White
     val subtleFill = MinTextPrimary.copy(alpha = if (isDarkTheme) 0.06f else 0.05f)
     val hairline = MinBorder.copy(alpha = 0.65f)
-    val accentFg = if (MinAccent.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
 
     var selectedTab by remember { mutableIntStateOf(0) }
 
@@ -161,6 +155,15 @@ fun CampusFinderDialog(
         if (teachers.isEmpty()) {
             val loaded = BsuirApi.getAllEmployees()
             if (loaded.isNotEmpty()) teachers = loaded
+        }
+    }
+
+    LaunchedEffect(teachers) {
+        if (teachers.isNotEmpty()) {
+            TeacherAvatarCache.prefetch(
+                context,
+                teachers.take(36).mapNotNull { it.photoLink }
+            )
         }
     }
 
@@ -245,29 +248,32 @@ fun CampusFinderDialog(
         }
     }
 
-    Dialog(
-        onDismissRequest = {
-            when {
-                selectedTab == 0 && selectedTeacher != null -> {
-                    AppHapticManager.playTick()
-                    selectedTeacher = null
-                }
-                selectedTab == 1 && selectedRoom != null -> {
-                    AppHapticManager.playTick()
-                    selectedRoom = null
-                }
-                else -> onDismiss()
+    BackHandler(enabled = true) {
+        when {
+            selectedTab == 0 && selectedTeacher != null -> {
+                AppHapticManager.playTick()
+                selectedTeacher = null
             }
-        },
-        properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
+            selectedTab == 1 && selectedRoom != null -> {
+                AppHapticManager.playTick()
+                selectedRoom = null
+            }
+            else -> onDismiss()
+        }
+    }
+
+    Column(
+        modifier = modifier
+            .fillMaxSize()
+            .background(surfaceBg)
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
+            .statusBarsPadding()
+            .navigationBarsPadding()
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(surfaceBg)
-                .statusBarsPadding()
-                .navigationBarsPadding()
-        ) {
             // Minimal iOS-style top bar
             Row(
                 modifier = Modifier
@@ -591,42 +597,14 @@ fun CampusFinderDialog(
                                     .border(1.dp, hairline, RoundedCornerShape(18.dp))
                                     .padding(16.dp)
                             ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Column {
-                                        Text(
-                                            listOfNotNull(bInfo?.label, room.floor.takeIf { it.isNotBlank() }).joinToString(" · ").ifBlank { "Аудитория БГУИР" },
-                                            fontSize = 13.sp,
-                                            color = MinTextSecondary
-                                        )
-                                        if (bInfo != null) {
-                                            Text(bInfo.address, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = MinTextPrimary)
-                                        }
-                                    }
-                                    if (bInfo != null) {
-                                        Row(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(12.dp))
-                                                .background(subtleFill)
-                                                .clickable {
-                                                    AppHapticManager.playClick()
-                                                    try {
-                                                        val uri = Uri.parse("geo:0,0?q=${Uri.encode(bInfo.mapQuery)}")
-                                                        context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                                                    } catch (_: Throwable) {
-                                                    }
-                                                }
-                                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Icon(Icons.Outlined.NearMe, contentDescription = null, tint = MinAccent, modifier = Modifier.size(15.dp))
-                                            Spacer(modifier = Modifier.width(5.dp))
-                                            Text("Карта", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = MinAccent)
-                                        }
-                                    }
+                                Text(
+                                    listOfNotNull(bInfo?.label, room.floor.takeIf { it.isNotBlank() }).joinToString(" · ").ifBlank { "Аудитория БГУИР" },
+                                    fontSize = 13.sp,
+                                    color = MinTextSecondary
+                                )
+                                if (bInfo != null) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(bInfo.address, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = MinTextPrimary)
                                 }
                             }
                         }
@@ -732,7 +710,7 @@ fun CampusFinderDialog(
                         }
                     }
 
-                    // Show real BSUIR building address + Maps button when a specific building is selected
+                    // Show building address when a specific building is selected
                     val activeBuilding = bsuirBuildings.firstOrNull { it.key == selectedBuilding }
                     if (activeBuilding != null) {
                         Spacer(modifier = Modifier.height(10.dp))
@@ -747,29 +725,8 @@ fun CampusFinderDialog(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column {
-                                Text(activeBuilding.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary)
-                                Text(activeBuilding.address, fontSize = 12.5.sp, color = MinTextSecondary)
-                            }
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(subtleFill)
-                                    .clickable {
-                                        AppHapticManager.playClick()
-                                        try {
-                                            val uri = Uri.parse("geo:0,0?q=${Uri.encode(activeBuilding.mapQuery)}")
-                                            context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                                        } catch (_: Throwable) {
-                                        }
-                                    }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(Icons.Outlined.NearMe, contentDescription = null, tint = MinAccent, modifier = Modifier.size(14.dp))
-                                Spacer(modifier = Modifier.width(4.dp))
-                                Text("Маршрут", fontSize = 12.5.sp, fontWeight = FontWeight.SemiBold, color = MinAccent)
-                            }
+                            Text(activeBuilding.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary)
+                            Text(activeBuilding.address, fontSize = 13.sp, color = MinTextSecondary)
                         }
                     }
 
@@ -794,61 +751,8 @@ fun CampusFinderDialog(
                             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp),
                             verticalArrangement = Arrangement.spacedBy(14.dp)
                         ) {
-                            if (freeRooms.isNotEmpty()) {
-                                item {
-                                    Text(
-                                        "Свободные сейчас · ${freeRooms.size}",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = MinTextSecondary
-                                    )
-                                }
-                                // Clean 3-column typographic room tile grid (NO green dots, NO repetitive labels!)
-                                items(freeRooms.chunked(3)) { rowRooms ->
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        rowRooms.forEach { r ->
-                                            Column(
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .clip(RoundedCornerShape(14.dp))
-                                                    .background(elevatedBg)
-                                                    .border(1.dp, hairline, RoundedCornerShape(14.dp))
-                                                    .clickable {
-                                                        AppHapticManager.playClick()
-                                                        selectedRoom = r
-                                                    }
-                                                    .padding(horizontal = 12.dp, vertical = 11.dp)
-                                            ) {
-                                                Text(
-                                                    r.auditory,
-                                                    fontSize = 15.sp,
-                                                    fontWeight = FontWeight.SemiBold,
-                                                    color = MinTextPrimary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
-                                                )
-                                                Spacer(modifier = Modifier.height(2.dp))
-                                                Text(
-                                                    text = r.nextSlot?.let { "до ${it.start}" } ?: "весь день",
-                                                    fontSize = 11.5.sp,
-                                                    color = MinTextSecondary,
-                                                    maxLines = 1
-                                                )
-                                            }
-                                        }
-                                        repeat(3 - rowRooms.size) {
-                                            Spacer(modifier = Modifier.weight(1f))
-                                        }
-                                    }
-                                }
-                            }
-
                             if (busyRooms.isNotEmpty()) {
                                 item {
-                                    Spacer(modifier = Modifier.height(4.dp))
                                     Text(
                                         "Сейчас идут пары · ${busyRooms.size}",
                                         fontSize = 13.sp,
@@ -906,6 +810,59 @@ fun CampusFinderDialog(
                                 }
                             }
 
+                            if (freeRooms.isNotEmpty()) {
+                                item {
+                                    if (busyRooms.isNotEmpty()) Spacer(modifier = Modifier.height(4.dp))
+                                    Text(
+                                        "Свободные сейчас · ${freeRooms.size}",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MinTextSecondary
+                                    )
+                                }
+                                // Clean 3-column typographic room tile grid
+                                items(freeRooms.chunked(3)) { rowRooms ->
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        rowRooms.forEach { r ->
+                                            Column(
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .clip(RoundedCornerShape(14.dp))
+                                                    .background(elevatedBg)
+                                                    .border(1.dp, hairline, RoundedCornerShape(14.dp))
+                                                    .clickable {
+                                                        AppHapticManager.playClick()
+                                                        selectedRoom = r
+                                                    }
+                                                    .padding(horizontal = 12.dp, vertical = 11.dp)
+                                            ) {
+                                                Text(
+                                                    r.auditory,
+                                                    fontSize = 15.sp,
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    color = MinTextPrimary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Spacer(modifier = Modifier.height(2.dp))
+                                                Text(
+                                                    text = r.nextSlot?.let { "до ${it.start}" } ?: "весь день",
+                                                    fontSize = 11.5.sp,
+                                                    color = MinTextSecondary,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                        repeat(3 - rowRooms.size) {
+                                            Spacer(modifier = Modifier.weight(1f))
+                                        }
+                                    }
+                                }
+                            }
+
                             if (filtered.isEmpty()) {
                                 item {
                                     Text(
@@ -921,7 +878,6 @@ fun CampusFinderDialog(
                 }
             }
         }
-    }
 }
 
 @Composable
@@ -931,7 +887,8 @@ private fun TeacherAvatar(
     textPrimary: Color,
     size: Int
 ) {
-    val photo = emp.photoLink?.takeIf { it.isNotBlank() }
+    val context = LocalContext.current
+    val photo = TeacherAvatarCache.normalizeUrl(emp.photoLink)
     val initial = (emp.lastName?.firstOrNull() ?: emp.fio?.firstOrNull() ?: '?').toString()
     Box(
         modifier = Modifier
@@ -942,8 +899,9 @@ private fun TeacherAvatar(
     ) {
         Text(initial, fontSize = (size * 0.38f).sp, fontWeight = FontWeight.SemiBold, color = textPrimary)
         if (photo != null) {
+            val request = remember(photo) { TeacherAvatarCache.avatarRequest(context, photo) }
             AsyncImage(
-                model = photo,
+                model = request,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
                 modifier = Modifier.fillMaxSize()
@@ -999,129 +957,4 @@ private fun MinimalSearchBar(
     }
 }
 
-/**
- * Compact minimal route popup when tapping an auditory chip (e.g. "305-4") directly on a lesson card.
- */
-@Composable
-fun AuditoryRouteDialog(
-    auditory: String,
-    isDarkTheme: Boolean,
-    MinBorder: Color,
-    MinTextPrimary: Color,
-    MinTextSecondary: Color,
-    MinAccent: Color,
-    onDismiss: () -> Unit
-) {
-    val context = LocalContext.current
-    val firstRoom = remember(auditory) { auditory.split(",").firstOrNull()?.trim().orEmpty() }
-    val buildingKey = remember(firstRoom) { parseBuildingKey(firstRoom) }
-    val floor = remember(firstRoom) { parseFloor(firstRoom) }
-    val buildingInfo = remember(buildingKey) { bsuirBuildings.firstOrNull { it.key == buildingKey } }
-
-    val cardBg = if (isDarkTheme) Color(0xFF161822) else Color.White
-    val btnColors = LocalAppButtonColors.current
-    val routeBg = if (btnColors.containerColor != Color.Unspecified) btnColors.containerColor else MinAccent
-    val routeFg = if (btnColors.contentColor != Color.Unspecified) btnColors.contentColor else {
-        if (routeBg.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
-    }
-
-    Dialog(onDismissRequest = onDismiss) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .clip(RoundedCornerShape(22.dp))
-                .background(cardBg)
-                .border(1.dp, MinBorder, RoundedCornerShape(22.dp))
-                .padding(20.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        "Ауд. $auditory",
-                        fontSize = 22.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MinTextPrimary
-                    )
-                    val meta = listOfNotNull(
-                        buildingInfo?.label,
-                        floor.takeIf { it.isNotBlank() }
-                    ).joinToString(" · ")
-                    if (meta.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(meta, fontSize = 14.sp, color = MinTextSecondary)
-                    }
-                }
-                IconButton(onClick = onDismiss, modifier = Modifier.size(30.dp)) {
-                    Icon(Icons.Outlined.Close, contentDescription = "Закрыть", tint = MinTextSecondary)
-                }
-            }
-
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = MinBorder.copy(alpha = 0.6f), thickness = 0.7.dp)
-            Spacer(modifier = Modifier.height(12.dp))
-
-            if (buildingInfo != null) {
-                Text("Адрес корпуса", fontSize = 12.sp, color = MinTextSecondary)
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(buildingInfo.address, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = MinTextPrimary)
-                Spacer(modifier = Modifier.height(16.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(46.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(routeBg)
-                        .clickable {
-                            AppHapticManager.playClick()
-                            try {
-                                val uri = Uri.parse("geo:0,0?q=${Uri.encode(buildingInfo.mapQuery)}")
-                                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                            } catch (_: Throwable) {
-                            }
-                            onDismiss()
-                        },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(Icons.Outlined.NearMe, contentDescription = null, tint = routeFg, modifier = Modifier.size(18.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("Открыть маршрут", fontSize = 15.sp, fontWeight = FontWeight.SemiBold, color = routeFg)
-                }
-            } else {
-                Text(
-                    "Номер корпуса не распознан — открыть на карте главный корпус БГУИР (ул. П. Бровки, 6).",
-                    fontSize = 13.5.sp,
-                    color = MinTextSecondary
-                )
-                Spacer(modifier = Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(routeBg)
-                        .clickable {
-                            AppHapticManager.playClick()
-                            try {
-                                val uri = Uri.parse("geo:0,0?q=${Uri.encode("БГУИР 1 корпус, ул. Петруся Бровки 6, Минск")}")
-                                context.startActivity(Intent(Intent.ACTION_VIEW, uri))
-                            } catch (_: Throwable) {
-                            }
-                            onDismiss()
-                        },
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Icon(Icons.Outlined.NearMe, contentDescription = null, tint = routeFg, modifier = Modifier.size(17.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("БГУИР на карте", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = routeFg)
-                }
-            }
-        }
-    }
-}
 

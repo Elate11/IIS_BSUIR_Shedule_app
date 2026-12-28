@@ -250,7 +250,7 @@ private fun getBsuirWeekForDateString(dateStr: String?): Int? {
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTextSecondary: Color, MinAccent: Color, isDarkTheme: Boolean, selectedGroup: String, onGroupSelected: (String) -> Unit, selectedSubgroup: Int, onSubgroupChange: (Int) -> Unit, displayTitle: String? = null) {
+fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTextSecondary: Color, MinAccent: Color, isDarkTheme: Boolean, selectedGroup: String, onGroupSelected: (String) -> Unit, selectedSubgroup: Int, onSubgroupChange: (Int) -> Unit, displayTitle: String? = null, onOpenCampusFinder: () -> Unit = {}) {
     var showScheduleSettings by remember { mutableStateOf(false) }
     var inlineTeacherData by remember { mutableStateOf<Pair<String, String>?>(null) }
     val effectiveGroup = inlineTeacherData?.first ?: selectedGroup
@@ -365,7 +365,6 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     val scheduleListState = androidx.compose.foundation.lazy.rememberLazyListState()
     var isOfflineCacheMode by remember { mutableStateOf(false) }
     var lastSyncTimeLabel by remember { mutableStateOf("") }
-    var selectedAuditoryForRoute by remember { mutableStateOf<String?>(null) }
 
     // Smart scroll-direction detector to softly hide floating pills while scrolling down
     var floatingPillsVisible by remember { mutableStateOf(true) }
@@ -465,7 +464,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     teacherName = teacherShort,
                     teacherFullName = teacher?.fullName ?: teacherShort,
                     teacherPhoto = teacher?.photoLink?.ifBlank { null }
-                        ?: (teacher?.id?.let { "https://iis.bsuir.by/api/v1/employees/photo/" } ?: ""),
+                        ?: (teacher?.id?.let { "https://iis.bsuir.by/api/v1/employees/photo/$it" } ?: ""),
                     teacherUrlId = teacher?.urlId ?: "",
                     auditory = aud,
                     subgroup = bl.numSubgroup ?: 0,
@@ -510,7 +509,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 teacherName = teacherShort,
                 teacherFullName = teacher?.fullName ?: teacherShort,
                 teacherPhoto = teacher?.photoLink?.ifBlank { null }
-                        ?: (teacher?.id?.let { "https://iis.bsuir.by/api/v1/employees/photo/" } ?: ""),
+                        ?: (teacher?.id?.let { "https://iis.bsuir.by/api/v1/employees/photo/$it" } ?: ""),
                 teacherUrlId = teacher?.urlId ?: "",
                 auditory = aud,
                 subgroup = bl.numSubgroup ?: 0,
@@ -1114,6 +1113,21 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         SportReminderScheduler.scheduleDailyReminder(context)
     }
 
+    LaunchedEffect(lessons, sessionExams, allEmployees) {
+        val combined = lessons + sessionExams
+        val directUrls = combined.mapNotNull { TeacherAvatarCache.normalizeUrl(it.teacherPhoto) }
+        val extraUrls = if (allEmployees.isNotEmpty()) {
+            combined.mapNotNull { l ->
+                if (TeacherAvatarCache.normalizeUrl(l.teacherPhoto) != null) null
+                else allEmployees.firstOrNull { e ->
+                    (l.teacherUrlId.isNotBlank() && e.urlId.equals(l.teacherUrlId, ignoreCase = true)) ||
+                        (l.teacherFullName.isNotBlank() && e.fullName.equals(l.teacherFullName, ignoreCase = true))
+                }?.photoLink
+            }
+        } else emptyList()
+        TeacherAvatarCache.prefetch(context, directUrls + extraUrls)
+    }
+
     val blurRadius by androidx.compose.animation.core.animateDpAsState(
         targetValue = if (selectedLessonForSheet != null) 16.dp else 0.dp,
         animationSpec = androidx.compose.animation.core.tween(300),
@@ -1173,17 +1187,6 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
         item {
-            var showCampusFinder by remember { mutableStateOf(false) }
-            if (showCampusFinder) {
-                CampusFinderDialog(
-                    isDarkTheme = isDarkTheme,
-                    MinBorder = MinBorder,
-                    MinTextPrimary = MinTextPrimary,
-                    MinTextSecondary = MinTextSecondary,
-                    MinAccent = MinAccent,
-                    onDismiss = { showCampusFinder = false }
-                )
-            }
             Column {
                 Box(modifier = Modifier.fillMaxWidth()) {
                     val weekText = if (isSessionMode) "Сессия" else if (currentWeek == 0) "Каникулы" else "$currentWeek учебная неделя"
@@ -1200,7 +1203,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     IconButton(
                         onClick = {
                             AppHapticManager.playClick()
-                            showCampusFinder = true
+                            onOpenCampusFinder()
                         },
                         modifier = Modifier.align(Alignment.CenterEnd).size(34.dp)
                     ) {
@@ -2314,7 +2317,6 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 selectedLessonForSheet = lesson
                             },
                             onLongClick = { noteLessonToAdd = lesson },
-                            onAuditoryClick = { aud -> selectedAuditoryForRoute = aud },
                             onTeacherClick = { urlId, name ->
                                     inlineTeacherData = null
                                     onGroupSelected(urlId)
@@ -2644,20 +2646,73 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     }
 
                     if (lesson.teacherFullName.isNotBlank() || lesson.teacherName.isNotBlank()) {
-                        Text("Преподаватель", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color(0xFFAAAAAA), textAlign = TextAlign.Center)
                         val tName = lesson.teacherFullName.ifBlank { lesson.teacherName }
+                        var resolvedPhotoUrl by remember(lesson) {
+                            val direct = lesson.teacherPhoto.takeIf { it.isNotBlank() && !it.endsWith("/photo/") }
+                            val fromCache = direct ?: BsuirApi.getCachedAllEmployees().firstOrNull { e ->
+                                (lesson.teacherUrlId.isNotBlank() && e.urlId.equals(lesson.teacherUrlId, ignoreCase = true)) ||
+                                    e.fullName.equals(tName, ignoreCase = true) ||
+                                    e.fio.equals(lesson.teacherName, ignoreCase = true)
+                            }?.photoLink?.takeIf { it.isNotBlank() }
+                            mutableStateOf(fromCache)
+                        }
+                        LaunchedEffect(lesson) {
+                            if (resolvedPhotoUrl.isNullOrBlank()) {
+                                val emps = BsuirApi.getAllEmployees()
+                                val found = emps.firstOrNull { e ->
+                                    (lesson.teacherUrlId.isNotBlank() && e.urlId.equals(lesson.teacherUrlId, ignoreCase = true)) ||
+                                        e.fullName.equals(tName, ignoreCase = true) ||
+                                        e.fio.equals(lesson.teacherName, ignoreCase = true)
+                                }?.photoLink?.takeIf { it.isNotBlank() }
+                                if (found != null) resolvedPhotoUrl = found
+                            }
+                        }
+                        val openTeacherAction = {
+                            if (lesson.teacherUrlId.isNotBlank()) {
+                                inlineTeacherData = null
+                                onGroupSelected(lesson.teacherUrlId)
+                                saveHistory(listOf("teacher:${lesson.teacherUrlId}|$tName") + groupHistory.filter { it != tName })
+                                selectedLessonForSheet = null
+                            }
+                        }
+                        Text("Преподаватель", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color(0xFFAAAAAA), textAlign = TextAlign.Center)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        val avatarInitial = tName.trim().firstOrNull()?.uppercaseChar()?.toString() ?: "?"
+                        Box(
+                            modifier = Modifier
+                                .size(68.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.12f))
+                                .border(1.5.dp, if (lesson.teacherUrlId.isNotBlank()) MinAccent.copy(alpha = 0.65f) else Color.White.copy(alpha = 0.25f), CircleShape)
+                                .then(if (lesson.teacherUrlId.isNotBlank()) Modifier.clickable { openTeacherAction() } else Modifier),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                avatarInitial,
+                                fontSize = 24.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color.White
+                            )
+                            if (!resolvedPhotoUrl.isNullOrBlank()) {
+                                val avatarReq = remember(resolvedPhotoUrl) {
+                                    TeacherAvatarCache.avatarRequest(context, resolvedPhotoUrl!!)
+                                }
+                                coil.compose.AsyncImage(
+                                    model = avatarReq,
+                                    contentDescription = tName,
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
                         Text(
                             tName,
                             fontSize = 20.sp,
                             fontWeight = FontWeight.Bold,
                             color = if (lesson.teacherUrlId.isNotBlank()) MinAccent else androidx.compose.ui.graphics.Color.White,
                             textAlign = TextAlign.Center,
-                            modifier = if (lesson.teacherUrlId.isNotBlank()) Modifier.clickable {
-                                inlineTeacherData = null
-                                onGroupSelected(lesson.teacherUrlId)
-                                saveHistory(listOf("teacher:${lesson.teacherUrlId}|$tName") + groupHistory.filter { it != tName })
-                                selectedLessonForSheet = null
-                            } else Modifier
+                            modifier = if (lesson.teacherUrlId.isNotBlank()) Modifier.clickable { openTeacherAction() } else Modifier
                         )
                         Spacer(modifier = Modifier.height(10.dp))
                     }
@@ -3198,18 +3253,6 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         }
     }
 
-    if (selectedAuditoryForRoute != null) {
-        AuditoryRouteDialog(
-            auditory = selectedAuditoryForRoute!!,
-            isDarkTheme = isDarkTheme,
-            MinBorder = MinBorder,
-            MinTextPrimary = MinTextPrimary,
-            MinTextSecondary = MinTextSecondary,
-            MinAccent = MinAccent,
-            onDismiss = { selectedAuditoryForRoute = null }
-        )
-    }
-    
     if (showScheduleSettings) {
         val transition = rememberInfiniteTransition(label = "glassSettingsShimmer")
         val shimmerAlpha by transition.animateFloat(
@@ -3371,7 +3414,6 @@ fun MinLessonCard(
     showInlineProgress: Boolean = false,
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = {},
-    onAuditoryClick: ((String) -> Unit)? = null,
     onTeacherClick: (String, String) -> Unit = { _, _ -> }
 ) {
     val styleType = LocalStyleType.current
@@ -3584,21 +3626,12 @@ fun MinLessonCard(
                 }
             }
             if (cleanAuditory.isNotBlank()) {
-                val canOpenRoute = onAuditoryClick != null && cleanAuditory != "—" && !cleanAuditory.equals("спортзал", ignoreCase = true)
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .background(MinCardBg)
                         .border(1.dp, MinBorder, RoundedCornerShape(8.dp))
-                        .then(
-                            if (canOpenRoute) {
-                                Modifier.clickable {
-                                    AppHapticManager.playTick()
-                                    onAuditoryClick?.invoke(cleanAuditory)
-                                }
-                            } else Modifier
-                        )
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {

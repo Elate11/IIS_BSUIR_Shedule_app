@@ -294,14 +294,25 @@ fun MinCustomizationView(
         onDispose { CustomizationBackdropState.isOpen = false }
     }
     val customMenuScrim = if (MinBg == Color.Transparent) {
-        if (isDarkTheme) Color(0xBD0D0E14) else Color(0xD6F4F5F8)
+        if (isDarkTheme) Color(0xFF0E0F14) else Color(0xFFF6F6F9)
     } else MinBg
 
+    Box(
+        modifier = androidx.compose.ui.Modifier
+            .fillMaxSize()
+            .background(customMenuScrim)
+            .clickable(
+                interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                indication = null,
+                onClick = {}
+            )
+    ) {
     androidx.compose.foundation.lazy.LazyColumn(
         modifier = androidx.compose.ui.Modifier
             .fillMaxSize()
-            .background(customMenuScrim),
-        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 36.dp),
+            .statusBarsPadding()
+            .navigationBarsPadding(),
+        contentPadding = androidx.compose.foundation.layout.PaddingValues(horizontal = 20.dp, vertical = 20.dp),
         verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(12.dp)
     ) {
         item {
@@ -2912,6 +2923,7 @@ fun MinCustomizationView(
 
             }
         }
+    }
     }
 }
 

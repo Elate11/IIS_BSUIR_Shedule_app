@@ -19,3 +19,5 @@
 
 # Coil
 -dontwarn coil.**
+
+-keep class com.example.schedule.ScheduleApplication { *; }
