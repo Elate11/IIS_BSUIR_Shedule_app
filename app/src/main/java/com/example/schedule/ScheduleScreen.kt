@@ -1316,7 +1316,10 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     Column {
                         Spacer(modifier = Modifier.height(12.dp))
                         
-                        val fieldBg = if (isDarkTheme) Color(0xFF1C1D24) else Color(0xFFFFFFFF)
+                        val customInput = LocalAppInputColors.current
+                        val fieldBg = if (customInput.containerColor != Color.Unspecified) customInput.containerColor else if (isDarkTheme) Color(0xFF1C1D24) else Color(0xFFFFFFFF)
+                        val fieldText = if (customInput.textColor != Color.Unspecified) customInput.textColor else MinTextPrimary
+                        val fieldPlaceholder = if (customInput.textColor != Color.Unspecified) customInput.textColor.copy(alpha = 0.6f) else MinTextSecondary.copy(alpha = 0.6f)
                         val fieldBorder = if (isDarkTheme) MinAccent.copy(alpha = 0.40f) else MinAccent.copy(alpha = 0.55f)
                         
                         OutlinedTextField(
@@ -1332,20 +1335,20 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 ),
                             singleLine = true,
                             textStyle = androidx.compose.ui.text.TextStyle.Default.copy(
-                                color = MinTextPrimary,
+                                color = fieldText,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = if (styleType == StyleType.Techno) vt323FontFamily else null
                             ),
                             placeholder = {
                                 Text(
                                     "Введите номер группы или преподавателя",
-                                    color = MinTextSecondary.copy(alpha = 0.6f),
+                                    color = fieldPlaceholder,
                                     fontSize = 14.sp
                                 )
                             },
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedTextColor = MinTextPrimary,
-                                unfocusedTextColor = MinTextPrimary,
+                                focusedTextColor = fieldText,
+                                unfocusedTextColor = fieldText,
                                 focusedContainerColor = fieldBg,
                                 unfocusedContainerColor = fieldBg,
                                 focusedBorderColor = MinAccent,
@@ -1657,18 +1660,21 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                             Icon(Icons.Outlined.Close, contentDescription = "Закрыть", tint = MinTextSecondary)
                                         }
                                     }
+                                    val renameInputColors = LocalAppInputColors.current
+                                    val renameBg = if (renameInputColors.containerColor != Color.Unspecified) renameInputColors.containerColor else Color.Transparent
+                                    val renameText = if (renameInputColors.textColor != Color.Unspecified) renameInputColors.textColor else MinTextPrimary
                                     OutlinedTextField(
                                         value = renameAliasInput,
                                         onValueChange = { renameAliasInput = it },
                                         singleLine = true,
                                         placeholder = {
-                                            Text("Например: Моя группа", color = MinTextSecondary.copy(alpha = 0.6f))
+                                            Text("Например: Моя группа", color = renameText.copy(alpha = 0.55f))
                                         },
                                         colors = OutlinedTextFieldDefaults.colors(
-                                            focusedTextColor = MinTextPrimary,
-                                            unfocusedTextColor = MinTextPrimary,
-                                            focusedContainerColor = Color.Transparent,
-                                            unfocusedContainerColor = Color.Transparent,
+                                            focusedTextColor = renameText,
+                                            unfocusedTextColor = renameText,
+                                            focusedContainerColor = renameBg,
+                                            unfocusedContainerColor = renameBg,
                                             focusedBorderColor = MinAccent,
                                             unfocusedBorderColor = MinBorder,
                                             cursorColor = MinAccent
@@ -2513,18 +2519,23 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     }
                 }
 
+                val quickNoteInput = LocalAppInputColors.current
+                val quickNoteBg = if (quickNoteInput.containerColor != Color.Unspecified) quickNoteInput.containerColor else Color.Transparent
+                val quickNoteText = if (quickNoteInput.textColor != Color.Unspecified) quickNoteInput.textColor else MinTextPrimary
                 OutlinedTextField(
                     value = noteText,
                     onValueChange = { noteText = it },
-                    placeholder = { Text("Что нужно сделать к паре...", color = MinTextSecondary, fontSize = 15.sp) },
-                    textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 16.sp, color = MinTextPrimary),
+                    placeholder = { Text("Что нужно сделать к паре...", color = quickNoteText.copy(alpha = 0.55f), fontSize = 15.sp) },
+                    textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 16.sp, color = quickNoteText),
                     modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp),
                     shape = RoundedCornerShape(14.dp),
                     colors = OutlinedTextFieldDefaults.colors(
+                        focusedTextColor = quickNoteText,
+                        unfocusedTextColor = quickNoteText,
                         focusedBorderColor = MinAccent,
                         unfocusedBorderColor = MinBorder,
-                        focusedContainerColor = Color.Transparent,
-                        unfocusedContainerColor = Color.Transparent,
+                        focusedContainerColor = quickNoteBg,
+                        unfocusedContainerColor = quickNoteBg,
                         cursorColor = MinAccent
                     )
                 )

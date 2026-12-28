@@ -420,6 +420,11 @@ fun BgVideoEditorDialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
     ) {
+        val dialogView = androidx.compose.ui.platform.LocalView.current
+        androidx.compose.runtime.SideEffect {
+            val w = (dialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+            if (w != null) applyEdgeToEdgeWindow(w)
+        }
         Box(
             modifier = Modifier
                 .fillMaxSize()
@@ -730,62 +735,4 @@ fun copyVideoToInternalStorage(context: Context, uri: Uri, filename: String = "c
     }
 }
 
-/**
- * Extracts compact animated keyframe loop (8 RGB_565 frames) from a user-selected video
- * so Android AppWidget ViewFlipper can play a smooth looping video background within RemoteViews IPC limits.
- */
-fun extractWidgetVideoFrames(context: Context, uri: Uri, frameCount: Int = 8): Boolean {
-    val savedPath = copyVideoToInternalStorage(context, uri, "widget_background_video.mp4") ?: return false
-    val retriever = android.media.MediaMetadataRetriever()
-    return try {
-        retriever.setDataSource(savedPath)
-        val durationMs = retriever.extractMetadata(android.media.MediaMetadataRetriever.METADATA_KEY_DURATION)
-            ?.toLongOrNull()
-            ?.coerceAtLeast(800L) ?: 3000L
-        // Sample first ~4.5 seconds (or entire video if shorter) for a smooth animated loop
-        val windowMs = durationMs.coerceAtMost(4500L)
-        var savedAny = false
-        for (i in 0 until frameCount) {
-            val timeUs = ((windowMs * i) / frameCount.coerceAtLeast(1)) * 1000L
-            val rawBmp = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O_MR1) {
-                retriever.getScaledFrameAtTime(
-                    timeUs,
-                    android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC,
-                    240,
-                    240
-                )
-            } else {
-                retriever.getFrameAtTime(timeUs, android.media.MediaMetadataRetriever.OPTION_CLOSEST_SYNC)
-            } ?: continue
-
-            val scale = minOf(220f / rawBmp.width.coerceAtLeast(1), 220f / rawBmp.height.coerceAtLeast(1)).coerceAtMost(1f)
-            val tw = (rawBmp.width * scale).toInt().coerceIn(64, 220)
-            val th = (rawBmp.height * scale).toInt().coerceIn(64, 220)
-            val scaled = if (rawBmp.width != tw || rawBmp.height != th) {
-                android.graphics.Bitmap.createScaledBitmap(rawBmp, tw, th, true)
-            } else rawBmp
-
-            val outFile = File(context.filesDir, "widget_video_frame_$i.jpg")
-            outFile.outputStream().use { os ->
-                scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 78, os)
-            }
-            if (i == 0) {
-                File(context.filesDir, "widget_video_poster.jpg").outputStream().use { os ->
-                    scaled.compress(android.graphics.Bitmap.CompressFormat.JPEG, 86, os)
-                }
-            }
-            if (scaled != rawBmp) scaled.recycle()
-            rawBmp.recycle()
-            savedAny = true
-        }
-        savedAny
-    } catch (_: Throwable) {
-        false
-    } finally {
-        try {
-            retriever.release()
-        } catch (_: Throwable) {
-        }
-    }
-}
 

@@ -13,23 +13,6 @@
         android:scaleType="centerCrop"
         android:visibility="gone" />
 
-    <ViewFlipper
-        android:id="@+id/widget_bg_video_flipper"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:autoStart="true"
-        android:flipInterval="180"
-        android:visibility="gone">
-        <ImageView android:id="@+id/widget_vf_0" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" />
-        <ImageView android:id="@+id/widget_vf_1" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" />
-        <ImageView android:id="@+id/widget_vf_2" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" />
-        <ImageView android:id="@+id/widget_vf_3" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" />
-        <ImageView android:id="@+id/widget_vf_4" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" />
-        <ImageView android:id="@+id/widget_vf_5" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" />
-        <ImageView android:id="@+id/widget_vf_6" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" />
-        <ImageView android:id="@+id/widget_vf_7" android:layout_width="match_parent" android:layout_height="match_parent" android:scaleType="centerCrop" />
-    </ViewFlipper>
-
     <ImageView
         android:id="@+id/widget_bg_dim"
         android:layout_width="match_parent"

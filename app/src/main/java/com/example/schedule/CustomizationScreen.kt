@@ -1137,6 +1137,178 @@ fun MinCustomizationView(
                     }
                 }
 
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Custom Input Field & Input Text Colors (replaces default dark gray field background)
+                var inputColorsEnabled by remember { mutableStateOf(displayPrefs.getBoolean("custom_input_colors_enabled", false)) }
+                var inputBgOverride by remember {
+                    mutableStateOf(displayPrefs.getInt("custom_input_bg_color", -1).let { if (it == -1) null else Color(it) })
+                }
+                var inputTextOverride by remember {
+                    mutableStateOf(displayPrefs.getInt("custom_input_text_color", -1).let { if (it == -1) null else Color(it) })
+                }
+                var showInputBgPicker by remember { mutableStateOf(false) }
+                var showInputTextPicker by remember { mutableStateOf(false) }
+
+                val defaultInputBg = if (isDarkTheme) Color(0xFF1C1D24) else Color(0xFFFFFFFF)
+                val previewInputBg = if (inputColorsEnabled && inputBgOverride != null) inputBgOverride!! else defaultInputBg
+                val previewInputText = if (inputColorsEnabled && inputTextOverride != null) inputTextOverride!! else {
+                    if (previewInputBg.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
+                }
+
+                if (showInputBgPicker) {
+                    ColorPickerDialog(
+                        initialColor = previewInputBg,
+                        onColorSelected = { col ->
+                            inputBgOverride = col
+                            displayPrefs.edit().putInt("custom_input_bg_color", col.toArgb()).apply()
+                        },
+                        onDismiss = { showInputBgPicker = false }
+                    )
+                }
+                if (showInputTextPicker) {
+                    ColorPickerDialog(
+                        initialColor = previewInputText,
+                        onColorSelected = { col ->
+                            inputTextOverride = col
+                            displayPrefs.edit().putInt("custom_input_text_color", col.toArgb()).apply()
+                        },
+                        onDismiss = { showInputTextPicker = false }
+                    )
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            "Свой цвет полей ввода",
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MinTextPrimary,
+                            style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+                        )
+                        Text(
+                            if (inputColorsEnabled) "Фон и текст поиска, заметок и ввода группы" else "Стандартный фон полей из темы",
+                            fontSize = 13.sp,
+                            color = MinTextSecondary
+                        )
+                    }
+                    Switch(
+                        checked = inputColorsEnabled,
+                        onCheckedChange = { enabled ->
+                            AppHapticManager.playClick()
+                            inputColorsEnabled = enabled
+                            displayPrefs.edit().putBoolean("custom_input_colors_enabled", enabled).apply()
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = currentAccent,
+                            checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                            checkedBorderColor = currentAccent,
+                            uncheckedThumbColor = MinTextSecondary,
+                            uncheckedTrackColor = MinBg,
+                            uncheckedBorderColor = MinBorder
+                        )
+                    )
+                }
+
+                AnimatedVisibility(visible = inputColorsEnabled) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 8.dp, bottom = 4.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(42.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(previewInputBg)
+                                .border(1.dp, currentAccent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 14.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Outlined.Search, contentDescription = null, tint = previewInputText.copy(alpha = 0.65f), modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text("Пример поля ввода...", fontSize = 14.sp, color = previewInputText)
+                        }
+                        Spacer(modifier = Modifier.height(14.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                AutoResizedText("Фон поля", fontSize = 16.sp, minFontSize = 10.sp, fontWeight = FontWeight.Bold, color = MinTextPrimary, maxLines = 1)
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .border(1.dp, MinTextSecondary.copy(alpha = 0.5f), CircleShape)
+                                        .clip(CircleShape)
+                                        .background(previewInputBg)
+                                        .clickable {
+                                            AppHapticManager.playClick()
+                                            showInputBgPicker = true
+                                        }
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                AutoResizedText(
+                                    "Сброс",
+                                    fontSize = 14.sp,
+                                    minFontSize = 10.sp,
+                                    color = MinTextSecondary,
+                                    maxLines = 1,
+                                    modifier = Modifier.clickable {
+                                        AppHapticManager.playClick()
+                                        inputBgOverride = null
+                                        displayPrefs.edit().putInt("custom_input_bg_color", -1).apply()
+                                    }
+                                )
+                            }
+
+                            Column(
+                                horizontalAlignment = Alignment.CenterHorizontally,
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                AutoResizedText("Текст поля", fontSize = 16.sp, minFontSize = 10.sp, fontWeight = FontWeight.Bold, color = MinTextPrimary, maxLines = 1)
+                                Spacer(modifier = Modifier.height(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .size(44.dp)
+                                        .border(1.dp, MinTextSecondary.copy(alpha = 0.5f), CircleShape)
+                                        .clip(CircleShape)
+                                        .background(previewInputText)
+                                        .clickable {
+                                            AppHapticManager.playClick()
+                                            showInputTextPicker = true
+                                        }
+                                )
+                                Spacer(modifier = Modifier.height(6.dp))
+                                AutoResizedText(
+                                    "Сброс",
+                                    fontSize = 14.sp,
+                                    minFontSize = 10.sp,
+                                    color = MinTextSecondary,
+                                    maxLines = 1,
+                                    modifier = Modifier.clickable {
+                                        AppHapticManager.playClick()
+                                        inputTextOverride = null
+                                        displayPrefs.edit().putInt("custom_input_text_color", -1).apply()
+                                    }
+                                )
+                            }
+                        }
+                    }
+                }
+
                 Spacer(modifier = Modifier.height(12.dp))
                 HorizontalDivider(color = MinBorder, thickness = 1.dp)
                 Spacer(modifier = Modifier.height(14.dp))
@@ -1662,31 +1834,6 @@ fun MinCustomizationView(
             Text("Обои виджета", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = MinTextSecondary)
             Spacer(modifier = Modifier.height(12.dp))
 
-            var widgetBgIsVideo by remember { mutableStateOf(wPrefs.getBoolean("widgetBgIsVideo", false)) }
-            var widgetVideoInterval by remember { mutableFloatStateOf(wPrefs.getInt("widgetVideoIntervalMs", 180).toFloat()) }
-            var extractingWidgetVideo by remember { mutableStateOf(false) }
-
-            val widgetVideoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
-                if (uri != null) {
-                    extractingWidgetVideo = true
-                    wScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                        val ok = extractWidgetVideoFrames(wContext, uri, frameCount = 8)
-                        withContext(kotlinx.coroutines.Dispatchers.Main) {
-                            extractingWidgetVideo = false
-                            if (ok) {
-                                widgetBgEnabled = true
-                                widgetBgIsVideo = true
-                                wPrefs.edit()
-                                    .putBoolean("widgetBgEnabled", true)
-                                    .putBoolean("widgetBgIsVideo", true)
-                                    .apply()
-                                ScheduleWidgetProvider.updateAllWidgets(wContext)
-                            }
-                        }
-                    }
-                }
-            }
-
             val wChipFg = if (currentAccent.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
             Row(
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
@@ -1697,7 +1844,6 @@ fun MinCustomizationView(
                     isSelected = !widgetBgEnabled,
                     onClick = {
                         widgetBgEnabled = false
-                        widgetBgIsVideo = false
                         wPrefs.edit().putBoolean("widgetBgEnabled", false).putBoolean("widgetBgIsVideo", false).apply()
                         ScheduleWidgetProvider.updateAllWidgets(wContext)
                     },
@@ -1710,12 +1856,11 @@ fun MinCustomizationView(
                 )
                 AppleOptionChip(
                     label = "Фото",
-                    isSelected = widgetBgEnabled && !widgetBgIsVideo,
+                    isSelected = widgetBgEnabled,
                     onClick = {
                         val existingFile = widgetBgPath?.substringBefore("?")?.let { java.io.File(it) }
                         if (existingFile != null && existingFile.exists()) {
                             widgetBgEnabled = true
-                            widgetBgIsVideo = false
                             wPrefs.edit().putBoolean("widgetBgEnabled", true).putBoolean("widgetBgIsVideo", false).apply()
                             ScheduleWidgetProvider.updateAllWidgets(wContext)
                         } else {
@@ -1729,101 +1874,36 @@ fun MinCustomizationView(
                     selectedTextColor = wChipFg,
                     borderColorOverride = MinBorder
                 )
-                AppleOptionChip(
-                    label = "Видео",
-                    isSelected = widgetBgEnabled && widgetBgIsVideo,
-                    onClick = {
-                        val existingFrame = java.io.File(wContext.filesDir, "widget_video_frame_0.jpg")
-                        if (existingFrame.exists()) {
-                            widgetBgEnabled = true
-                            widgetBgIsVideo = true
-                            wPrefs.edit().putBoolean("widgetBgEnabled", true).putBoolean("widgetBgIsVideo", true).apply()
-                            ScheduleWidgetProvider.updateAllWidgets(wContext)
-                        } else {
-                            widgetVideoLauncher.launch("video/*")
-                        }
-                    },
-                    isDarkTheme = isDarkTheme,
-                    accentColor = currentAccent,
-                    unselectedBg = Color.Transparent,
-                    unselectedTextColor = MinTextPrimary,
-                    selectedTextColor = wChipFg,
-                    borderColorOverride = MinBorder
-                )
             }
 
             if (widgetBgEnabled) {
                 Spacer(modifier = Modifier.height(14.dp))
-                if (widgetBgIsVideo) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                AppHapticManager.playClick()
-                                widgetVideoLauncher.launch("video/*")
-                            },
-                            enabled = !extractingWidgetVideo,
-                            border = androidx.compose.foundation.BorderStroke(2.dp, MinTextPrimary),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MinTextPrimary)
-                        ) {
-                            Text(
-                                if (extractingWidgetVideo) "Обработка кадров..." else "Выбрать видео",
-                                color = MinTextPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(10.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text("Интервал кадров видео", color = MinTextPrimary, fontSize = 14.sp)
-                        Text("${widgetVideoInterval.toInt()} мс", color = currentAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    }
-                    Slider(
-                        value = widgetVideoInterval,
-                        valueRange = 100f..450f,
-                        onValueChange = {
-                            widgetVideoInterval = it
-                            wPrefs.edit().putInt("widgetVideoIntervalMs", it.toInt()).apply()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    OutlinedButton(
+                        onClick = {
+                            AppHapticManager.playClick()
+                            widgetLauncher.launch("image/*")
                         },
-                        onValueChangeFinished = {
-                            ScheduleWidgetProvider.updateAllWidgets(wContext)
-                        }
-                    )
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        border = androidx.compose.foundation.BorderStroke(2.dp, MinTextPrimary),
+                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MinTextPrimary)
                     ) {
+                        Text("Выбрать фото", color = MinTextPrimary, fontWeight = FontWeight.Bold)
+                    }
+                    if (widgetBgPath != null) {
                         OutlinedButton(
                             onClick = {
                                 AppHapticManager.playClick()
-                                widgetLauncher.launch("image/*")
+                                val origFile = java.io.File(wContext.filesDir, "widget_background_orig.png")
+                                widgetEditorSource = if (origFile.exists()) origFile.absolutePath else widgetBgPath
                             },
-                            border = androidx.compose.foundation.BorderStroke(2.dp, MinTextPrimary),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MinTextPrimary)
+                            border = androidx.compose.foundation.BorderStroke(1.5.dp, currentAccent),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = currentAccent)
                         ) {
-                            Text("Выбрать фото", color = MinTextPrimary, fontWeight = FontWeight.Bold)
-                        }
-                        if (widgetBgPath != null) {
-                            OutlinedButton(
-                                onClick = {
-                                    AppHapticManager.playClick()
-                                    val origFile = java.io.File(wContext.filesDir, "widget_background_orig.png")
-                                    widgetEditorSource = if (origFile.exists()) origFile.absolutePath else widgetBgPath
-                                },
-                                border = androidx.compose.foundation.BorderStroke(1.5.dp, currentAccent),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = currentAccent)
-                            ) {
-                                Text("Обрезка и цветокор", color = currentAccent, fontWeight = FontWeight.SemiBold)
-                            }
+                            Text("Обрезка и цветокор", color = currentAccent, fontWeight = FontWeight.SemiBold)
                         }
                     }
                 }
@@ -1863,10 +1943,8 @@ fun MinCustomizationView(
                     onApply = { savedPath, b, c, s, w ->
                         widgetBgPath = savedPath
                         widgetBgEnabled = true
-                        widgetBgIsVideo = false
                         wPrefs.edit()
                             .putBoolean("widgetBgEnabled", true)
-                            .putBoolean("widgetBgIsVideo", false)
                             .putString("widgetBgImagePath", savedPath)
                             .putFloat("widgetBgBrightness", b)
                             .putFloat("widgetBgContrast", c)
@@ -2678,6 +2756,187 @@ fun MinCustomizationView(
                 color = MinTextSecondary,
                 lineHeight = 18.sp
             )
+
+                Spacer(modifier = Modifier.height(16.dp))
+                HorizontalDivider(color = MinBorder, thickness = 1.dp)
+                Spacer(modifier = Modifier.height(12.dp))
+
+                // Drag-and-drop Tab Ordering & Home Screen Picker
+                var orderedTabsState by remember {
+                    mutableStateOf(parseAppTabOrder(displayPrefs.getString("nav_tab_order", "schedule,marks,notes,profile")))
+                }
+                var homeTabIdState by remember {
+                    mutableStateOf(displayPrefs.getString("home_tab_id", "schedule") ?: "schedule")
+                }
+                var draggingTabId by remember { mutableStateOf<String?>(null) }
+                var dragOffsetY by remember { mutableFloatStateOf(0f) }
+                val rowHeightPx = with(androidx.compose.ui.platform.LocalDensity.current) { 58.dp.toPx() }
+
+                fun saveTabOrder(list: List<AppTab>) {
+                    orderedTabsState = list
+                    displayPrefs.edit().putString("nav_tab_order", list.joinToString(",") { it.id }).apply()
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text("Порядок экранов и дом", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MinTextSecondary)
+                    Text(
+                        "Сброс",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = currentAccent,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable {
+                                AppHapticManager.playClick()
+                                saveTabOrder(listOf(AppTab.Schedule, AppTab.Marks, AppTab.Notes, AppTab.Profile))
+                                homeTabIdState = AppTab.Schedule.id
+                                displayPrefs.edit().putString("home_tab_id", AppTab.Schedule.id).apply()
+                            }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    "Перетаскивайте за ☰ для порядка • нажмите домик для стартового экрана при запуске",
+                    fontSize = 12.5.sp,
+                    color = MinTextSecondary,
+                    lineHeight = 16.sp
+                )
+                Spacer(modifier = Modifier.height(10.dp))
+
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    orderedTabsState.forEachIndexed { idx, tab ->
+                        val isDragging = draggingTabId == tab.id
+                        val isHome = homeTabIdState == tab.id
+                        val tabIcon = when (tab) {
+                            AppTab.Schedule -> Icons.Outlined.DateRange
+                            AppTab.Marks -> Icons.Outlined.CheckCircle
+                            AppTab.Notes -> Icons.Outlined.Edit
+                            AppTab.Profile -> Icons.Outlined.Person
+                        }
+                        val homeFg = if (currentAccent.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
+
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(50.dp)
+                                .zIndex(if (isDragging) 10f else 0f)
+                                .graphicsLayer {
+                                    translationY = if (isDragging) dragOffsetY else 0f
+                                    scaleX = if (isDragging) 1.03f else 1f
+                                    scaleY = if (isDragging) 1.03f else 1f
+                                }
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(
+                                    if (isDragging) currentAccent.copy(alpha = 0.16f)
+                                    else MinTextPrimary.copy(alpha = if (isDarkTheme) 0.06f else 0.04f)
+                                )
+                                .border(
+                                    if (isDragging || isHome) 1.2.dp else 1.dp,
+                                    if (isDragging) currentAccent else if (isHome) currentAccent.copy(alpha = 0.5f) else MinBorder,
+                                    RoundedCornerShape(14.dp)
+                                )
+                                .padding(horizontal = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            // Drag handle
+                            Icon(
+                                imageVector = Icons.Outlined.DragHandle,
+                                contentDescription = "Перетащить",
+                                tint = if (isDragging) currentAccent else MinTextSecondary,
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .pointerInput(tab.id) {
+                                        detectDragGestures(
+                                            onDragStart = {
+                                                AppHapticManager.playTick()
+                                                draggingTabId = tab.id
+                                                dragOffsetY = 0f
+                                            },
+                                            onDragEnd = {
+                                                draggingTabId = null
+                                                dragOffsetY = 0f
+                                            },
+                                            onDragCancel = {
+                                                draggingTabId = null
+                                                dragOffsetY = 0f
+                                            },
+                                            onDrag = { change, dragAmount ->
+                                                change.consume()
+                                                dragOffsetY += dragAmount.y
+                                                val currentList = orderedTabsState
+                                                val curIdx = currentList.indexOfFirst { it.id == tab.id }
+                                                if (curIdx != -1) {
+                                                    if (dragOffsetY > rowHeightPx * 0.55f && curIdx < currentList.lastIndex) {
+                                                        val mutable = currentList.toMutableList()
+                                                        val item = mutable.removeAt(curIdx)
+                                                        mutable.add(curIdx + 1, item)
+                                                        saveTabOrder(mutable)
+                                                        dragOffsetY -= rowHeightPx
+                                                        AppHapticManager.playTick()
+                                                    } else if (dragOffsetY < -rowHeightPx * 0.55f && curIdx > 0) {
+                                                        val mutable = currentList.toMutableList()
+                                                        val item = mutable.removeAt(curIdx)
+                                                        mutable.add(curIdx - 1, item)
+                                                        saveTabOrder(mutable)
+                                                        dragOffsetY += rowHeightPx
+                                                        AppHapticManager.playTick()
+                                                    }
+                                                }
+                                            }
+                                        )
+                                    }
+                                    .padding(2.dp)
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(
+                                imageVector = tabIcon,
+                                contentDescription = null,
+                                tint = MinTextPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                            Spacer(modifier = Modifier.width(10.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    tab.title,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MinTextPrimary
+                                )
+                                if (isHome) {
+                                    Text("Домашний экран", fontSize = 11.sp, color = currentAccent, fontWeight = FontWeight.Medium)
+                                }
+                            }
+                            // Set as Home Screen button
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isHome) currentAccent else MinTextPrimary.copy(alpha = 0.08f))
+                                    .clickable {
+                                        AppHapticManager.playClick()
+                                        homeTabIdState = tab.id
+                                        displayPrefs.edit().putString("home_tab_id", tab.id).apply()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Home,
+                                    contentDescription = "Сделать домашним",
+                                    tint = if (isHome) homeFg else MinTextSecondary,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
 
                 Spacer(modifier = Modifier.height(16.dp))
                 HorizontalDivider(color = MinBorder, thickness = 1.dp)

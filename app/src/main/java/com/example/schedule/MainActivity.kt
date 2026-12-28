@@ -477,9 +477,32 @@ object AppHapticManager {
 
 
 @kotlin.OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+fun applyEdgeToEdgeWindow(window: android.view.Window) {
+    androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
+    window.statusBarColor = android.graphics.Color.TRANSPARENT
+    window.navigationBarColor = android.graphics.Color.TRANSPARENT
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.P) {
+        val attrs = window.attributes
+        val mode = if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+            android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+        } else {
+            android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+        }
+        if (attrs.layoutInDisplayCutoutMode != mode) {
+            attrs.layoutInDisplayCutoutMode = mode
+            window.attributes = attrs
+        }
+    }
+    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
+        window.isStatusBarContrastEnforced = false
+        window.isNavigationBarContrastEnforced = false
+    }
+}
+
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        applyEdgeToEdgeWindow(window)
         
         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.TIRAMISU) {
             if (androidx.core.content.ContextCompat.checkSelfPermission(this, android.Manifest.permission.POST_NOTIFICATIONS) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
@@ -1588,6 +1611,15 @@ fun MinimalistApp() {
     var customButtonTextColor by remember {
         mutableStateOf(sharedPreferences.getInt("custom_button_text_color", -1).let { if (it == -1) null else Color(it) })
     }
+    var customInputColorsEnabled by remember { mutableStateOf(sharedPreferences.getBoolean("custom_input_colors_enabled", false)) }
+    var customInputBgColor by remember {
+        mutableStateOf(sharedPreferences.getInt("custom_input_bg_color", -1).let { if (it == -1) null else Color(it) })
+    }
+    var customInputTextColor by remember {
+        mutableStateOf(sharedPreferences.getInt("custom_input_text_color", -1).let { if (it == -1) null else Color(it) })
+    }
+    var navTabOrderRaw by remember { mutableStateOf(sharedPreferences.getString("nav_tab_order", "schedule,marks,notes,profile") ?: "schedule,marks,notes,profile") }
+    var homeTabId by remember { mutableStateOf(sharedPreferences.getString("home_tab_id", "schedule") ?: "schedule") }
     var snowfallEnabled by remember { mutableStateOf(sharedPreferences.getBoolean("snowfall_enabled", false)) }
     var snowfallAmount by remember { mutableStateOf(sharedPreferences.getFloat("snowfall_amount", 60f)) }
     var snowfallSize by remember { mutableStateOf(sharedPreferences.getFloat("snowfall_size", 1.0f)) }
@@ -1622,6 +1654,11 @@ fun MinimalistApp() {
                 "custom_button_colors_enabled" -> customButtonColorsEnabled = sp.getBoolean("custom_button_colors_enabled", false)
                 "custom_button_bg_color" -> customButtonBgColor = sp.getInt("custom_button_bg_color", -1).let { if (it == -1) null else Color(it) }
                 "custom_button_text_color" -> customButtonTextColor = sp.getInt("custom_button_text_color", -1).let { if (it == -1) null else Color(it) }
+                "custom_input_colors_enabled" -> customInputColorsEnabled = sp.getBoolean("custom_input_colors_enabled", false)
+                "custom_input_bg_color" -> customInputBgColor = sp.getInt("custom_input_bg_color", -1).let { if (it == -1) null else Color(it) }
+                "custom_input_text_color" -> customInputTextColor = sp.getInt("custom_input_text_color", -1).let { if (it == -1) null else Color(it) }
+                "nav_tab_order" -> navTabOrderRaw = sp.getString("nav_tab_order", "schedule,marks,notes,profile") ?: "schedule,marks,notes,profile"
+                "home_tab_id" -> homeTabId = sp.getString("home_tab_id", "schedule") ?: "schedule"
                 "snowfall_enabled" -> snowfallEnabled = sp.getBoolean("snowfall_enabled", false)
                 "snowfall_amount" -> snowfallAmount = sp.getFloat("snowfall_amount", 60f)
                 "snowfall_size" -> snowfallSize = sp.getFloat("snowfall_size", 1.0f)
@@ -1725,9 +1762,7 @@ fun MinimalistApp() {
             }
             val window = (context as? android.app.Activity)?.window
             if (window != null) {
-                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
-                window.statusBarColor = android.graphics.Color.TRANSPARENT
-                window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                applyEdgeToEdgeWindow(window)
                 androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !effectiveIsDarkTheme
                 androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !effectiveIsDarkTheme
 
@@ -1743,29 +1778,43 @@ fun MinimalistApp() {
         else customPrimaryColor ?: if (effectiveIsDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue
 
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-    val items = listOf("Расписание", "Оценки", "Заметки", "Профиль")
-    val icons = listOf(Icons.Outlined.DateRange, Icons.Outlined.CheckCircle, Icons.Outlined.Edit, Icons.Outlined.Person)
-    
-    val pagerState = androidx.compose.foundation.pager.rememberPagerState(pageCount = { items.size })
+    val orderedTabs = remember(navTabOrderRaw) { parseAppTabOrder(navTabOrderRaw) }
+    val homeTab = remember(homeTabId) { findAppTabById(homeTabId) }
+    val homePageIndex = orderedTabs.indexOf(homeTab).coerceAtLeast(0)
+    val items = orderedTabs.map { it.title }
+    val icons = orderedTabs.map { tab ->
+        when (tab) {
+            AppTab.Schedule -> Icons.Outlined.DateRange
+            AppTab.Marks -> Icons.Outlined.CheckCircle
+            AppTab.Notes -> Icons.Outlined.Edit
+            AppTab.Profile -> Icons.Outlined.Person
+        }
+    }
+
+    val pagerState = androidx.compose.foundation.pager.rememberPagerState(
+        initialPage = homePageIndex,
+        pageCount = { orderedTabs.size }
+    )
     val coroutineScope = rememberCoroutineScope()
     val selectedItem = pagerState.currentPage
     var showCampusFinder by remember { mutableStateOf(false) }
     var showCustomization by remember { mutableStateOf(false) }
+    var activeProfileSubscreen by remember { mutableStateOf<(@Composable (onClose: () -> Unit) -> Unit)?>(null) }
 
     // Multi-level Back Navigation System:
-    // Level 1: If on Оценки (1), Заметки (2), or Профиль (3), return to Расписание (0)
-    // Level 0: Double-tap back on Schedule tab to exit cleanly
+    // Level 1: If not on home tab, return to home tab
+    // Level 0: Double-tap back on home tab to exit cleanly
     var lastBackPressTime by remember { mutableStateOf(0L) }
     androidx.activity.compose.BackHandler(enabled = true) {
-        if (pagerState.currentPage != 0) {
+        if (pagerState.currentPage != homePageIndex) {
             coroutineScope.launch {
                 if (transitionsEnabled) {
                     pagerState.animateScrollToPage(
-                        page = 0,
+                        page = homePageIndex,
                         animationSpec = tween((400 / transitionSpeedMultiplier).toInt())
                     )
                 } else {
-                    pagerState.scrollToPage(0)
+                    pagerState.scrollToPage(homePageIndex)
                 }
             }
         } else {
@@ -1963,7 +2012,7 @@ fun MinimalistApp() {
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceEvenly
                                     ) {
-                                        val labels = listOf("[SCH]", "[MRK]", "[NTS]", "[PRF]")
+                                        val labels = orderedTabs.map { it.technoLabel }
                                         items.forEachIndexed { index, _ ->
                                             val isSelected = selectedItem == index
                                             Box(
@@ -2117,11 +2166,11 @@ fun MinimalistApp() {
                             }
                         }
                     ) {
-                        when (page) {
-                            0 -> MinScheduleScreen(MinBg, actualBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, effectiveIsDarkTheme, selectedGroup, { selectedGroup = it }, selectedSubgroup, { selectedSubgroup = it; groupPrefs.edit().putInt("subgroup", it).apply() }, onOpenCampusFinder = { showCampusFinder = true })
-                            1 -> MinMarksScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, effectiveIsDarkTheme, onBack = {})
-                            2 -> MinNotesScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, selectedGroup = selectedGroup, isDarkTheme = effectiveIsDarkTheme)
-                            3 -> MinProfileScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, effectiveIsDarkTheme, MinAccent, particlesEnabled, particleSizeMultiplier, transitionsEnabled, transitionType, transitionSpeedMultiplier, fontFamily, textSizeMultiplier, bgMode, bgImageUri, bgBlur, bgDim, bgEmoji, customParticleColor, {
+                        when (orderedTabs.getOrElse(page) { AppTab.Schedule }) {
+                            AppTab.Schedule -> MinScheduleScreen(MinBg, actualBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, effectiveIsDarkTheme, selectedGroup, { selectedGroup = it }, selectedSubgroup, { selectedSubgroup = it; groupPrefs.edit().putInt("subgroup", it).apply() }, onOpenCampusFinder = { showCampusFinder = true })
+                            AppTab.Marks -> MinMarksScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, effectiveIsDarkTheme, onBack = {})
+                            AppTab.Notes -> MinNotesScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, selectedGroup = selectedGroup, isDarkTheme = effectiveIsDarkTheme)
+                            AppTab.Profile -> MinProfileScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, effectiveIsDarkTheme, MinAccent, particlesEnabled, particleSizeMultiplier, transitionsEnabled, transitionType, transitionSpeedMultiplier, fontFamily, textSizeMultiplier, bgMode, bgImageUri, bgBlur, bgDim, bgEmoji, customParticleColor, {
                                 if (systemDynamicThemeEnabled) {
                                     systemDynamicThemeEnabled = false
                                     sharedPreferences.edit().putBoolean("system_dynamic_theme_enabled", false).apply()
@@ -2157,7 +2206,8 @@ fun MinimalistApp() {
                                     styleType = StyleType.Minimal
                                 }
                             },
-                            onOpenCustomization = { showCustomization = true })
+                            onOpenCustomization = { showCustomization = true },
+                            onOpenProfileSubscreen = { content -> activeProfileSubscreen = content })
                         }
                     }
                 }
@@ -2224,12 +2274,9 @@ fun MinimalistApp() {
             AppleRadialMenu(
                 isOpen = showRadialMenu,
                 onDismiss = { showRadialMenu = false },
-                items = listOf(
-                    RadialNavMenuItem("Расписание", Icons.Outlined.DateRange, 0),
-                    RadialNavMenuItem("Оценки", Icons.Outlined.CheckCircle, 1),
-                    RadialNavMenuItem("Заметки", Icons.Outlined.Edit, 2),
-                    RadialNavMenuItem("Профиль", Icons.Outlined.Person, 3)
-                ),
+                items = orderedTabs.mapIndexed { idx, tab ->
+                    RadialNavMenuItem(tab.title, icons[idx], idx)
+                },
                 selectedIndex = pagerState.currentPage,
                 onSelectIndex = { index ->
                     if (index != pagerState.currentPage) {
@@ -2253,6 +2300,28 @@ fun MinimalistApp() {
                 accentColor = MinAccent,
                 touchPosition = radialTouchPosition
             )
+        }
+
+        if (activeProfileSubscreen != null) {
+            val subscreenSolidBg = if (MinBg == Color.Transparent) {
+                if (effectiveIsDarkTheme) Color(0xFF0E0F14) else Color(0xFFF6F6F9)
+            } else MinBg
+            androidx.activity.compose.BackHandler(onBack = { activeProfileSubscreen = null })
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .zIndex(185f)
+                    .background(subscreenSolidBg)
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                        onClick = {}
+                    )
+                    .statusBarsPadding()
+                    .navigationBarsPadding()
+            ) {
+                activeProfileSubscreen?.invoke { activeProfileSubscreen = null }
+            }
         }
 
         if (showCustomization) {
@@ -2381,10 +2450,23 @@ fun MinimalistApp() {
     } else {
         if (effectiveButtonBg.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
     }
+    val effectiveInputBg = if (customInputColorsEnabled && customInputBgColor != null) {
+        customInputBgColor!!
+    } else {
+        Color.Unspecified
+    }
+    val effectiveInputText = if (customInputColorsEnabled && customInputTextColor != null) {
+        customInputTextColor!!
+    } else if (effectiveInputBg != Color.Unspecified) {
+        if (effectiveInputBg.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
+    } else {
+        Color.Unspecified
+    }
 
     CompositionLocalProvider(
         LocalStyleType provides styleType,
         LocalAppButtonColors provides AppButtonColorConfig(effectiveButtonBg, effectiveButtonText),
+        LocalAppInputColors provides AppInputColorConfig(effectiveInputBg, effectiveInputText),
         androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density = currentDensity.density, fontScale = currentDensity.fontScale * textSizeMultiplier),
         androidx.compose.material3.LocalTextStyle provides androidx.compose.material3.LocalTextStyle.current.copy(fontFamily = activeFontFamily)
     ) {
@@ -2582,125 +2664,270 @@ fun ColorPickerDialog(
     onColorSelected: (Color) -> Unit,
     onDismiss: () -> Unit
 ) {
-    var hue by remember { mutableStateOf(0f) }
-    var saturation by remember { mutableStateOf(1f) }
-    var value by remember { mutableStateOf(1f) }
-
-    LaunchedEffect(initialColor) {
-        val hsv = FloatArray(3)
-        android.graphics.Color.colorToHSV(initialColor.toArgb(), hsv)
-        hue = hsv[0]
-        saturation = hsv[1]
-        value = hsv[2]
+    val initHsv = remember(initialColor) {
+        FloatArray(3).also { android.graphics.Color.colorToHSV(initialColor.toArgb(), it) }
     }
+    var hue by remember { mutableStateOf(initHsv[0]) }
+    var saturation by remember { mutableStateOf(initHsv[1]) }
+    var value by remember { mutableStateOf(initHsv[2]) }
 
     val currentColor = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, saturation, value)))
+    var hexInput by remember { mutableStateOf(String.format("%06X", currentColor.toArgb() and 0xFFFFFF)) }
+    var isEditingHex by remember { mutableStateOf(false) }
+
+    LaunchedEffect(hue, saturation, value) {
+        if (!isEditingHex) {
+            hexInput = String.format("%06X", currentColor.toArgb() and 0xFFFFFF)
+        }
+    }
+
+    val quickSwatches = remember {
+        listOf(
+            Color(0xFF0E0F14),
+            Color(0xFF1C1D24),
+            Color(0xFF3A3D4A),
+            Color(0xFFFFFFFF),
+            Color(0xFF2997FF),
+            Color(0xFF30D158),
+            Color(0xFFFF9F0A),
+            Color(0xFFFF453A)
+        )
+    }
 
     Dialog(onDismissRequest = onDismiss) {
-        Box(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .background(Color(0xFF222222), RoundedCornerShape(16.dp))
-                .padding(24.dp)
+                .clip(RoundedCornerShape(22.dp))
+                .background(Color(0xFF1A1C24))
+                .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+            // Header with live swatch & HEX preview
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Box(
                     modifier = Modifier
-                        .size(80.dp)
-                        .clip(CircleShape)
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(currentColor)
-                        .border(3.dp, Color.White.copy(alpha = 0.3f), CircleShape)
+                        .border(1.5.dp, Color.White.copy(alpha = 0.28f), RoundedCornerShape(12.dp))
                 )
-                Spacer(modifier = Modifier.height(24.dp))
-
-                Canvas(modifier = Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(8.dp)).pointerInput(Unit) {
-                    detectDragGestures { change, _ ->
-                        val x = change.position.x.coerceIn(0f, size.width.toFloat())
-                        hue = (x / size.width.toFloat()) * 360f
-                    }
-                }.pointerInput(Unit) {
-                    detectTapGestures { offset ->
-                        val x = offset.x.coerceIn(0f, size.width.toFloat())
-                        hue = (x / size.width.toFloat()) * 360f
-                    }
-                }) {
-                    val brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
-                        colors = listOf(Color.Red, Color.Yellow, Color.Green, Color.Cyan, Color.Blue, Color.Magenta, Color.Red)
-                    )
-                    drawRect(brush)
-                    
-                    val x = (hue / 360f) * size.width
-                    drawLine(
-                        color = Color.White,
-                        start = androidx.compose.ui.geometry.Offset(x, 0f),
-                        end = androidx.compose.ui.geometry.Offset(x, size.height),
-                        strokeWidth = 4.dp.toPx()
-                    )
-                    drawLine(
-                        color = Color.Black,
-                        start = androidx.compose.ui.geometry.Offset(x, 0f),
-                        end = androidx.compose.ui.geometry.Offset(x, size.height),
-                        strokeWidth = 1.dp.toPx()
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Выбор цвета", fontSize = 17.sp, fontWeight = FontWeight.SemiBold, color = Color.White)
+                    Text(
+                        "#${String.format("%06X", currentColor.toArgb() and 0xFFFFFF)}",
+                        fontSize = 12.5.sp,
+                        color = Color(0xFF9EA2B0),
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
                     )
                 }
+            }
 
-                Spacer(modifier = Modifier.height(24.dp))
-                Canvas(modifier = Modifier.fillMaxWidth().height(48.dp).clip(RoundedCornerShape(8.dp)).pointerInput(Unit) {
-                    detectDragGestures { change, _ ->
-                        val x = change.position.x.coerceIn(0f, size.width.toFloat())
-                        val fraction = x / size.width.toFloat()
-                        if (fraction <= 0.5f) {
-                            value = fraction * 2f
-                            saturation = 1f
-                        } else {
-                            value = 1f
-                            saturation = 1f - (fraction - 0.5f) * 2f
+            // 2D Saturation / Value Color Square
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(200.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                    .pointerInput(Unit) {
+                        detectTapGestures { offset ->
+                            isEditingHex = false
+                            saturation = (offset.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            value = (1f - offset.y / size.height.toFloat()).coerceIn(0f, 1f)
                         }
                     }
-                }.pointerInput(Unit) {
-                    detectTapGestures { offset ->
-                        val x = offset.x.coerceIn(0f, size.width.toFloat())
-                        val fraction = x / size.width.toFloat()
-                        if (fraction <= 0.5f) {
-                            value = fraction * 2f
-                            saturation = 1f
-                        } else {
-                            value = 1f
-                            saturation = 1f - (fraction - 0.5f) * 2f
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, _ ->
+                            change.consume()
+                            isEditingHex = false
+                            saturation = (change.position.x / size.width.toFloat()).coerceIn(0f, 1f)
+                            value = (1f - change.position.y / size.height.toFloat()).coerceIn(0f, 1f)
                         }
                     }
-                }) {
-                    val pureColor = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 1f)))
-                    val brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
-                        colors = listOf(Color.Black, pureColor, Color.White)
+            ) {
+                val pureHue = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 1f)))
+                drawRect(
+                    brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                        colors = listOf(Color.White, pureHue)
                     )
-                    drawRect(brush)
-                    
-                    val fraction = if (saturation >= 0.99f) value / 2f else 0.5f + (1f - saturation) / 2f
-                    val x = fraction * size.width
-                    drawLine(
-                        color = Color.White,
-                        start = androidx.compose.ui.geometry.Offset(x, 0f),
-                        end = androidx.compose.ui.geometry.Offset(x, size.height),
-                        strokeWidth = 4.dp.toPx()
+                )
+                drawRect(
+                    brush = androidx.compose.ui.graphics.Brush.verticalGradient(
+                        colors = listOf(Color.Transparent, Color.Black)
                     )
-                    drawLine(
-                        color = Color.Black,
-                        start = androidx.compose.ui.geometry.Offset(x, 0f),
-                        end = androidx.compose.ui.geometry.Offset(x, size.height),
-                        strokeWidth = 1.dp.toPx()
-                    )
-                }
+                )
+                val cx = saturation.coerceIn(0f, 1f) * size.width
+                val cy = (1f - value.coerceIn(0f, 1f)) * size.height
+                drawCircle(
+                    color = Color.Black.copy(alpha = 0.55f),
+                    radius = 11.dp.toPx(),
+                    center = androidx.compose.ui.geometry.Offset(cx, cy),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 3.dp.toPx())
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = 9.dp.toPx(),
+                    center = androidx.compose.ui.geometry.Offset(cx, cy),
+                    style = androidx.compose.ui.graphics.drawscope.Stroke(width = 2.5.dp.toPx())
+                )
+            }
 
-                Spacer(modifier = Modifier.height(32.dp))
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                    Text("ОТМЕНА", color = Color.White, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(8.dp)).clickable { onDismiss() }.padding(12.dp))
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Text("ВЫБРАТЬ", color = Color.Black, fontSize = 16.sp, fontWeight = FontWeight.Bold, modifier = Modifier.clip(RoundedCornerShape(8.dp)).background(Color.White).clickable {
-                        onColorSelected(currentColor)
-                        onDismiss()
-                    }.padding(horizontal = 16.dp, vertical = 12.dp))
+            // Hue Spectrum Bar
+            Canvas(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(28.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(14.dp))
+                    .pointerInput(Unit) {
+                        detectTapGestures { offset ->
+                            isEditingHex = false
+                            hue = ((offset.x / size.width.toFloat()).coerceIn(0f, 1f)) * 360f
+                        }
+                    }
+                    .pointerInput(Unit) {
+                        detectDragGestures { change, _ ->
+                            change.consume()
+                            isEditingHex = false
+                            hue = ((change.position.x / size.width.toFloat()).coerceIn(0f, 1f)) * 360f
+                        }
+                    }
+            ) {
+                drawRect(
+                    brush = androidx.compose.ui.graphics.Brush.horizontalGradient(
+                        colors = listOf(
+                            Color(0xFFFF0000),
+                            Color(0xFFFFFF00),
+                            Color(0xFF00FF00),
+                            Color(0xFF00FFFF),
+                            Color(0xFF0000FF),
+                            Color(0xFFFF00FF),
+                            Color(0xFFFF0000)
+                        )
+                    )
+                )
+                val x = (hue / 360f).coerceIn(0f, 1f) * size.width
+                val cy = size.height / 2f
+                drawCircle(
+                    color = Color.Black.copy(alpha = 0.45f),
+                    radius = 12.dp.toPx(),
+                    center = androidx.compose.ui.geometry.Offset(x, cy)
+                )
+                drawCircle(
+                    color = Color.White,
+                    radius = 10.dp.toPx(),
+                    center = androidx.compose.ui.geometry.Offset(x, cy)
+                )
+                drawCircle(
+                    color = Color(android.graphics.Color.HSVToColor(floatArrayOf(hue, 1f, 1f))),
+                    radius = 6.5.dp.toPx(),
+                    center = androidx.compose.ui.geometry.Offset(x, cy)
+                )
+            }
+
+            // HEX input field (#RRGGBB)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF252834))
+                    .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
+                    .padding(horizontal = 12.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("HEX", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF8E93A4))
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("#", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = Color(0xFF9EA2B0))
+                Spacer(modifier = Modifier.width(4.dp))
+                androidx.compose.foundation.text.BasicTextField(
+                    value = hexInput,
+                    onValueChange = { raw ->
+                        val cleaned = raw.uppercase().filter { it in '0'..'9' || it in 'A'..'F' }.take(6)
+                        isEditingHex = true
+                        hexInput = cleaned
+                        if (cleaned.length == 6) {
+                            try {
+                                val parsed = android.graphics.Color.parseColor("#$cleaned")
+                                val hsv = FloatArray(3)
+                                android.graphics.Color.colorToHSV(parsed, hsv)
+                                hue = hsv[0]
+                                saturation = hsv[1]
+                                value = hsv[2]
+                            } catch (_: Throwable) {}
+                        }
+                    },
+                    singleLine = true,
+                    textStyle = androidx.compose.ui.text.TextStyle(
+                        color = Color.White,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        fontFamily = androidx.compose.ui.text.font.FontFamily.Monospace
+                    ),
+                    cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            // Quick preset swatches
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                quickSwatches.forEach { sw ->
+                    Box(
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(CircleShape)
+                            .background(sw)
+                            .border(1.dp, Color.White.copy(alpha = 0.25f), CircleShape)
+                            .clickable {
+                                AppHapticManager.playTick()
+                                isEditingHex = false
+                                val hsv = FloatArray(3)
+                                android.graphics.Color.colorToHSV(sw.toArgb(), hsv)
+                                hue = hsv[0]
+                                saturation = hsv[1]
+                                value = hsv[2]
+                            }
+                    )
                 }
+            }
+
+            // Action buttons
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
+                Text(
+                    "Отмена",
+                    color = Color(0xFFB5B8C4),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .clickable { onDismiss() }
+                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text(
+                    "Выбрать",
+                    color = Color(0xFF14151A),
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(Color.White)
+                        .clickable {
+                            AppHapticManager.playClick()
+                            onColorSelected(currentColor)
+                            onDismiss()
+                        }
+                        .padding(horizontal = 18.dp, vertical = 10.dp)
+                )
             }
         }
     }
@@ -2988,9 +3215,7 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
             }
             val window = (contextActivity as? android.app.Activity)?.window
             if (window != null) {
-                androidx.core.view.WindowCompat.setDecorFitsSystemWindows(window, false)
-                window.statusBarColor = android.graphics.Color.TRANSPARENT
-                window.navigationBarColor = android.graphics.Color.TRANSPARENT
+                applyEdgeToEdgeWindow(window)
                 androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = !isDarkTheme
                 androidx.core.view.WindowCompat.getInsetsController(window, view).isAppearanceLightNavigationBars = !isDarkTheme
             }
@@ -3029,19 +3254,23 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
             )
             Spacer(modifier = Modifier.height(36.dp))
 
+            val loginInputColors = LocalAppInputColors.current
+            val loginFieldBg = if (loginInputColors.containerColor != Color.Unspecified) loginInputColors.containerColor else if (isDarkTheme) AppleTokens.Tile2 else AppleTokens.CanvasWhite
+            val loginFieldText = if (loginInputColors.textColor != Color.Unspecified) loginInputColors.textColor else if (isDarkTheme) AppleTokens.BodyOnDark else AppleTokens.Ink
+
             OutlinedTextField(
                 value = gradebookNumber,
                 onValueChange = { gradebookNumber = it },
                 label = { Text("Номер зачетки", style = AppleTypography.caption()) },
                 modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                textStyle = AppleTypography.bodyStrong().copy(fontSize = 18.sp, color = if (isDarkTheme) AppleTokens.BodyOnDark else AppleTokens.Ink),
+                textStyle = AppleTypography.bodyStrong().copy(fontSize = 18.sp, color = loginFieldText),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = if (isDarkTheme) AppleTokens.BodyOnDark else AppleTokens.Ink,
-                    unfocusedTextColor = if (isDarkTheme) AppleTokens.BodyOnDark else AppleTokens.Ink,
+                    focusedTextColor = loginFieldText,
+                    unfocusedTextColor = loginFieldText,
                     focusedBorderColor = if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue,
                     unfocusedBorderColor = if (isDarkTheme) AppleTokens.HairlineDark else AppleTokens.HairlineLight,
-                    focusedContainerColor = if (isDarkTheme) AppleTokens.Tile2 else AppleTokens.CanvasWhite,
-                    unfocusedContainerColor = if (isDarkTheme) AppleTokens.Tile2 else AppleTokens.CanvasWhite,
+                    focusedContainerColor = loginFieldBg,
+                    unfocusedContainerColor = loginFieldBg,
                     focusedLabelColor = if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue,
                     unfocusedLabelColor = if (isDarkTheme) AppleTokens.InkSecondary else AppleTokens.InkMuted48
                 ),
@@ -3065,14 +3294,14 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
                         androidx.compose.material3.Icon(icon, contentDescription = null, tint = if (isDarkTheme) AppleTokens.InkSecondary else AppleTokens.InkMuted48)
                     }
                 },
-                textStyle = AppleTypography.bodyStrong().copy(fontSize = 18.sp, color = if (isDarkTheme) AppleTokens.BodyOnDark else AppleTokens.Ink),
+                textStyle = AppleTypography.bodyStrong().copy(fontSize = 18.sp, color = loginFieldText),
                 colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = if (isDarkTheme) AppleTokens.BodyOnDark else AppleTokens.Ink,
-                    unfocusedTextColor = if (isDarkTheme) AppleTokens.BodyOnDark else AppleTokens.Ink,
+                    focusedTextColor = loginFieldText,
+                    unfocusedTextColor = loginFieldText,
                     focusedBorderColor = if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue,
                     unfocusedBorderColor = if (isDarkTheme) AppleTokens.HairlineDark else AppleTokens.HairlineLight,
-                    focusedContainerColor = if (isDarkTheme) AppleTokens.Tile2 else AppleTokens.CanvasWhite,
-                    unfocusedContainerColor = if (isDarkTheme) AppleTokens.Tile2 else AppleTokens.CanvasWhite,
+                    focusedContainerColor = loginFieldBg,
+                    unfocusedContainerColor = loginFieldBg,
                     focusedLabelColor = if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue,
                     unfocusedLabelColor = if (isDarkTheme) AppleTokens.InkSecondary else AppleTokens.InkMuted48
                 ),

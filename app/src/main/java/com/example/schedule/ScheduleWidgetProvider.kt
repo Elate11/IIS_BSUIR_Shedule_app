@@ -76,28 +76,11 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                 val isTechno = prefs.getString("styleType", "Minimal") == "Techno"
 
                 val widgetBgEnabled = prefs.getBoolean("widgetBgEnabled", false)
-                val widgetBgIsVideo = prefs.getBoolean("widgetBgIsVideo", false)
-                val widgetVideoIntervalMs = prefs.getInt("widgetVideoIntervalMs", 180).coerceIn(90, 500)
                 val widgetBgPath = prefs.getString("widgetBgImagePath", null)?.substringBefore("?")
                 val widgetBgDim = prefs.getFloat("widgetBgDim", 0.35f)
                 val widgetBgFile = widgetBgPath?.let { java.io.File(it) }?.takeIf { it.exists() }
-                val widgetVideoFrameIds = intArrayOf(
-                    R.id.widget_vf_0, R.id.widget_vf_1, R.id.widget_vf_2, R.id.widget_vf_3,
-                    R.id.widget_vf_4, R.id.widget_vf_5, R.id.widget_vf_6, R.id.widget_vf_7
-                )
-                val widgetVideoBitmaps: List<android.graphics.Bitmap> = if (widgetBgEnabled && widgetBgIsVideo) {
-                    (0 until 8).mapNotNull { idx ->
-                        val f = java.io.File(appContext.filesDir, "widget_video_frame_$idx.jpg")
-                        if (!f.exists()) null else try {
-                            val opts = android.graphics.BitmapFactory.Options().apply {
-                                inPreferredConfig = android.graphics.Bitmap.Config.RGB_565
-                            }
-                            android.graphics.BitmapFactory.decodeFile(f.absolutePath, opts)
-                        } catch (_: Throwable) { null }
-                    }
-                } else emptyList()
 
-                val widgetBgBitmap = if (widgetBgEnabled && !widgetBgIsVideo && widgetBgFile != null) {
+                val widgetBgBitmap = if (widgetBgEnabled && widgetBgFile != null) {
                     try {
                         val opts = android.graphics.BitmapFactory.Options().apply { inJustDecodeBounds = true }
                         android.graphics.BitmapFactory.decodeFile(widgetBgFile.absolutePath, opts)
@@ -198,23 +181,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
 
                 for (widgetId in ids) {
                     val views = RemoteViews(appContext.packageName, R.layout.widget_schedule)
-                    if (widgetVideoBitmaps.isNotEmpty()) {
-                        views.setViewVisibility(R.id.widget_bg_image, View.GONE)
-                        views.setViewVisibility(R.id.widget_bg_video_flipper, View.VISIBLE)
-                        views.setInt(R.id.widget_bg_video_flipper, "setFlipInterval", widgetVideoIntervalMs)
-                        for (i in widgetVideoFrameIds.indices) {
-                            val bmp = widgetVideoBitmaps[i % widgetVideoBitmaps.size]
-                            views.setImageViewBitmap(widgetVideoFrameIds[i], bmp)
-                        }
-                        val dimAlpha = (widgetBgDim.coerceIn(0f, 0.9f) * 255).toInt()
-                        if (dimAlpha > 0) {
-                            views.setInt(R.id.widget_bg_dim, "setBackgroundColor", Color.argb(dimAlpha, 0, 0, 0))
-                            views.setViewVisibility(R.id.widget_bg_dim, View.VISIBLE)
-                        } else {
-                            views.setViewVisibility(R.id.widget_bg_dim, View.GONE)
-                        }
-                    } else if (widgetBgBitmap != null) {
-                        views.setViewVisibility(R.id.widget_bg_video_flipper, View.GONE)
+                    if (widgetBgBitmap != null) {
                         views.setImageViewBitmap(R.id.widget_bg_image, widgetBgBitmap)
                         views.setViewVisibility(R.id.widget_bg_image, View.VISIBLE)
                         val dimAlpha = (widgetBgDim.coerceIn(0f, 0.9f) * 255).toInt()
@@ -227,7 +194,6 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                     } else {
                         views.setInt(R.id.widget_root, "setBackgroundColor", bgColor)
                         views.setViewVisibility(R.id.widget_bg_image, View.GONE)
-                        views.setViewVisibility(R.id.widget_bg_video_flipper, View.GONE)
                         views.setViewVisibility(R.id.widget_bg_dim, View.GONE)
                     }
 
@@ -324,21 +290,7 @@ class ScheduleWidgetProvider : AppWidgetProvider() {
                         views.setViewVisibility(R.id.widget_list_view, View.VISIBLE)
                     }
 
-                    try {
-                        manager.updateAppWidget(widgetId, views)
-                    } catch (_: Throwable) {
-                        // Graceful fallback to single poster frame if a launcher enforces stricter RemoteViews IPC cap
-                        val poster = java.io.File(appContext.filesDir, "widget_video_poster.jpg")
-                        if (poster.exists()) {
-                            val fallbackBmp = android.graphics.BitmapFactory.decodeFile(poster.absolutePath)
-                            if (fallbackBmp != null) {
-                                views.setViewVisibility(R.id.widget_bg_video_flipper, View.GONE)
-                                views.setImageViewBitmap(R.id.widget_bg_image, fallbackBmp)
-                                views.setViewVisibility(R.id.widget_bg_image, View.VISIBLE)
-                                manager.updateAppWidget(widgetId, views)
-                            }
-                        }
-                    }
+                    manager.updateAppWidget(widgetId, views)
                     manager.notifyAppWidgetViewDataChanged(widgetId, R.id.widget_list_view)
                 }
             }

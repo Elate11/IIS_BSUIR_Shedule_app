@@ -2719,11 +2719,12 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
         if (isSignatureFullscreen) {
             androidx.compose.ui.window.Dialog(
                 onDismissRequest = { isSignatureFullscreen = false },
-                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+                properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
             ) {
                 val dialogWindowProvider = androidx.compose.ui.platform.LocalView.current.parent as? androidx.compose.ui.window.DialogWindowProvider
                 LaunchedEffect(dialogWindowProvider) {
                     dialogWindowProvider?.window?.let { window ->
+                        applyEdgeToEdgeWindow(window)
                         if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.S) {
                             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_BLUR_BEHIND)
                             window.attributes = window.attributes.apply {
@@ -2732,10 +2733,13 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
                         }
                     }
                 }
+                val sigBg = if (MinBg == Color.Transparent) (if (isDarkTheme) Color(0xFF0E0F14) else Color(0xFFF6F6F9)) else MinBg
                 androidx.compose.foundation.layout.Box(
                     modifier = androidx.compose.ui.Modifier
                         .fillMaxSize()
-                        .background(MinBg.copy(alpha = 0.94f))
+                        .background(sigBg)
+                        .statusBarsPadding()
+                        .navigationBarsPadding()
                 ) {
                     androidx.compose.foundation.layout.Column(
                         modifier = androidx.compose.ui.Modifier

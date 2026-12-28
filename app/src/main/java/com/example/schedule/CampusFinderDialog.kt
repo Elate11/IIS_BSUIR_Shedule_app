@@ -55,7 +55,11 @@ private data class RoomRecord(
     val floor: String,
     val slotsToday: List<RoomSlot>,
     val activeSlot: RoomSlot?,
-    val nextSlot: RoomSlot?
+    val nextSlot: RoomSlot?,
+    val typeAbbrev: String = "",
+    val typeName: String = "",
+    val capacity: Int? = null,
+    val department: String = ""
 )
 
 private data class BsuirBuildingInfo(
@@ -171,6 +175,10 @@ fun CampusFinderScreen(
         scope.launch {
             scanningRooms = true
             val built = withContext(Dispatchers.IO) {
+                BsuirApi.initCache(context)
+                val allAuditoriesApi = BsuirApi.getCachedAllAuditories().ifEmpty {
+                    BsuirApi.getAllAuditories()
+                }
                 val gson = Gson()
                 val cacheDir = File(context.applicationContext.filesDir, "bsuir_schedule_cache")
                 val files = cacheDir.listFiles { f ->
@@ -223,19 +231,39 @@ fun CampusFinderScreen(
                     }
                 }
 
-                slotsByRoom.entries.map { (aud, slots) ->
+                // Merge all official BSUIR auditories from /api/v1/auditories with local schedule slots
+                val metaByRoom = LinkedHashMap<String, BsuirAuditoryDto>()
+                for (dto in allAuditoriesApi) {
+                    val key = dto.displayName
+                    if (key.isNotBlank() && !metaByRoom.containsKey(key)) {
+                        metaByRoom[key] = dto
+                    }
+                }
+
+                val allKeys = LinkedHashSet<String>()
+                allKeys.addAll(slotsByRoom.keys)
+                allKeys.addAll(metaByRoom.keys)
+
+                allKeys.map { aud ->
+                    val dto = metaByRoom[aud]
+                    val slots = slotsByRoom[aud] ?: emptyList()
                     val sorted = slots.sortedBy { it.startMin }
                     val active = sorted.firstOrNull { nowMin in it.startMin until it.endMin }
                     val next = sorted.firstOrNull { it.startMin > nowMin }
+                    val bKey = dto?.buildingDigit?.takeIf { it.isNotBlank() } ?: parseBuildingKey(aud)
                     RoomRecord(
                         auditory = aud,
-                        buildingKey = parseBuildingKey(aud),
+                        buildingKey = bKey,
                         floor = parseFloor(aud),
                         slotsToday = sorted,
                         activeSlot = active,
-                        nextSlot = next
+                        nextSlot = next,
+                        typeAbbrev = dto?.auditoryType?.abbrev.orEmpty(),
+                        typeName = dto?.auditoryType?.name.orEmpty(),
+                        capacity = dto?.capacity,
+                        department = dto?.department?.abbrev.orEmpty()
                     )
-                }.sortedWith(compareBy<RoomRecord> { it.buildingKey }.thenBy { it.auditory })
+                }.sortedWith(compareBy<RoomRecord> { it.buildingKey.ifBlank { "99" } }.thenBy { it.auditory })
             }
             rooms = built
             scanningRooms = false
@@ -522,19 +550,28 @@ fun CampusFinderScreen(
 
                     val filtered = remember(teachers, teacherQuery) {
                         val q = teacherQuery.trim()
-                        if (q.isBlank()) teachers.take(40) else {
+                        if (q.isBlank()) teachers else {
                             teachers.filter {
                                 it.fullName.contains(q, ignoreCase = true) ||
-                                    (it.fio?.contains(q, ignoreCase = true) == true)
-                            }.take(60)
+                                    (it.fio?.contains(q, ignoreCase = true) == true) ||
+                                    (it.academicDepartment?.any { d -> d.contains(q, ignoreCase = true) } == true)
+                            }
                         }
                     }
+
+                    Text(
+                        "Всего преподавателей · ${filtered.size}",
+                        fontSize = 12.5.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = MinTextSecondary,
+                        modifier = Modifier.padding(horizontal = 20.dp, vertical = 4.dp)
+                    )
 
                     LazyColumn(
                         modifier = Modifier.fillMaxSize(),
                         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 4.dp)
                     ) {
-                        items(filtered, key = { it.urlId ?: it.fullName }) { emp ->
+                        items(filtered, key = { it.urlId ?: "${it.id}_${it.fullName}" }) { emp ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -598,13 +635,22 @@ fun CampusFinderScreen(
                                     .padding(16.dp)
                             ) {
                                 Text(
-                                    listOfNotNull(bInfo?.label, room.floor.takeIf { it.isNotBlank() }).joinToString(" · ").ifBlank { "Аудитория БГУИР" },
+                                    listOfNotNull(
+                                        bInfo?.label,
+                                        room.floor.takeIf { it.isNotBlank() },
+                                        room.typeName.takeIf { it.isNotBlank() },
+                                        room.capacity?.let { "$it мест" }
+                                    ).joinToString(" · ").ifBlank { "Аудитория БГУИР" },
                                     fontSize = 13.sp,
                                     color = MinTextSecondary
                                 )
                                 if (bInfo != null) {
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(bInfo.address, fontSize = 15.sp, fontWeight = FontWeight.Medium, color = MinTextPrimary)
+                                }
+                                if (room.department.isNotBlank()) {
+                                    Spacer(modifier = Modifier.height(2.dp))
+                                    Text(room.department, fontSize = 13.sp, color = MinTextSecondary)
                                 }
                             }
                         }
@@ -849,7 +895,8 @@ fun CampusFinderScreen(
                                                 )
                                                 Spacer(modifier = Modifier.height(2.dp))
                                                 Text(
-                                                    text = r.nextSlot?.let { "до ${it.start}" } ?: "весь день",
+                                                    text = r.nextSlot?.let { "до ${it.start}" }
+                                                        ?: r.typeAbbrev.ifBlank { r.floor.ifBlank { "свободна" } },
                                                     fontSize = 11.5.sp,
                                                     color = MinTextSecondary,
                                                     maxLines = 1
@@ -920,27 +967,32 @@ private fun MinimalSearchBar(
     textSecondary: Color,
     modifier: Modifier = Modifier
 ) {
+    val customInput = LocalAppInputColors.current
+    val resolvedBg = if (customInput.containerColor != Color.Unspecified) customInput.containerColor else bg
+    val resolvedText = if (customInput.textColor != Color.Unspecified) customInput.textColor else textPrimary
+    val resolvedSecondary = if (customInput.textColor != Color.Unspecified) customInput.textColor.copy(alpha = 0.62f) else textSecondary
+
     Row(
         modifier = modifier
             .fillMaxWidth()
             .height(44.dp)
             .clip(RoundedCornerShape(14.dp))
-            .background(bg)
+            .background(resolvedBg)
             .padding(horizontal = 14.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Icon(Icons.Outlined.Search, contentDescription = null, tint = textSecondary, modifier = Modifier.size(18.dp))
+        Icon(Icons.Outlined.Search, contentDescription = null, tint = resolvedSecondary, modifier = Modifier.size(18.dp))
         Spacer(modifier = Modifier.width(8.dp))
         Box(modifier = Modifier.weight(1f), contentAlignment = Alignment.CenterStart) {
             if (query.isEmpty()) {
-                Text(placeholder, fontSize = 15.sp, color = textSecondary)
+                Text(placeholder, fontSize = 15.sp, color = resolvedSecondary)
             }
             BasicTextField(
                 value = query,
                 onValueChange = onQueryChange,
                 singleLine = true,
-                textStyle = TextStyle(fontSize = 15.sp, color = textPrimary),
-                cursorBrush = SolidColor(textPrimary),
+                textStyle = TextStyle(fontSize = 15.sp, color = resolvedText),
+                cursorBrush = SolidColor(resolvedText),
                 modifier = Modifier.fillMaxWidth()
             )
         }
@@ -948,7 +1000,7 @@ private fun MinimalSearchBar(
             Icon(
                 Icons.Outlined.Close,
                 contentDescription = "Очистить",
-                tint = textSecondary,
+                tint = resolvedSecondary,
                 modifier = Modifier
                     .size(18.dp)
                     .clickable { onQueryChange("") }

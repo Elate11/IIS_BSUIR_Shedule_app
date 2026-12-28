@@ -69,6 +69,34 @@ data class AppButtonColorConfig(
 
 val LocalAppButtonColors = compositionLocalOf { AppButtonColorConfig() }
 
+data class AppInputColorConfig(
+    val containerColor: Color = Color.Unspecified,
+    val textColor: Color = Color.Unspecified
+)
+
+val LocalAppInputColors = compositionLocalOf { AppInputColorConfig() }
+
+enum class AppTab(val id: String, val title: String, val technoLabel: String) {
+    Schedule("schedule", "Расписание", "[SCH]"),
+    Marks("marks", "Оценки", "[MRK]"),
+    Notes("notes", "Заметки", "[NTS]"),
+    Profile("profile", "Профиль", "[PRF]")
+}
+
+fun parseAppTabOrder(raw: String?): List<AppTab> {
+    val defaultOrder = listOf(AppTab.Schedule, AppTab.Marks, AppTab.Notes, AppTab.Profile)
+    if (raw.isNullOrBlank()) return defaultOrder
+    val parsed = raw.split(",")
+        .mapNotNull { id -> AppTab.entries.firstOrNull { it.id == id.trim() } }
+        .distinct()
+    val missing = defaultOrder.filterNot { it in parsed }
+    return parsed + missing
+}
+
+fun findAppTabById(id: String?): AppTab {
+    return AppTab.entries.firstOrNull { it.id == id } ?: AppTab.Schedule
+}
+
 object AppleTokens {
     // Brand & Interactive Accent
     val ActionBlue = Color(0xFF0066CC)         // {colors.primary} #0066cc
@@ -499,12 +527,17 @@ fun AppleSearchInput(
     val iconColor = inputIconColor ?: if (isDarkTheme) AppleTokens.BodyMutedDark else AppleTokens.InkSecondary
     val activeCursorColor = cursorColor ?: if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue
 
+    val customInput = LocalAppInputColors.current
+    val resolvedBg = if (customInput.containerColor != Color.Unspecified) customInput.containerColor else bgColor
+    val resolvedText = if (customInput.textColor != Color.Unspecified) customInput.textColor else textColor
+    val resolvedIcon = if (customInput.textColor != Color.Unspecified) customInput.textColor.copy(alpha = 0.65f) else iconColor
+
     Box(
         modifier = modifier
             .fillMaxWidth()
             .height(44.dp)
             .clip(RoundedCornerShape(AppleTokens.RadiusPill))
-            .background(bgColor)
+            .background(resolvedBg)
             .border(1.dp, borderColor, RoundedCornerShape(AppleTokens.RadiusPill))
             .padding(horizontal = 16.dp),
         contentAlignment = Alignment.CenterStart
@@ -516,7 +549,7 @@ fun AppleSearchInput(
             Icon(
                 imageVector = Icons.Outlined.Search,
                 contentDescription = null,
-                tint = iconColor,
+                tint = resolvedIcon,
                 modifier = Modifier.size(17.dp)
             )
             Spacer(modifier = Modifier.width(10.dp))
@@ -525,14 +558,14 @@ fun AppleSearchInput(
                     Text(
                         text = placeholder,
                         style = AppleTypography.body().copy(fontSize = 15.sp),
-                        color = iconColor
+                        color = resolvedIcon
                     )
                 }
                 BasicTextField(
                     value = value,
                     onValueChange = onValueChange,
                     singleLine = true,
-                    textStyle = AppleTypography.body().copy(fontSize = 15.sp, color = textColor),
+                    textStyle = AppleTypography.body().copy(fontSize = 15.sp, color = resolvedText),
                     cursorBrush = SolidColor(activeCursorColor),
                     keyboardOptions = KeyboardOptions.Default.copy(
                         imeAction = if (onDone != null) androidx.compose.ui.text.input.ImeAction.Done else androidx.compose.ui.text.input.ImeAction.Default

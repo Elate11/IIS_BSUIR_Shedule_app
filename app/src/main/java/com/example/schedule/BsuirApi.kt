@@ -53,6 +53,48 @@ data class BsuirEmployee(
     val fullName: String get() = "${lastName ?: ""} ${firstName ?: ""} ${middleName ?: ""}".trim()
 }
 
+data class BsuirAuditoryType(
+    val id: Int?,
+    val name: String?,
+    val abbrev: String?
+)
+
+data class BsuirBuildingNumber(
+    val id: Int?,
+    val name: String?
+)
+
+data class BsuirDepartment(
+    val idDepartment: Int?,
+    val abbrev: String?,
+    val name: String?
+)
+
+data class BsuirAuditoryDto(
+    val id: Int?,
+    val name: String?,
+    val note: String?,
+    val capacity: Int?,
+    val auditoryType: BsuirAuditoryType?,
+    val buildingNumber: BsuirBuildingNumber?,
+    val department: BsuirDepartment?
+) {
+    val buildingDigit: String
+        get() = buildingNumber?.name?.firstOrNull { it.isDigit() }?.toString()
+            ?: buildingNumber?.id?.toString().orEmpty()
+
+    val displayName: String
+        get() {
+            val n = name?.trim().orEmpty()
+            val b = buildingDigit
+            return when {
+                n.isBlank() -> ""
+                n.contains("-") || b.isBlank() -> n
+                else -> "$n-$b"
+            }
+        }
+}
+
 data class BsuirStudentGroup(
     val name: String?,
     val facultyAbbrev: String?,
@@ -214,6 +256,31 @@ object BsuirApi {
             }
         } catch (e: Exception) {
             getCachedAllEmployees()
+        }
+    }
+
+    fun getCachedAllAuditories(): List<BsuirAuditoryDto> {
+        val cached = readDiskCache("all_auditories") ?: return emptyList()
+        return try {
+            val type = object : com.google.gson.reflect.TypeToken<List<BsuirAuditoryDto>>() {}.type
+            gson.fromJson<List<BsuirAuditoryDto>>(cached, type) ?: emptyList()
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    suspend fun getAllAuditories(): List<BsuirAuditoryDto> = withContext(Dispatchers.IO) {
+        try {
+            val json = fetchJson("$BASE_URL/auditories")
+            if (json.isNotBlank() && json != "[]") {
+                writeDiskCache("all_auditories", json)
+                val type = object : com.google.gson.reflect.TypeToken<List<BsuirAuditoryDto>>() {}.type
+                gson.fromJson<List<BsuirAuditoryDto>>(json, type) ?: getCachedAllAuditories()
+            } else {
+                getCachedAllAuditories()
+            }
+        } catch (e: Exception) {
+            getCachedAllAuditories()
         }
     }
 

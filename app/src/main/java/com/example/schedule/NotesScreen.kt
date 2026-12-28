@@ -1124,19 +1124,22 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                     }
 
                     // Spacious Notion Text Editor Field
+                    val customNoteInput = LocalAppInputColors.current
+                    val resolvedNoteFieldBg = if (customNoteInput.containerColor != Color.Unspecified) customNoteInput.containerColor else editFieldBg
+                    val resolvedNoteFieldText = if (customNoteInput.textColor != Color.Unspecified) customNoteInput.textColor else editTextColor
                     OutlinedTextField(
                         value = editText,
                         onValueChange = { editText = it },
-                        placeholder = { Text("Введите заметку...", color = editSecTextColor) },
+                        placeholder = { Text("Введите заметку...", color = resolvedNoteFieldText.copy(alpha = 0.55f)) },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 180.dp, max = 320.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedTextColor = editTextColor,
-                            unfocusedTextColor = editTextColor,
+                            focusedTextColor = resolvedNoteFieldText,
+                            unfocusedTextColor = resolvedNoteFieldText,
                             cursorColor = MinAccent,
                             focusedBorderColor = MinAccent,
                             unfocusedBorderColor = editBorder,
-                            focusedContainerColor = editFieldBg,
-                            unfocusedContainerColor = editFieldBg
+                            focusedContainerColor = resolvedNoteFieldBg,
+                            unfocusedContainerColor = resolvedNoteFieldBg
                         ),
                         shape = RoundedCornerShape(16.dp)
                     )
@@ -2103,8 +2106,13 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
 
         Dialog(
             onDismissRequest = { showNewNoteDialog = false },
-            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false)
+            properties = androidx.compose.ui.window.DialogProperties(usePlatformDefaultWidth = false, decorFitsSystemWindows = false)
         ) {
+            val noteDialogView = androidx.compose.ui.platform.LocalView.current
+            androidx.compose.runtime.SideEffect {
+                val w = (noteDialogView.parent as? androidx.compose.ui.window.DialogWindowProvider)?.window
+                if (w != null) applyEdgeToEdgeWindow(w)
+            }
             Box(
                 modifier = Modifier
                     .fillMaxSize()

@@ -123,19 +123,7 @@ import androidx.compose.foundation.combinedClickable
 
 
 @Composable
-fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTextSecondary: Color, isDarkTheme: Boolean, currentAccent: Color, particlesEnabled: Boolean, particleSizeMultiplier: Float, transitionsEnabled: Boolean, transitionType: TransitionType, transitionSpeedMultiplier: Float, fontFamily: androidx.compose.ui.text.font.FontFamily, textSizeMultiplier: Float, bgMode: String, bgImageUri: String?, bgBlur: Float, bgDim: Float, bgEmoji: String, customParticleColor: Color?, onThemeToggle: () -> Unit, onAccentChange: (Color) -> Unit, onParticlesToggle: (Boolean) -> Unit, onParticleSizeChange: (Float) -> Unit, onTransitionsToggle: (Boolean) -> Unit, onTransitionTypeChange: (TransitionType) -> Unit, onTransitionSpeedChange: (Float) -> Unit, onFontChange: (androidx.compose.ui.text.font.FontFamily) -> Unit, onTextSizeChange: (Float) -> Unit, onPrimaryColorChange: (Color?) -> Unit, onBackgroundColorChange: (Color?) -> Unit, onBgModeChange: (String) -> Unit, onBgImageUriChange: (String?) -> Unit, onBgBlurChange: (Float) -> Unit, onBgDimChange: (Float) -> Unit, onBgEmojiChange: (String) -> Unit, onParticleColorChange: (Color?) -> Unit, onStyleChange: (StyleType) -> Unit, navMode: NavigationMode = NavigationMode.Hold, onNavModeChange: (NavigationMode) -> Unit = {}, systemDynamicThemeEnabled: Boolean = false, onSystemDynamicThemeChange: (Boolean) -> Unit = {}, onOpenCustomization: () -> Unit = {}) {
-    var showGradebook by remember { mutableStateOf(false) }
-    var showMarks by remember { mutableStateOf(false) }
-    var showGroupScreen by remember { mutableStateOf(false) }
-    var showStudyScreen by remember { mutableStateOf(false) }
-    var showNotifications by remember { mutableStateOf(false) }
-    var showAnnouncements by remember { mutableStateOf(false) }
-    var showDormitory by remember { mutableStateOf(false) }
-    var showBenefits by remember { mutableStateOf(false) }
-    var showPenalties by remember { mutableStateOf(false) }
-    var showAbsences by remember { mutableStateOf(false) }
-    var showHeadmanScreen by remember { mutableStateOf(false) }
-    var showIisResumeScreen by remember { mutableStateOf(false) }
+fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTextSecondary: Color, isDarkTheme: Boolean, currentAccent: Color, particlesEnabled: Boolean, particleSizeMultiplier: Float, transitionsEnabled: Boolean, transitionType: TransitionType, transitionSpeedMultiplier: Float, fontFamily: androidx.compose.ui.text.font.FontFamily, textSizeMultiplier: Float, bgMode: String, bgImageUri: String?, bgBlur: Float, bgDim: Float, bgEmoji: String, customParticleColor: Color?, onThemeToggle: () -> Unit, onAccentChange: (Color) -> Unit, onParticlesToggle: (Boolean) -> Unit, onParticleSizeChange: (Float) -> Unit, onTransitionsToggle: (Boolean) -> Unit, onTransitionTypeChange: (TransitionType) -> Unit, onTransitionSpeedChange: (Float) -> Unit, onFontChange: (androidx.compose.ui.text.font.FontFamily) -> Unit, onTextSizeChange: (Float) -> Unit, onPrimaryColorChange: (Color?) -> Unit, onBackgroundColorChange: (Color?) -> Unit, onBgModeChange: (String) -> Unit, onBgImageUriChange: (String?) -> Unit, onBgBlurChange: (Float) -> Unit, onBgDimChange: (Float) -> Unit, onBgEmojiChange: (String) -> Unit, onParticleColorChange: (Color?) -> Unit, onStyleChange: (StyleType) -> Unit, navMode: NavigationMode = NavigationMode.Hold, onNavModeChange: (NavigationMode) -> Unit = {}, systemDynamicThemeEnabled: Boolean = false, onSystemDynamicThemeChange: (Boolean) -> Unit = {}, onOpenCustomization: () -> Unit = {}, onOpenProfileSubscreen: ((@Composable (onClose: () -> Unit) -> Unit)?) -> Unit = {}) {
     var showReminderSettings by remember { mutableStateOf(false) }
     val listState = androidx.compose.foundation.lazy.rememberLazyListState()
 
@@ -459,93 +447,8 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
         }
     }
 
-    if (showGradebook) {
-        androidx.activity.compose.BackHandler(onBack = { showGradebook = false })
-        Box(modifier = Modifier.fillMaxSize().background(MinBg).zIndex(100f)) {
-            MinGradebookScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, isDarkTheme, currentAccent) {
-                showGradebook = false
-            }
-        }
-    } else if (showMarks) {
-        androidx.activity.compose.BackHandler(onBack = { showMarks = false })
-        Box(modifier = Modifier.fillMaxSize().background(MinBg).zIndex(100f)) {
-            MinMarksScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, currentAccent, isDarkTheme) {
-                showMarks = false
-            }
-        }
-    } else if (showAbsences) {
-        androidx.activity.compose.BackHandler(onBack = {
-            unexcusedHoursBadge = profilePrefs.getInt("cached_unexcused_hours", 0)
-            showAbsences = false
-        })
-        Box(modifier = Modifier.fillMaxSize().background(MinBg).zIndex(100f)) {
-            MinAbsencesScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, currentAccent, isDarkTheme) {
-                unexcusedHoursBadge = profilePrefs.getInt("cached_unexcused_hours", 0)
-                showAbsences = false
-            }
-        }
-    } else if (showGroupScreen) {
-        androidx.activity.compose.BackHandler(onBack = { showGroupScreen = false })
-        Box(modifier = Modifier.fillMaxSize().background(MinBg).zIndex(100f)) {
-            MinGroupScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, currentAccent, isDarkTheme) {
-                showGroupScreen = false
-            }
-        }
-    } else if (showStudyScreen) {
-        androidx.activity.compose.BackHandler(onBack = { showStudyScreen = false })
-        Box(modifier = Modifier.fillMaxSize().background(MinBg).zIndex(100f)) {
-            MinStudyScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, currentAccent, isDarkTheme) {
-                showStudyScreen = false
-            }
-        }
-    } else if (showHeadmanScreen) {
-        androidx.activity.compose.BackHandler(onBack = { showHeadmanScreen = false })
-        Box(modifier = Modifier.fillMaxSize().background(MinBg).zIndex(100f)) {
-            MinHeadmanJournalScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, currentAccent, isDarkTheme) {
-                showHeadmanScreen = false
-            }
-        }
-    } else if (showIisResumeScreen) {
-        androidx.activity.compose.BackHandler(onBack = { showIisResumeScreen = false })
-        Box(modifier = Modifier.fillMaxSize().background(MinBg).zIndex(100f)) {
-            MinIisResumeScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, currentAccent, isDarkTheme) {
-                showIisResumeScreen = false
-            }
-        }
-    } else if (showNotifications) {
-        androidx.activity.compose.BackHandler(onBack = {
-            unreadNotifCount = 0
-            showNotifications = false
-        })
-        Box(modifier = Modifier.fillMaxSize().background(MinBg).zIndex(100f)) {
-            MinNotificationsScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, currentAccent, isDarkTheme) {
-                unreadNotifCount = 0
-                showNotifications = false
-            }
-        }
-    } else if (showAnnouncements) {
-        androidx.activity.compose.BackHandler(onBack = { showAnnouncements = false })
-        Box(modifier = Modifier.fillMaxSize().background(MinBg).zIndex(100f)) {
-            MinGenericApiScreen("Объявления", "https://iis.bsuir.by/api/v1/announcements?page=0&size=20", MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, currentAccent) { showAnnouncements = false }
-        }
-    } else if (showPenalties) {
-        androidx.activity.compose.BackHandler(onBack = { showPenalties = false })
-        Box(modifier = Modifier.fillMaxSize().background(MinBg).zIndex(100f)) {
-            MinPenaltiesAndIncentivesScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, currentAccent, isDarkTheme) { showPenalties = false }
-        }
-    } else if (showDormitory) {
-        androidx.activity.compose.BackHandler(onBack = { showDormitory = false })
-        Box(modifier = Modifier.fillMaxSize().background(MinBg).zIndex(100f)) {
-            MinDormitoryAndPrivilegesScreen(0, MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, currentAccent, isDarkTheme) { showDormitory = false }
-        }
-    } else if (showBenefits) {
-        androidx.activity.compose.BackHandler(onBack = { showBenefits = false })
-        Box(modifier = Modifier.fillMaxSize().background(MinBg).zIndex(100f)) {
-            MinDormitoryAndPrivilegesScreen(1, MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, currentAccent, isDarkTheme) { showBenefits = false }
-        }
-    } else {
-        val isDialogOpen = false
-        Box(modifier = Modifier.fillMaxSize()) {
+    val isDialogOpen = false
+    Box(modifier = Modifier.fillMaxSize()) {
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -712,6 +615,9 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
         item {
             val acc = MinTextPrimary
             val lc = MinTextPrimary
+            val subBg = if (MinBg == Color.Transparent) {
+                if (isDarkTheme) Color(0xFF0E0F14) else Color(0xFFF6F6F9)
+            } else MinBg
             ProfileSection("", MinCardBg, MinTextSecondary) {
                 ProfileRow(
                     "Уведомления",
@@ -721,7 +627,14 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
                     lc,
                     MinTextSecondary,
                     value = if (unreadNotifCount > 0) "$unreadNotifCount новых" else null
-                ) { showNotifications = true }
+                ) {
+                    onOpenProfileSubscreen { onClose ->
+                        MinNotificationsScreen(subBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, currentAccent, isDarkTheme) {
+                            unreadNotifCount = 0
+                            onClose()
+                        }
+                    }
+                }
                 ProfileRow(
                     "Учёба и справки",
                     Icons.Outlined.Description,
@@ -729,21 +642,64 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
                     MinBorder,
                     lc,
                     MinTextSecondary
-                ) { showStudyScreen = true }
-                ProfileRow("Зачётка", Icons.Outlined.List, acc, MinBorder, lc, MinTextSecondary) { showGradebook = true }
-                ProfileRow("Группа", Icons.Outlined.Person, acc, MinBorder, lc, MinTextSecondary, value = userGroup) { showGroupScreen = true }
-                if (isUserHeadman) {
-                    ProfileRow("Журнал старосты", Icons.Outlined.FactCheck, acc, MinBorder, lc, MinTextSecondary) { showHeadmanScreen = true }
+                ) {
+                    onOpenProfileSubscreen { onClose ->
+                        MinStudyScreen(subBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, currentAccent, isDarkTheme) { onClose() }
+                    }
                 }
-                ProfileRow("Пропуски", Icons.Outlined.DateRange, acc, MinBorder, lc, MinTextSecondary, value = if (unexcusedHoursBadge > 0) "$unexcusedHoursBadge ч" else null, isLast = true) { showAbsences = true }
+                ProfileRow("Зачётка", Icons.Outlined.List, acc, MinBorder, lc, MinTextSecondary) {
+                    onOpenProfileSubscreen { onClose ->
+                        MinGradebookScreen(subBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, isDarkTheme, currentAccent) { onClose() }
+                    }
+                }
+                ProfileRow("Группа", Icons.Outlined.Person, acc, MinBorder, lc, MinTextSecondary, value = userGroup) {
+                    onOpenProfileSubscreen { onClose ->
+                        MinGroupScreen(subBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, currentAccent, isDarkTheme) { onClose() }
+                    }
+                }
+                if (isUserHeadman) {
+                    ProfileRow("Журнал старосты", Icons.Outlined.FactCheck, acc, MinBorder, lc, MinTextSecondary) {
+                        onOpenProfileSubscreen { onClose ->
+                            MinHeadmanJournalScreen(subBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, currentAccent, isDarkTheme) { onClose() }
+                        }
+                    }
+                }
+                ProfileRow("Пропуски", Icons.Outlined.DateRange, acc, MinBorder, lc, MinTextSecondary, value = if (unexcusedHoursBadge > 0) "$unexcusedHoursBadge ч" else null, isLast = true) {
+                    onOpenProfileSubscreen { onClose ->
+                        MinAbsencesScreen(subBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, currentAccent, isDarkTheme) {
+                            unexcusedHoursBadge = profilePrefs.getInt("cached_unexcused_hours", 0)
+                            onClose()
+                        }
+                    }
+                }
             }
             Spacer(modifier = Modifier.height(14.dp))
             ProfileSection("", MinCardBg, MinTextSecondary) {
-                ProfileRow("Резюме и виджет ИИС", Icons.Outlined.Badge, acc, MinBorder, lc, MinTextSecondary) { showIisResumeScreen = true }
-                ProfileRow("Общежитие", Icons.Outlined.Home, acc, MinBorder, lc, MinTextSecondary) { showDormitory = true }
-                ProfileRow("Льготы", Icons.Outlined.StarOutline, acc, MinBorder, lc, MinTextSecondary) { showBenefits = true }
-                ProfileRow("Взыскания и поощрения", Icons.Outlined.WarningAmber, acc, MinBorder, lc, MinTextSecondary) { showPenalties = true }
-                ProfileRow("Объявления", Icons.Outlined.Info, acc, MinBorder, lc, MinTextSecondary, isLast = true) { showAnnouncements = true }
+                ProfileRow("Резюме и виджет ИИС", Icons.Outlined.Badge, acc, MinBorder, lc, MinTextSecondary) {
+                    onOpenProfileSubscreen { onClose ->
+                        MinIisResumeScreen(subBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, currentAccent, isDarkTheme) { onClose() }
+                    }
+                }
+                ProfileRow("Общежитие", Icons.Outlined.Home, acc, MinBorder, lc, MinTextSecondary) {
+                    onOpenProfileSubscreen { onClose ->
+                        MinDormitoryAndPrivilegesScreen(0, subBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, currentAccent, isDarkTheme) { onClose() }
+                    }
+                }
+                ProfileRow("Льготы", Icons.Outlined.StarOutline, acc, MinBorder, lc, MinTextSecondary) {
+                    onOpenProfileSubscreen { onClose ->
+                        MinDormitoryAndPrivilegesScreen(1, subBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, currentAccent, isDarkTheme) { onClose() }
+                    }
+                }
+                ProfileRow("Взыскания и поощрения", Icons.Outlined.WarningAmber, acc, MinBorder, lc, MinTextSecondary) {
+                    onOpenProfileSubscreen { onClose ->
+                        MinPenaltiesAndIncentivesScreen(subBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, currentAccent, isDarkTheme) { onClose() }
+                    }
+                }
+                ProfileRow("Объявления", Icons.Outlined.Info, acc, MinBorder, lc, MinTextSecondary, isLast = true) {
+                    onOpenProfileSubscreen { onClose ->
+                        MinGenericApiScreen("Объявления", "https://iis.bsuir.by/api/v1/announcements?page=0&size=20", subBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, currentAccent) { onClose() }
+                    }
+                }
             }
             Spacer(modifier = Modifier.height(14.dp))
             ProfileSection("", MinCardBg, MinTextSecondary) {
@@ -922,7 +878,6 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
                             }
                         }
                     }
-                }
             }
         }
     }
