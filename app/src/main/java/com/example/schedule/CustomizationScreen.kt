@@ -1651,9 +1651,34 @@ fun MinCustomizationView(
             Text("Обои виджета", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = MinTextSecondary)
             Spacer(modifier = Modifier.height(12.dp))
 
+            var widgetBgIsVideo by remember { mutableStateOf(wPrefs.getBoolean("widgetBgIsVideo", false)) }
+            var widgetVideoInterval by remember { mutableFloatStateOf(wPrefs.getInt("widgetVideoIntervalMs", 180).toFloat()) }
+            var extractingWidgetVideo by remember { mutableStateOf(false) }
+
+            val widgetVideoLauncher = rememberLauncherForActivityResult(ActivityResultContracts.GetContent()) { uri ->
+                if (uri != null) {
+                    extractingWidgetVideo = true
+                    wScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                        val ok = extractWidgetVideoFrames(wContext, uri, frameCount = 8)
+                        withContext(kotlinx.coroutines.Dispatchers.Main) {
+                            extractingWidgetVideo = false
+                            if (ok) {
+                                widgetBgEnabled = true
+                                widgetBgIsVideo = true
+                                wPrefs.edit()
+                                    .putBoolean("widgetBgEnabled", true)
+                                    .putBoolean("widgetBgIsVideo", true)
+                                    .apply()
+                                ScheduleWidgetProvider.updateAllWidgets(wContext)
+                            }
+                        }
+                    }
+                }
+            }
+
             val wChipFg = if (currentAccent.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 AppleOptionChip(
@@ -1661,7 +1686,8 @@ fun MinCustomizationView(
                     isSelected = !widgetBgEnabled,
                     onClick = {
                         widgetBgEnabled = false
-                        wPrefs.edit().putBoolean("widgetBgEnabled", false).apply()
+                        widgetBgIsVideo = false
+                        wPrefs.edit().putBoolean("widgetBgEnabled", false).putBoolean("widgetBgIsVideo", false).apply()
                         ScheduleWidgetProvider.updateAllWidgets(wContext)
                     },
                     isDarkTheme = isDarkTheme,
@@ -1672,16 +1698,38 @@ fun MinCustomizationView(
                     borderColorOverride = MinBorder
                 )
                 AppleOptionChip(
-                    label = "Своё фото",
-                    isSelected = widgetBgEnabled,
+                    label = "Фото",
+                    isSelected = widgetBgEnabled && !widgetBgIsVideo,
                     onClick = {
                         val existingFile = widgetBgPath?.substringBefore("?")?.let { java.io.File(it) }
                         if (existingFile != null && existingFile.exists()) {
                             widgetBgEnabled = true
-                            wPrefs.edit().putBoolean("widgetBgEnabled", true).apply()
+                            widgetBgIsVideo = false
+                            wPrefs.edit().putBoolean("widgetBgEnabled", true).putBoolean("widgetBgIsVideo", false).apply()
                             ScheduleWidgetProvider.updateAllWidgets(wContext)
                         } else {
                             widgetLauncher.launch("image/*")
+                        }
+                    },
+                    isDarkTheme = isDarkTheme,
+                    accentColor = currentAccent,
+                    unselectedBg = Color.Transparent,
+                    unselectedTextColor = MinTextPrimary,
+                    selectedTextColor = wChipFg,
+                    borderColorOverride = MinBorder
+                )
+                AppleOptionChip(
+                    label = "Видео",
+                    isSelected = widgetBgEnabled && widgetBgIsVideo,
+                    onClick = {
+                        val existingFrame = java.io.File(wContext.filesDir, "widget_video_frame_0.jpg")
+                        if (existingFrame.exists()) {
+                            widgetBgEnabled = true
+                            widgetBgIsVideo = true
+                            wPrefs.edit().putBoolean("widgetBgEnabled", true).putBoolean("widgetBgIsVideo", true).apply()
+                            ScheduleWidgetProvider.updateAllWidgets(wContext)
+                        } else {
+                            widgetVideoLauncher.launch("video/*")
                         }
                     },
                     isDarkTheme = isDarkTheme,
@@ -1695,32 +1743,76 @@ fun MinCustomizationView(
 
             if (widgetBgEnabled) {
                 Spacer(modifier = Modifier.height(14.dp))
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    OutlinedButton(
-                        onClick = {
-                            AppHapticManager.playClick()
-                            widgetLauncher.launch("image/*")
-                        },
-                        border = androidx.compose.foundation.BorderStroke(2.dp, MinTextPrimary),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = MinTextPrimary)
+                if (widgetBgIsVideo) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Выбрать фото", color = MinTextPrimary, fontWeight = FontWeight.Bold)
-                    }
-                    if (widgetBgPath != null) {
                         OutlinedButton(
                             onClick = {
                                 AppHapticManager.playClick()
-                                val origFile = java.io.File(wContext.filesDir, "widget_background_orig.png")
-                                widgetEditorSource = if (origFile.exists()) origFile.absolutePath else widgetBgPath
+                                widgetVideoLauncher.launch("video/*")
                             },
-                            border = androidx.compose.foundation.BorderStroke(1.5.dp, currentAccent),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = currentAccent)
+                            enabled = !extractingWidgetVideo,
+                            border = androidx.compose.foundation.BorderStroke(2.dp, MinTextPrimary),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MinTextPrimary)
                         ) {
-                            Text("Обрезка и цветокор", color = currentAccent, fontWeight = FontWeight.SemiBold)
+                            Text(
+                                if (extractingWidgetVideo) "Обработка кадров..." else "Выбрать видео",
+                                color = MinTextPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Интервал кадров видео", color = MinTextPrimary, fontSize = 14.sp)
+                        Text("${widgetVideoInterval.toInt()} мс", color = currentAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                    Slider(
+                        value = widgetVideoInterval,
+                        valueRange = 100f..450f,
+                        onValueChange = {
+                            widgetVideoInterval = it
+                            wPrefs.edit().putInt("widgetVideoIntervalMs", it.toInt()).apply()
+                        },
+                        onValueChangeFinished = {
+                            ScheduleWidgetProvider.updateAllWidgets(wContext)
+                        }
+                    )
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        OutlinedButton(
+                            onClick = {
+                                AppHapticManager.playClick()
+                                widgetLauncher.launch("image/*")
+                            },
+                            border = androidx.compose.foundation.BorderStroke(2.dp, MinTextPrimary),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MinTextPrimary)
+                        ) {
+                            Text("Выбрать фото", color = MinTextPrimary, fontWeight = FontWeight.Bold)
+                        }
+                        if (widgetBgPath != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    AppHapticManager.playClick()
+                                    val origFile = java.io.File(wContext.filesDir, "widget_background_orig.png")
+                                    widgetEditorSource = if (origFile.exists()) origFile.absolutePath else widgetBgPath
+                                },
+                                border = androidx.compose.foundation.BorderStroke(1.5.dp, currentAccent),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = currentAccent)
+                            ) {
+                                Text("Обрезка и цветокор", color = currentAccent, fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }
@@ -1740,13 +1832,14 @@ fun MinCustomizationView(
             }
 
             if (widgetEditorSource != null) {
+                val opaqueWidgetEditorBg = if (isDarkTheme) Color(0xFF14151C) else Color(0xFFF6F7FA)
                 BgPhotoEditorDialog(
                     sourceUriOrPath = widgetEditorSource!!,
                     initialBrightness = wBrightness,
                     initialContrast = wContrast,
                     initialSaturation = wSaturation,
                     initialWarmth = wWarmth,
-                    MinCardBg = MinBg,
+                    MinCardBg = opaqueWidgetEditorBg,
                     MinBorder = MinBorder,
                     MinTextPrimary = MinTextPrimary,
                     MinTextSecondary = MinTextSecondary,
@@ -1759,8 +1852,10 @@ fun MinCustomizationView(
                     onApply = { savedPath, b, c, s, w ->
                         widgetBgPath = savedPath
                         widgetBgEnabled = true
+                        widgetBgIsVideo = false
                         wPrefs.edit()
                             .putBoolean("widgetBgEnabled", true)
+                            .putBoolean("widgetBgIsVideo", false)
                             .putString("widgetBgImagePath", savedPath)
                             .putFloat("widgetBgBrightness", b)
                             .putFloat("widgetBgContrast", c)
