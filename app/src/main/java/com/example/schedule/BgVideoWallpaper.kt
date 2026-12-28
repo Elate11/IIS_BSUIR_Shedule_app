@@ -679,7 +679,7 @@ fun BgVideoEditorDialog(
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(50.dp)
+                        .heightIn(min = 50.dp)
                         .clip(RoundedCornerShape(14.dp))
                         .background(applyBg)
                         .clickable {
@@ -689,10 +689,11 @@ fun BgVideoEditorDialog(
                                 blur, dim, speed, muted,
                                 zoom, offsetXNorm, offsetYNorm, rotationDeg
                             )
-                        },
+                        }
+                        .padding(horizontal = 16.dp, vertical = 10.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    Text("Применить видео-обои", color = applyFg, fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                    Text("Применить видео-обои", color = applyFg, fontWeight = FontWeight.Bold, fontSize = 15.sp, maxLines = 2)
                 }
             }
         }

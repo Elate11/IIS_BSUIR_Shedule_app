@@ -662,11 +662,13 @@ fun AutoResizedText(
     maxLines: Int = 1,
     style: androidx.compose.ui.text.TextStyle = androidx.compose.material3.LocalTextStyle.current
 ) {
-    var resizedFontSize by androidx.compose.runtime.remember(text, fontSize) { 
-        androidx.compose.runtime.mutableStateOf(fontSize) 
+    val currentFontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
+    val effectiveMinSp = (minFontSize.value / currentFontScale.coerceAtLeast(1f)).coerceAtLeast(8f)
+    var resizedFontSize by androidx.compose.runtime.remember(text, fontSize, currentFontScale, maxLines) {
+        androidx.compose.runtime.mutableStateOf(fontSize)
     }
-    var readyToDraw by androidx.compose.runtime.remember(text, fontSize) { 
-        androidx.compose.runtime.mutableStateOf(false) 
+    var readyToDraw by androidx.compose.runtime.remember(text, fontSize, currentFontScale, maxLines) {
+        androidx.compose.runtime.mutableStateOf(false)
     }
 
     androidx.compose.material3.Text(
@@ -680,13 +682,13 @@ fun AutoResizedText(
         fontFamily = fontFamily,
         textAlign = textAlign,
         maxLines = maxLines,
-        softWrap = false,
-        overflow = androidx.compose.ui.text.style.TextOverflow.Clip,
+        softWrap = maxLines > 1,
+        overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
         style = style,
         onTextLayout = { result ->
             if (result.didOverflowWidth || result.didOverflowHeight) {
-                if (resizedFontSize.value > minFontSize.value) {
-                    resizedFontSize = (resizedFontSize.value - 1f).sp
+                if (resizedFontSize.value > effectiveMinSp) {
+                    resizedFontSize = (resizedFontSize.value - 1f).coerceAtLeast(effectiveMinSp).sp
                 } else {
                     readyToDraw = true
                 }
@@ -1980,7 +1982,7 @@ fun MinimalistApp() {
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
-                                            .height(56.dp)
+                                            .heightIn(min = 56.dp)
                                             .background(Color(0xFF0D0D0D).copy(alpha = 0.97f))
                                             .border(1.dp, MinTextPrimary.copy(alpha = 0.8f)),
                                         verticalAlignment = Alignment.CenterVertically,
@@ -1992,20 +1994,23 @@ fun MinimalistApp() {
                                             Box(
                                                 modifier = Modifier
                                                     .weight(1f)
-                                                    .fillMaxHeight()
+                                                    .heightIn(min = 56.dp)
                                                     .border(if (isSelected) 1.dp else 0.dp, if (isSelected) MinTextPrimary else Color.Transparent)
                                                     .clickable {
                                                         AppHapticManager.playClick()
                                                         coroutineScope.launch { pagerState.scrollToPage(index) }
-                                                    },
+                                                    }
+                                                    .padding(horizontal = 4.dp),
                                                 contentAlignment = Alignment.Center
                                             ) {
-                                                Text(
+                                                AutoResizedText(
                                                     text = if (isSelected) "> ${labels[index]}" else labels[index],
                                                     fontFamily = vt323FontFamily,
                                                     fontSize = 16.sp,
+                                                    minFontSize = 10.sp,
                                                     fontWeight = FontWeight.Bold,
-                                                    color = if (isSelected) MinTextPrimary else MinTextSecondary
+                                                    color = if (isSelected) MinTextPrimary else MinTextSecondary,
+                                                    maxLines = 1
                                                 )
                                             }
                                         }
@@ -2441,7 +2446,10 @@ fun MinimalistApp() {
         LocalStyleType provides styleType,
         LocalAppButtonColors provides AppButtonColorConfig(effectiveButtonBg, effectiveButtonText),
         LocalAppInputColors provides AppInputColorConfig(effectiveInputBg, effectiveInputText),
-        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(density = currentDensity.density, fontScale = currentDensity.fontScale * textSizeMultiplier),
+        androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
+            density = currentDensity.density,
+            fontScale = (currentDensity.fontScale * textSizeMultiplier).coerceIn(0.75f, 1.75f)
+        ),
         androidx.compose.material3.LocalTextStyle provides androidx.compose.material3.LocalTextStyle.current.copy(fontFamily = activeFontFamily)
     ) {
         androidx.compose.material3.MaterialTheme(
@@ -2583,10 +2591,11 @@ fun ProfileRow(label: String, icon: androidx.compose.ui.graphics.vector.ImageVec
                 Icon(icon, contentDescription = null, tint = textSecondary, modifier = Modifier.size(20.dp))
             }
             Spacer(modifier = Modifier.width(12.dp))
-            Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = textPrimary, modifier = Modifier.weight(1f))
+            Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
             if (value != null) {
-                Text(value, fontSize = 15.sp, color = textSecondary)
                 Spacer(modifier = Modifier.width(8.dp))
+                Text(value, fontSize = 15.sp, color = textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 130.dp))
+                Spacer(modifier = Modifier.width(6.dp))
             }
             Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = null, tint = textSecondary.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
         }
@@ -2681,6 +2690,7 @@ fun ColorPickerDialog(
                 .clip(RoundedCornerShape(22.dp))
                 .background(Color(0xFF1A1C24))
                 .border(1.dp, Color.White.copy(alpha = 0.12f), RoundedCornerShape(22.dp))
+                .verticalScroll(rememberScrollState())
                 .padding(18.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
@@ -2815,11 +2825,11 @@ fun ColorPickerDialog(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(44.dp)
+                    .heightIn(min = 44.dp)
                     .clip(RoundedCornerShape(12.dp))
                     .background(Color(0xFF252834))
                     .border(1.dp, Color.White.copy(alpha = 0.14f), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 12.dp),
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text("HEX", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = Color(0xFF8E93A4))
@@ -3605,10 +3615,12 @@ fun IosWheelPicker(
             }
     }
     
+    val wheelScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceIn(1f, 1.45f)
+    val wheelItemH = (32f * wheelScale).dp
     androidx.compose.foundation.lazy.LazyColumn(
         state = listState,
         flingBehavior = flingBehavior,
-        modifier = Modifier.height(150.dp).width(60.dp),
+        modifier = Modifier.height(wheelItemH * 5).widthIn(min = 66.dp),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         items(items.size + 4) { index ->
@@ -3616,14 +3628,16 @@ fun IosWheelPicker(
             val text = if (itemIndex in items.indices) items[itemIndex] else ""
             val isSelected = itemIndex == lastVibratedIndex
             Box(
-                modifier = Modifier.height(30.dp),
+                modifier = Modifier.height(wheelItemH),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text,
+                AutoResizedText(
+                    text = text,
                     fontSize = if (isSelected) 22.sp else 18.sp,
+                    minFontSize = 12.sp,
                     fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                    color = if (isSelected) MinTextPrimary else MinTextSecondary.copy(alpha = 0.5f)
+                    color = if (isSelected) MinTextPrimary else MinTextSecondary.copy(alpha = 0.5f),
+                    maxLines = 1
                 )
             }
         }
@@ -3711,7 +3725,7 @@ fun IosTimePickerDialog(
                             AppHapticManager.playClick()
                             onDismiss()
                         },
-                        modifier = Modifier.weight(1f).height(48.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = pickerText.copy(alpha = 0.08f),
@@ -3726,7 +3740,7 @@ fun IosTimePickerDialog(
                             onTimeSelected(selectedHour, selectedMinute)
                             onDismiss()
                         },
-                        modifier = Modifier.weight(1f).height(48.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MinAccent,
@@ -3830,7 +3844,7 @@ fun IosDatePickerDialog(
                             AppHapticManager.playClick()
                             onDismiss()
                         },
-                        modifier = Modifier.weight(1f).height(48.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = pickerText.copy(alpha = 0.08f),
@@ -3846,7 +3860,7 @@ fun IosDatePickerDialog(
                             onDateSelected(tempDay, tempMonth + 1, tempYear)
                             onDismiss()
                         },
-                        modifier = Modifier.weight(1f).height(48.dp),
+                        modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                         shape = RoundedCornerShape(14.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = MinAccent,

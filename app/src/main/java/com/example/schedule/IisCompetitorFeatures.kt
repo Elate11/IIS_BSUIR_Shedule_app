@@ -40,6 +40,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import kotlinx.coroutines.Dispatchers
@@ -464,7 +465,7 @@ fun MinStudyCertificatesAndSheetsScreen(
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(44.dp)
+                            .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(MinCardBg)
                             .border(1.dp, MinBorder, RoundedCornerShape(14.dp))
@@ -587,7 +588,7 @@ fun MinStudyCertificatesAndSheetsScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(38.dp)
+                                    .heightIn(min = 38.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable {
                                         AppHapticManager.playClick()
@@ -712,7 +713,7 @@ fun MinStudyCertificatesAndSheetsScreen(
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(38.dp)
+                                    .heightIn(min = 38.dp)
                                     .clip(RoundedCornerShape(10.dp))
                                     .clickable {
                                         AppHapticManager.playClick()
@@ -839,7 +840,7 @@ fun MinStudyCertificatesAndSheetsScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(40.dp)
+                                .heightIn(min = 40.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(if (isSel) currentAccent else MinBg)
                                 .border(1.dp, if (isSel) currentAccent else MinBorder, RoundedCornerShape(12.dp))
@@ -869,7 +870,7 @@ fun MinStudyCertificatesAndSheetsScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(40.dp)
+                                .heightIn(min = 40.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(if (isSel) currentAccent else MinBg)
                                 .border(1.dp, if (isSel) currentAccent else MinBorder, RoundedCornerShape(12.dp))
@@ -894,7 +895,7 @@ fun MinStudyCertificatesAndSheetsScreen(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .border(1.dp, MinBorder, RoundedCornerShape(12.dp))
                             .clickable { showCreateCertificateDialog = false },
@@ -905,7 +906,7 @@ fun MinStudyCertificatesAndSheetsScreen(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(currentAccent)
                             .clickable(enabled = !isSubmitting) {
@@ -1084,7 +1085,7 @@ fun MinStudyCertificatesAndSheetsScreen(
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(40.dp)
+                                .heightIn(min = 40.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(if (isSel) currentAccent else MinBg)
                                 .border(1.dp, if (isSel) currentAccent else MinBorder, RoundedCornerShape(12.dp))
@@ -1127,7 +1128,7 @@ fun MinStudyCertificatesAndSheetsScreen(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .border(1.dp, MinBorder, RoundedCornerShape(12.dp))
                             .clickable { showCreateMarkSheetDialog = false },
@@ -1138,7 +1139,7 @@ fun MinStudyCertificatesAndSheetsScreen(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(12.dp))
                             .background(currentAccent)
                             .clickable(enabled = !isSubmitting) {
@@ -1359,7 +1360,7 @@ fun MinStudyCertificatesAndSheetsScreen(
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
-                                    .height(50.dp)
+                                    .heightIn(min = 50.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(MinCardBg)
                                     .border(1.dp, MinBorder, RoundedCornerShape(14.dp))
@@ -1383,7 +1384,7 @@ fun MinStudyCertificatesAndSheetsScreen(
                             Box(
                                 modifier = Modifier
                                     .weight(1.5f)
-                                    .height(50.dp)
+                                    .heightIn(min = 50.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(if (hasSignature) currentAccent else MinBorder.copy(alpha = 0.4f))
                                     .clickable(enabled = hasSignature) {
@@ -2119,7 +2120,7 @@ fun MinDormitoryAndPrivilegesScreen(
                             }
                         }
                         if (p.privilegeName.isNotBlank()) {
-                            Text(p.privilegeName, fontSize = 14.sp, color = MinTextPrimary, lineHeight = 20.sp)
+                            Text(p.privilegeName, fontSize = 14.sp, color = MinTextPrimary, lineHeight = 1.35.em)
                         }
                         if (!p.note.isNullOrBlank()) {
                             Text("Примечание: ${p.note}", fontSize = 13.sp, color = MinTextSecondary)
@@ -2303,7 +2304,7 @@ fun MinPenaltiesAndIncentivesScreen(
                     }
 
                     if (p.note.isNotBlank()) {
-                        Text(p.note, fontSize = 14.sp, color = MinTextPrimary, lineHeight = 20.sp)
+                        Text(p.note, fontSize = 14.sp, color = MinTextPrimary, lineHeight = 1.35.em)
                     }
 
                     val meta = buildList {
@@ -3100,7 +3101,7 @@ fun MinIisResumeScreen(
                                 modifier = Modifier.fillMaxWidth().padding(vertical = 10.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column(modifier = Modifier.width(92.dp)) {
+                                Column(modifier = Modifier.widthIn(min = 92.dp)) {
                                     Text(l.startLessonTime ?: "", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary, maxLines = 1, softWrap = false)
                                     Text(l.endLessonTime ?: "", fontSize = 16.sp, color = MinTextSecondary, maxLines = 1, softWrap = false)
                                 }
@@ -3109,7 +3110,7 @@ fun MinIisResumeScreen(
                                     fontSize = 17.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     color = typeColor,
-                                    modifier = Modifier.width(52.dp),
+                                    modifier = Modifier.widthIn(min = 52.dp),
                                     textAlign = TextAlign.Center,
                                     maxLines = 1,
                                     softWrap = false
@@ -3282,7 +3283,7 @@ fun MinIisResumeScreen(
                     bio.ifBlank { "Расскажите о своих проектах, стеке технологий и интересах" },
                     fontSize = 14.sp,
                     color = if (bio.isNotBlank()) MinTextPrimary else MinTextSecondary,
-                    lineHeight = 20.sp
+                    lineHeight = 1.35.em
                 )
                 Spacer(modifier = Modifier.height(4.dp))
                 HorizontalDivider(color = MinBorder.copy(alpha = 0.4f), thickness = 0.5.dp)
@@ -3463,11 +3464,11 @@ fun MinIisResumeScreen(
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
-                        modifier = Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, MinBorder, RoundedCornerShape(12.dp)).clickable { showEditBioDialog = false },
+                        modifier = Modifier.weight(1f).heightIn(min = 42.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, MinBorder, RoundedCornerShape(12.dp)).clickable { showEditBioDialog = false },
                         contentAlignment = Alignment.Center
                     ) { Text("Отмена", fontSize = 14.sp, color = MinTextSecondary) }
                     Box(
-                        modifier = Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(12.dp)).background(currentAccent).clickable {
+                        modifier = Modifier.weight(1f).heightIn(min = 42.dp).clip(RoundedCornerShape(12.dp)).background(currentAccent).clickable {
                             bio = draftBio.trim()
                             pushCvUpdate("summary") { it.put("summary", bio) }
                             showEditBioDialog = false
@@ -3515,11 +3516,11 @@ fun MinIisResumeScreen(
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
-                        modifier = Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, MinBorder, RoundedCornerShape(12.dp)).clickable { showAddSkillDialog = false },
+                        modifier = Modifier.weight(1f).heightIn(min = 42.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, MinBorder, RoundedCornerShape(12.dp)).clickable { showAddSkillDialog = false },
                         contentAlignment = Alignment.Center
                     ) { Text("Отмена", fontSize = 14.sp, color = MinTextSecondary) }
                     Box(
-                        modifier = Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(12.dp)).background(currentAccent).clickable {
+                        modifier = Modifier.weight(1f).heightIn(min = 42.dp).clip(RoundedCornerShape(12.dp)).background(currentAccent).clickable {
                             val trimmed = skillName.trim()
                             if (trimmed.isNotEmpty()) {
                                 val updated = skills + (0 to trimmed)
@@ -3607,11 +3608,11 @@ fun MinIisResumeScreen(
                 }
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     Box(
-                        modifier = Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, MinBorder, RoundedCornerShape(12.dp)).clickable { showAddLinkDialog = false },
+                        modifier = Modifier.weight(1f).heightIn(min = 42.dp).clip(RoundedCornerShape(12.dp)).border(1.dp, MinBorder, RoundedCornerShape(12.dp)).clickable { showAddLinkDialog = false },
                         contentAlignment = Alignment.Center
                     ) { Text("Отмена", fontSize = 14.sp, color = MinTextSecondary) }
                     Box(
-                        modifier = Modifier.weight(1f).height(42.dp).clip(RoundedCornerShape(12.dp)).background(currentAccent).clickable {
+                        modifier = Modifier.weight(1f).heightIn(min = 42.dp).clip(RoundedCornerShape(12.dp)).background(currentAccent).clickable {
                             if (linkTitle.isNotBlank() && linkUrl.isNotBlank()) {
                                 val updated = references + Triple(0, linkTitle.trim(), linkUrl.trim())
                                 references = updated

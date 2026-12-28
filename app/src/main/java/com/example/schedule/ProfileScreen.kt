@@ -82,6 +82,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 
 import kotlinx.coroutines.*
 import okhttp3.*
@@ -592,7 +593,7 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
                         }
                     }
                         Spacer(modifier = Modifier.height(14.dp))
-                        Text(userFio, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 27.sp)
+                        Text(userFio, fontSize = 24.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary, textAlign = androidx.compose.ui.text.style.TextAlign.Center, lineHeight = 1.2.em)
                         Spacer(modifier = Modifier.height(4.dp))
                         androidx.compose.animation.Crossfade(
                             targetState = showGroupDescToggle,
@@ -771,7 +772,7 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
                             .padding(22.dp)
                     ) {
                         Column(
-                            modifier = Modifier.fillMaxWidth(),
+                            modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
                             verticalArrangement = Arrangement.spacedBy(16.dp)
                         ) {
                             Row(
@@ -813,7 +814,7 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
                                 "Выберите, за какое время до события отправлять push-уведомление:",
                                 fontSize = 14.sp,
                                 color = MinTextSecondary,
-                                lineHeight = 19.sp
+                                lineHeight = 1.32.em
                             )
 
                             Column(
@@ -864,7 +865,7 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
                             Box(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .height(46.dp)
+                                    .heightIn(min = 46.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(currentAccent.copy(alpha = if (isDarkTheme) 0.20f else 0.15f))
                                     .border(1.dp, currentAccent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
@@ -1217,7 +1218,7 @@ fun MinNotificationsScreen(
                         notif.message,
                         fontSize = 14.5.sp,
                         color = MinTextPrimary,
-                        lineHeight = 21.sp,
+                        lineHeight = 1.32.em,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.Normal
                     )
 
@@ -1608,7 +1609,7 @@ fun InfoDialog(
                 text = content,
                 fontSize = 16.sp,
                 color = MinTextSecondary,
-                lineHeight = 24.sp
+                lineHeight = 1.35.em
             )
         },
         confirmButton = {

@@ -82,6 +82,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 
 import kotlinx.coroutines.*
 import okhttp3.*
@@ -2372,7 +2373,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                         fontFamily = vt323FontFamily,
                         fontSize = 11.sp,
                         fontWeight = FontWeight.Bold,
-                        style = androidx.compose.material3.LocalTextStyle.current.copy(lineHeight = 12.sp)
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(lineHeight = 1.15.em)
                     )
                 }
             }
@@ -2417,6 +2418,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     .clip(RoundedCornerShape(24.dp))
                     .background(MinCardBg)
                     .border(1.dp, MinBorder, RoundedCornerShape(24.dp))
+                    .verticalScroll(rememberScrollState())
                     .padding(20.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
@@ -2547,19 +2549,20 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(46.dp)
+                            .heightIn(min = 46.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(MinTextPrimary.copy(alpha = 0.08f))
-                            .clickable { noteLessonToAdd = null },
+                            .clickable { noteLessonToAdd = null }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text("Отмена", color = MinTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                        AutoResizedText("Отмена", color = MinTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, minFontSize = 11.sp)
                     }
 
                     Box(
                         modifier = Modifier
                             .weight(1.2f)
-                            .height(46.dp)
+                            .heightIn(min = 46.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(if (noteText.isNotBlank()) MinAccent else MinTextPrimary.copy(alpha = 0.08f))
                             .clickable(enabled = noteText.isNotBlank()) {
@@ -2639,7 +2642,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     textAlign = TextAlign.Center,
                     maxLines = if (fullLessonDetails) Int.MAX_VALUE else 2,
                     overflow = if (fullLessonDetails) TextOverflow.Clip else TextOverflow.Ellipsis,
-                    lineHeight = 28.sp,
+                    lineHeight = 1.2.em,
                     modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
                 )
             },
@@ -3289,7 +3292,10 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 )
             },
             text = {
-                Column(modifier = Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+                Column(
+                    modifier = Modifier.fillMaxWidth().verticalScroll(rememberScrollState()),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
                     Text("Подгруппа", fontSize = 24.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White)
                     Spacer(modifier = Modifier.height(16.dp))
 
@@ -3309,7 +3315,8 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             .fillMaxWidth()
                             .padding(vertical = 4.dp)
                     ) {
-                        val itemHeightDp = 54.dp
+                        val subgroupScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceIn(1f, 1.45f)
+                        val itemHeightDp = (54f * subgroupScale).dp
                         val itemSpacingDp = 10.dp
                         val stepDp = itemHeightDp + itemSpacingDp
                         val stepPx = with(androidx.compose.ui.platform.LocalDensity.current) { stepDp.toPx() }
@@ -3471,7 +3478,7 @@ fun MinLessonCard(
             ) {
             // 1. Time Column
             Column(
-                modifier = Modifier.width(56.dp),
+                modifier = Modifier.widthIn(min = 56.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
@@ -3755,8 +3762,8 @@ fun MinLessonCard(
                     fontWeight = FontWeight.SemiBold,
                     color = inlineBarColor,
                     fontFamily = monoFont,
-                    lineHeight = 16.sp,
-                    overflow = TextOverflow.Clip,
+                    lineHeight = 1.25.em,
+                    overflow = TextOverflow.Ellipsis,
                     style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
                 )
             }

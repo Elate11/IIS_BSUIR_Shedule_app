@@ -82,6 +82,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 
 import kotlinx.coroutines.*
 import okhttp3.*
@@ -831,7 +832,7 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                             "Вы уверены, что хотите удалить эту заметку? Это действие также удалит синхронизированное событие из Google Календаря.",
                             fontSize = 14.sp,
                             color = deleteSubColor,
-                            lineHeight = 19.sp
+                            lineHeight = 1.32.em
                         )
                     }
 
@@ -844,14 +845,14 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                                 AppHapticManager.playClick()
                                 noteToDelete = null
                             },
-                            modifier = Modifier.weight(1f).height(46.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 46.dp),
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MinTextPrimary.copy(alpha = 0.08f),
                                 contentColor = deleteTitleColor
                             )
                         ) {
-                            Text("Отмена", fontWeight = FontWeight.Bold)
+                            AutoResizedText("Отмена", fontWeight = FontWeight.Bold, minFontSize = 11.sp)
                         }
 
                         Button(
@@ -861,14 +862,14 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                                 saveNotes(notes.filter { it.id != noteToDelete!!.id })
                                 noteToDelete = null
                             },
-                            modifier = Modifier.weight(1.1f).height(46.dp),
+                            modifier = Modifier.weight(1.1f).heightIn(min = 46.dp),
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color(0xFFFF3B30),
                                 contentColor = Color.White
                             )
                         ) {
-                            Text("Удалить", fontWeight = FontWeight.Bold)
+                            AutoResizedText("Удалить", fontWeight = FontWeight.Bold, minFontSize = 11.sp)
                         }
                     }
                 }
@@ -1343,24 +1344,25 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                                 saveNotes(notes.filter { it.id != noteToEdit!!.id })
                                 noteToEdit = null
                             },
-                            modifier = Modifier.weight(1f).height(48.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 48.dp),
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = if (isDarkTheme) Color(0xFFFF3B30).copy(alpha = 0.15f) else Color(0xFFFF3B30).copy(alpha = 0.10f),
                                 contentColor = Color(0xFFFF3B30)
                             )
                         ) {
-                            Text("Удалить", fontWeight = FontWeight.Bold)
+                            AutoResizedText("Удалить", fontWeight = FontWeight.Bold, minFontSize = 11.sp)
                         }
 
                         // Save button matching Event button aesthetic
                         Box(
                             modifier = Modifier
                                 .weight(1.3f)
-                                .height(48.dp)
+                                .heightIn(min = 48.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(MinAccent.copy(alpha = if (isDarkTheme) 0.20f else 0.15f))
                                 .border(1.dp, MinAccent.copy(alpha = if (isDarkTheme) 0.50f else 0.40f), RoundedCornerShape(14.dp))
+                                .padding(horizontal = 8.dp, vertical = 10.dp)
                                 .clickable {
                                     if (editText.isNotBlank() || editAttachments.isNotEmpty()) {
                                         AppHapticManager.playClick()
@@ -1608,7 +1610,7 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                 fontWeight = FontWeight.SemiBold,
                 color = labelColor,
                 maxLines = if (isCompact) 2 else 3,
-                lineHeight = 22.sp
+                lineHeight = 1.32.em
             )
             if (noteBody.isNotBlank()) {
                 Text(
@@ -1616,7 +1618,7 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                     fontSize = 14.sp,
                     color = MinTextSecondary,
                     maxLines = if (isCompact) 3 else 2,
-                    lineHeight = 20.sp
+                    lineHeight = 1.32.em
                 )
             }
             if (!isGridMode) {
@@ -1845,19 +1847,21 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                         Box(
                             modifier = Modifier
                                 .weight(1f)
-                                .height(38.dp)
+                                .heightIn(min = 38.dp)
                                 .clip(RoundedCornerShape(12.dp))
                                 .background(if (isSel) activeColor.copy(alpha = if (isDarkTheme) 0.22f else 0.16f) else MinCardBg)
                                 .border(1.dp, if (isSel) activeColor.copy(alpha = 0.6f) else MinBorder, RoundedCornerShape(12.dp))
                                 .clickable {
                                     AppHapticManager.playClick()
                                     selectedLessonTypeFilter = typeOption
-                                },
+                                }
+                                .padding(horizontal = 6.dp, vertical = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
-                            Text(
+                            AutoResizedText(
                                 text = if (count > 0 && typeOption != "Все") "$typeOption ($count)" else typeOption,
                                 fontSize = 13.sp,
+                                minFontSize = 9.5.sp,
                                 fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium,
                                 color = if (isSel) activeColor else MinTextSecondary,
                                 maxLines = 1
@@ -2172,7 +2176,7 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                     androidx.compose.foundation.text.BasicTextField(
                         value = newNoteText,
                         onValueChange = { newNoteText = it },
-                        textStyle = androidx.compose.ui.text.TextStyle(color = textC, fontSize = 18.sp, lineHeight = 26.sp),
+                        textStyle = androidx.compose.ui.text.TextStyle(color = textC, fontSize = 18.sp, lineHeight = 1.4.em),
                         cursorBrush = androidx.compose.ui.graphics.SolidColor(MinAccent),
                         modifier = Modifier.fillMaxWidth().heightIn(min = 130.dp, max = 240.dp),
                         decorationBox = { inner ->
@@ -2376,10 +2380,11 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(52.dp)
+                            .heightIn(min = 52.dp)
                             .clip(RoundedCornerShape(16.dp))
                             .background(if (canSave) MinAccent else chipBg)
-                            .clickable(enabled = canSave) { saveNewNote() },
+                            .clickable(enabled = canSave) { saveNewNote() }
+                            .padding(horizontal = 16.dp, vertical = 12.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Text("Сохранить", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = if (canSave) MinCardBg else secC)

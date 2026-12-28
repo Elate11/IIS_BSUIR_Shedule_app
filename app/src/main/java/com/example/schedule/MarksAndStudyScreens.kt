@@ -739,13 +739,13 @@ fun AppleSegmentedControl(
     androidx.compose.foundation.layout.Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(38.dp)
+            .heightIn(min = 40.dp)
             .clip(androidx.compose.foundation.shape.RoundedCornerShape(10.dp))
             .background(trackBg)
             .padding(2.dp)
     ) {
         androidx.compose.foundation.layout.Row(
-            modifier = androidx.compose.ui.Modifier.fillMaxSize(),
+            modifier = androidx.compose.ui.Modifier.fillMaxWidth().height(IntrinsicSize.Min),
             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
         ) {
             items.forEachIndexed { index, title ->
@@ -754,6 +754,7 @@ fun AppleSegmentedControl(
                     modifier = androidx.compose.ui.Modifier
                         .weight(1f)
                         .fillMaxHeight()
+                        .heightIn(min = 36.dp)
                         .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
                         .background(if (isSelected) thumbBg else Color.Transparent)
                         .then(
@@ -773,18 +774,17 @@ fun AppleSegmentedControl(
                                 AppHapticManager.playClick()
                                 onSelectIndex(index)
                             }
-                        ),
+                        )
+                        .padding(horizontal = 6.dp, vertical = 6.dp),
                     contentAlignment = androidx.compose.ui.Alignment.Center
                 ) {
-                    androidx.compose.material3.Text(
+                    AutoResizedText(
                         text = title,
-                        style = AppleTypography.subheadline().copy(
-                            fontSize = 13.sp,
-                            fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal
-                        ),
+                        fontSize = 13.sp,
+                        minFontSize = 9.5.sp,
+                        fontWeight = if (isSelected) androidx.compose.ui.text.font.FontWeight.SemiBold else androidx.compose.ui.text.font.FontWeight.Normal,
                         color = if (isSelected) textActive else textInactive,
-                        maxLines = 1,
-                        softWrap = false
+                        maxLines = 1
                     )
                 }
             }
@@ -1744,8 +1744,8 @@ fun MinMarksScreen(
                                         // Category Pill Badge (no background, no border)
                                         androidx.compose.foundation.layout.Box(
                                             modifier = androidx.compose.ui.Modifier
-                                                .width(36.dp)
-                                                .height(26.dp),
+                                                .widthIn(min = 40.dp)
+                                                .heightIn(min = 26.dp),
                                             contentAlignment = androidx.compose.ui.Alignment.CenterStart
                                         ) {
                                             androidx.compose.material3.Text(
@@ -1774,7 +1774,8 @@ fun MinMarksScreen(
 
                                                 androidx.compose.foundation.layout.Box(
                                                     modifier = androidx.compose.ui.Modifier
-                                                        .size(32.dp),
+                                                        .defaultMinSize(minWidth = 34.dp, minHeight = 34.dp)
+                                                        .padding(horizontal = 4.dp),
                                                     contentAlignment = androidx.compose.ui.Alignment.Center
                                                 ) {
                                                     androidx.compose.material3.Text(
@@ -1803,8 +1804,8 @@ fun MinMarksScreen(
                             ) {
                                 androidx.compose.foundation.layout.Box(
                                     modifier = androidx.compose.ui.Modifier
-                                        .width(36.dp)
-                                        .height(22.dp),
+                                        .widthIn(min = 40.dp)
+                                        .heightIn(min = 24.dp),
                                     contentAlignment = androidx.compose.ui.Alignment.CenterStart
                                 ) {
                                     androidx.compose.material3.Text(
@@ -2850,7 +2851,7 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
                             androidx.compose.foundation.layout.Box(
                                 modifier = androidx.compose.ui.Modifier
                                     .weight(1f)
-                                    .height(50.dp)
+                                    .heightIn(min = 50.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(MinCardBg)
                                     .border(1.dp, MinBorder, RoundedCornerShape(14.dp))
@@ -2874,7 +2875,7 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
                             androidx.compose.foundation.layout.Box(
                                 modifier = androidx.compose.ui.Modifier
                                     .weight(1.5f)
-                                    .height(50.dp)
+                                    .heightIn(min = 50.dp)
                                     .clip(RoundedCornerShape(14.dp))
                                     .background(if (hasSignature) currentAccent else MinBorder.copy(alpha = 0.4f))
                                     .clickable(enabled = hasSignature) {

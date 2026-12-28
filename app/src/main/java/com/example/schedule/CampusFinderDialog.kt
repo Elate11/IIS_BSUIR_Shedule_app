@@ -507,9 +507,9 @@ fun CampusFinderScreen(
                                                     .padding(horizontal = 16.dp, vertical = 13.dp),
                                                 verticalAlignment = Alignment.CenterVertically
                                             ) {
-                                                Column(modifier = Modifier.width(52.dp)) {
-                                                    Text(l.startLessonTime.orEmpty(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary)
-                                                    Text(l.endLessonTime.orEmpty(), fontSize = 12.sp, color = MinTextSecondary)
+                                                Column(modifier = Modifier.widthIn(min = 56.dp)) {
+                                                    Text(l.startLessonTime.orEmpty(), fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary, maxLines = 1, softWrap = false)
+                                                    Text(l.endLessonTime.orEmpty(), fontSize = 12.sp, color = MinTextSecondary, maxLines = 1, softWrap = false)
                                                 }
                                                 Column(modifier = Modifier.weight(1f).padding(horizontal = 8.dp)) {
                                                     Text(
@@ -684,14 +684,16 @@ fun CampusFinderScreen(
                                                 .padding(horizontal = 16.dp, vertical = 13.dp),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
-                                            Column(modifier = Modifier.width(54.dp)) {
+                                            Column(modifier = Modifier.widthIn(min = 56.dp)) {
                                                 Text(
                                                     slot.start,
                                                     fontSize = 14.sp,
                                                     fontWeight = FontWeight.SemiBold,
-                                                    color = if (isCurrent) MinAccent else MinTextPrimary
+                                                    color = if (isCurrent) MinAccent else MinTextPrimary,
+                                                    maxLines = 1,
+                                                    softWrap = false
                                                 )
-                                                Text(slot.end, fontSize = 12.sp, color = MinTextSecondary)
+                                                Text(slot.end, fontSize = 12.sp, color = MinTextSecondary, maxLines = 1, softWrap = false)
                                             }
                                             Column(modifier = Modifier.weight(1f)) {
                                                 Text(
@@ -831,9 +833,11 @@ fun CampusFinderScreen(
                                                     fontSize = 15.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = MinTextPrimary,
-                                                    modifier = Modifier.width(74.dp),
-                                                    maxLines = 1
+                                                    modifier = Modifier.widthIn(min = 74.dp),
+                                                    maxLines = 1,
+                                                    softWrap = false
                                                 )
+                                                Spacer(modifier = Modifier.width(8.dp))
                                                 Text(
                                                     "${active.subject} ${active.type}".trim(),
                                                     fontSize = 14.sp,
@@ -885,19 +889,20 @@ fun CampusFinderScreen(
                                                     }
                                                     .padding(horizontal = 12.dp, vertical = 11.dp)
                                             ) {
-                                                Text(
-                                                    r.auditory,
+                                                AutoResizedText(
+                                                    text = r.auditory,
                                                     fontSize = 15.sp,
+                                                    minFontSize = 10.sp,
                                                     fontWeight = FontWeight.SemiBold,
                                                     color = MinTextPrimary,
-                                                    maxLines = 1,
-                                                    overflow = TextOverflow.Ellipsis
+                                                    maxLines = 1
                                                 )
                                                 Spacer(modifier = Modifier.height(2.dp))
-                                                Text(
+                                                AutoResizedText(
                                                     text = r.nextSlot?.let { "до ${it.start}" }
                                                         ?: r.typeAbbrev.ifBlank { r.floor.ifBlank { "свободна" } },
                                                     fontSize = 11.5.sp,
+                                                    minFontSize = 9.sp,
                                                     color = MinTextSecondary,
                                                     maxLines = 1
                                                 )
@@ -975,10 +980,10 @@ private fun MinimalSearchBar(
     Row(
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(14.dp))
             .background(resolvedBg)
-            .padding(horizontal = 14.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Icon(Icons.Outlined.Search, contentDescription = null, tint = resolvedSecondary, modifier = Modifier.size(18.dp))

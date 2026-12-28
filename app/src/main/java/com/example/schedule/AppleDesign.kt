@@ -50,7 +50,9 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.text.style.TextOverflow
 
 /**
  * Apple Design System tokens & components based on official Apple design language:
@@ -142,12 +144,12 @@ object AppleTokens {
 
 object AppleTypography {
     // SF Pro Display: Display sizes >= 17sp use negative letter spacing ("Apple tight")
-    // Weight ladder: 300, 400, 600, 700 (500 is intentionally absent)
+    // Proportional em lineHeight ensures text scales cleanly at ANY fontScale or .copy(fontSize = ...)
     fun heroDisplay(fontFamily: FontFamily? = null) = TextStyle(
         fontSize = 42.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = (-0.5).sp,
-        lineHeight = 46.sp,
+        lineHeight = 1.12.em,
         fontFamily = fontFamily
     )
 
@@ -155,7 +157,7 @@ object AppleTypography {
         fontSize = 32.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = (-0.4).sp,
-        lineHeight = 36.sp,
+        lineHeight = 1.15.em,
         fontFamily = fontFamily
     )
 
@@ -163,7 +165,7 @@ object AppleTypography {
         fontSize = 24.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = (-0.35).sp,
-        lineHeight = 30.sp,
+        lineHeight = 1.22.em,
         fontFamily = fontFamily
     )
 
@@ -171,7 +173,7 @@ object AppleTypography {
         fontSize = 20.sp,
         fontWeight = FontWeight.Normal,
         letterSpacing = 0.sp,
-        lineHeight = 26.sp,
+        lineHeight = 1.28.em,
         fontFamily = fontFamily
     )
 
@@ -179,7 +181,7 @@ object AppleTypography {
         fontSize = 19.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = 0.sp,
-        lineHeight = 24.sp,
+        lineHeight = 1.26.em,
         fontFamily = fontFamily
     )
 
@@ -187,7 +189,7 @@ object AppleTypography {
         fontSize = 17.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = (-0.3).sp,
-        lineHeight = 22.sp,
+        lineHeight = 1.28.em,
         fontFamily = fontFamily
     )
 
@@ -195,7 +197,7 @@ object AppleTypography {
         fontSize = 17.sp,
         fontWeight = FontWeight.Normal,
         letterSpacing = (-0.3).sp,
-        lineHeight = 25.sp,
+        lineHeight = 1.35.em,
         fontFamily = fontFamily
     )
 
@@ -203,7 +205,7 @@ object AppleTypography {
         fontSize = 14.sp,
         fontWeight = FontWeight.Normal,
         letterSpacing = (-0.2).sp,
-        lineHeight = 18.sp,
+        lineHeight = 1.28.em,
         fontFamily = fontFamily
     )
 
@@ -211,7 +213,7 @@ object AppleTypography {
         fontSize = 14.sp,
         fontWeight = FontWeight.SemiBold,
         letterSpacing = (-0.2).sp,
-        lineHeight = 18.sp,
+        lineHeight = 1.28.em,
         fontFamily = fontFamily
     )
 
@@ -219,7 +221,7 @@ object AppleTypography {
         fontSize = 14.sp,
         fontWeight = FontWeight.Normal,
         letterSpacing = (-0.2).sp,
-        lineHeight = 18.sp,
+        lineHeight = 1.25.em,
         fontFamily = fontFamily
     )
 
@@ -227,7 +229,7 @@ object AppleTypography {
         fontSize = 12.sp,
         fontWeight = FontWeight.Normal,
         letterSpacing = (-0.1).sp,
-        lineHeight = 15.sp,
+        lineHeight = 1.25.em,
         fontFamily = fontFamily
     )
 
@@ -304,10 +306,10 @@ fun AppleButtonPrimary(
         interactionSource = interactionSource,
         modifier = modifier
             .scale(scale)
-            .height(44.dp)
+            .heightIn(min = 44.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 22.dp, vertical = 11.dp),
+            modifier = Modifier.padding(horizontal = 22.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
@@ -323,7 +325,9 @@ fun AppleButtonPrimary(
             Text(
                 text = text,
                 style = AppleTypography.captionStrong().copy(fontSize = 15.sp),
-                color = contentColor
+                color = contentColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -369,10 +373,10 @@ fun AppleButtonSecondaryPill(
         interactionSource = interactionSource,
         modifier = modifier
             .scale(scale)
-            .height(44.dp)
+            .heightIn(min = 44.dp)
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 22.dp, vertical = 11.dp),
+            modifier = Modifier.padding(horizontal = 22.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.Center
         ) {
@@ -388,7 +392,9 @@ fun AppleButtonSecondaryPill(
             Text(
                 text = text,
                 style = AppleTypography.captionStrong().copy(fontSize = 15.sp),
-                color = blueColor
+                color = blueColor,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -427,7 +433,7 @@ fun AppleButtonUtility(
         interactionSource = interactionSource,
         modifier = modifier
             .scale(scale)
-            .height(34.dp)
+            .heightIn(min = 34.dp)
     ) {
         Box(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
@@ -436,7 +442,9 @@ fun AppleButtonUtility(
             Text(
                 text = text,
                 style = AppleTypography.buttonUtility(),
-                color = textColor
+                color = textColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
     }
@@ -535,11 +543,11 @@ fun AppleSearchInput(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(44.dp)
+            .heightIn(min = 44.dp)
             .clip(RoundedCornerShape(AppleTokens.RadiusPill))
             .background(resolvedBg)
             .border(1.dp, borderColor, RoundedCornerShape(AppleTokens.RadiusPill))
-            .padding(horizontal = 16.dp),
+            .padding(horizontal = 16.dp, vertical = 9.dp),
         contentAlignment = Alignment.CenterStart
     ) {
         Row(
@@ -739,7 +747,7 @@ fun AppleVerticalDateRail(
     // Pure floating numbers in the air with dissolved top and bottom
     Box(
         modifier = modifier
-            .width(50.dp)
+            .widthIn(min = 50.dp)
             .fillMaxHeight()
             .graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen)
             .drawWithContent {
@@ -798,8 +806,8 @@ fun AppleVerticalDateRail(
 
                 Box(
                     modifier = Modifier
-                        .width(46.dp)
-                        .height(52.dp)
+                        .defaultMinSize(minWidth = 46.dp, minHeight = 52.dp)
+                        .padding(vertical = 3.dp)
                         .scale(scale)
                         .clickable(
                             interactionSource = interactionSource,

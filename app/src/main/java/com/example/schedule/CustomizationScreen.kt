@@ -82,6 +82,7 @@ import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
 
 import kotlinx.coroutines.*
 import okhttp3.*
@@ -176,7 +177,7 @@ fun MinCustomizationView(
                             "Вы уверены, что хотите удалить это сохранённое сочетание цветов?",
                             fontSize = 14.sp,
                             color = MinTextSecondary,
-                            lineHeight = 19.sp
+                            lineHeight = 1.32.em
                         )
                     }
 
@@ -189,14 +190,14 @@ fun MinCustomizationView(
                                 AppHapticManager.playClick()
                                 paletteIndexToDelete = null
                             },
-                            modifier = Modifier.weight(1f).height(46.dp),
+                            modifier = Modifier.weight(1f).heightIn(min = 46.dp),
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = MinTextPrimary.copy(alpha = 0.08f),
                                 contentColor = MinTextPrimary
                             )
                         ) {
-                            Text("Отмена", fontWeight = FontWeight.Bold)
+                            AutoResizedText("Отмена", fontWeight = FontWeight.Bold, minFontSize = 11.sp)
                         }
 
                         Button(
@@ -209,7 +210,7 @@ fun MinCustomizationView(
                                 savedCustomPalettesStr = updatedStr
                                 paletteIndexToDelete = null
                             },
-                            modifier = Modifier.weight(1.1f).height(46.dp),
+                            modifier = Modifier.weight(1.1f).heightIn(min = 46.dp),
                             shape = RoundedCornerShape(14.dp),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color(0xFFFF3B30),
@@ -679,7 +680,7 @@ fun MinCustomizationView(
                                 .putFloat("snowfall_fps", 60f)
                                 .apply()
                         },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         shape = RoundedCornerShape(12.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, MinBorder)
                     ) {
@@ -852,7 +853,7 @@ fun MinCustomizationView(
                                 .putFloat("garland_fps", 60f)
                                 .apply()
                         },
-                        modifier = Modifier.fillMaxWidth().height(48.dp),
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                         shape = RoundedCornerShape(12.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, MinBorder)
                     ) {
@@ -1226,11 +1227,11 @@ fun MinCustomizationView(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(42.dp)
+                                .heightIn(min = 42.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(previewInputBg)
                                 .border(1.dp, currentAccent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
-                                .padding(horizontal = 14.dp),
+                                .padding(horizontal = 14.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Icon(Icons.Outlined.Search, contentDescription = null, tint = previewInputText.copy(alpha = 0.65f), modifier = Modifier.size(16.dp))
@@ -2446,10 +2447,11 @@ fun MinCustomizationView(
                         // Текущее время
                         Box(
                             modifier = Modifier
-                                .height(34.dp)
+                                .heightIn(min = 34.dp)
                                 .padding(horizontal = 10.dp)
                                 .background(MinBg)
-                                .border(1.dp, currentAccent, RoundedCornerShape(8.dp)),
+                                .border(1.dp, currentAccent, RoundedCornerShape(8.dp))
+                                .padding(vertical = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             val timeStr = "%02d:%02d".format(sportHour, sportMinute)
@@ -2575,7 +2577,7 @@ fun MinCustomizationView(
 
                         Box(
                             modifier = Modifier
-                                .height(38.dp)
+                                .heightIn(min = 38.dp)
                                 .padding(horizontal = 12.dp)
                                 .border(1.dp, MinTextPrimary, RoundedCornerShape(10.dp)),
                             contentAlignment = Alignment.Center
@@ -2681,7 +2683,7 @@ fun MinCustomizationView(
                     Box(
                         modifier = Modifier
                             .weight(1f)
-                            .height(44.dp)
+                            .heightIn(min = 44.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(if (isSelected) MinTextPrimary.copy(alpha = 0.12f) else Color.Transparent)
                             .border(
@@ -2717,7 +2719,7 @@ fun MinCustomizationView(
                 text = modeDescription,
                 fontSize = 14.sp,
                 color = MinTextSecondary,
-                lineHeight = 18.sp
+                lineHeight = 1.28.em
             )
 
                 Spacer(modifier = Modifier.height(16.dp))
@@ -2734,7 +2736,8 @@ fun MinCustomizationView(
                 var draggingTabId by remember { mutableStateOf<String?>(null) }
                 var dragOffsetY by remember { mutableFloatStateOf(0f) }
                 val latestOrderedTabs by rememberUpdatedState(orderedTabsState)
-                val rowHeightDp = 50.dp
+                val tabRowScale = androidx.compose.ui.platform.LocalDensity.current.fontScale.coerceIn(1f, 1.55f)
+                val rowHeightDp = (52f * tabRowScale).dp
                 val rowGapDp = 8.dp
                 val rowStepPx = with(androidx.compose.ui.platform.LocalDensity.current) { (rowHeightDp + rowGapDp).toPx() }
                 val handleZonePx = with(androidx.compose.ui.platform.LocalDensity.current) { 80.dp.toPx() }
@@ -2771,7 +2774,7 @@ fun MinCustomizationView(
                     "Тяните за ☰ вверх/вниз для порядка • нажмите домик для стартового экрана",
                     fontSize = 12.5.sp,
                     color = MinTextSecondary,
-                    lineHeight = 16.sp
+                    lineHeight = 1.28.em
                 )
                 Spacer(modifier = Modifier.height(10.dp))
 
@@ -2889,10 +2892,12 @@ fun MinCustomizationView(
                                         tab.title,
                                         fontSize = 15.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = MinTextPrimary
+                                        color = MinTextPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                     if (isHome) {
-                                        Text("Домашний экран", fontSize = 11.sp, color = currentAccent, fontWeight = FontWeight.Medium)
+                                        Text("Домашний экран", fontSize = 11.sp, color = currentAccent, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                     }
                                 }
                                 Box(
@@ -3028,7 +3033,7 @@ fun MinCustomizationView(
                 Spacer(modifier = Modifier.height(8.dp))
                 androidx.compose.material3.OutlinedButton(
                     onClick = { AppHapticManager.playClick() },
-                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                     shape = RoundedCornerShape(12.dp),
                     border = androidx.compose.foundation.BorderStroke(1.dp, MinBorder)
                 ) {
@@ -3153,7 +3158,7 @@ fun MinCustomizationView(
                     AppHapticManager.playClick()
                     IntroVideoPreviewTrigger.requestReplay = true
                 },
-                modifier = Modifier.fillMaxWidth().height(48.dp),
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
                 shape = RoundedCornerShape(12.dp),
                 border = androidx.compose.foundation.BorderStroke(1.dp, MinBorder)
             ) {

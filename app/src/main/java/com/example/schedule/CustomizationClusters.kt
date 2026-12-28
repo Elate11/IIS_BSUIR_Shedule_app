@@ -96,7 +96,7 @@ fun CustomizationClusterCard(
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
                     color = textPrimary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
                 Spacer(modifier = Modifier.height(2.dp))
@@ -104,7 +104,7 @@ fun CustomizationClusterCard(
                     text = subtitle,
                     fontSize = 12.5.sp,
                     color = textSecondary,
-                    maxLines = 1,
+                    maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )
             }
@@ -113,6 +113,7 @@ fun CustomizationClusterCard(
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
+                        .widthIn(max = 120.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(accentColor.copy(alpha = 0.18f))
                         .padding(horizontal = 8.dp, vertical = 3.dp)
