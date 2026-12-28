@@ -216,15 +216,17 @@ private object SnowPhysicsBridge {
 }
 
 /**
- * Non-blocking parent gesture modifier for snow clearing, snowball rolling, and tap-to-explode.
- * Runs on PointerEventPass.Final so EVERY child button (e.g. "Сессия", bottom nav, cards, sliders)
- * handles its own click FIRST and is NEVER blocked!
+ * Smart non-blocking gesture modifier for snow clearing, snowball rolling, and tap-to-explode.
+ * Runs on PointerEventPass.Initial:
+ * - Normal taps on buttons (e.g. "Сессия", bottom nav, cards) are NEVER consumed unless tapping directly on a snowball.
+ * - Drags starting inside the snowdrift or on a snowball claim the gesture cleanly BEFORE LazyColumn / HorizontalPager
+ *   can steal it, so snow clearing and snowball rolling always work effortlessly!
  */
 fun Modifier.snowTouchPassthrough(enabled: Boolean): Modifier {
     if (!enabled) return this
     return this.pointerInput(Unit) {
         awaitEachGesture {
-            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             val dPx = SnowPhysicsBridge.densityPx.coerceAtLeast(1f)
             val h = SnowPhysicsBridge.canvasHeight
             val w = SnowPhysicsBridge.canvasWidth
@@ -241,61 +243,61 @@ fun Modifier.snowTouchPassthrough(enabled: Boolean): Modifier {
 
             synchronized(SnowPhysicsBridge.lock) {
                 activeBall = SnowPhysicsBridge.snowballs.lastOrNull { sb ->
-                    val hitR = sb.radius + 22f * dPx
+                    val hitR = sb.radius + 24f * dPx
                     (sb.x - startX).pow(2) + (sb.y - startY).pow(2) <= hitR.pow(2)
                 }
                 if (activeBall != null) {
                     startedOnBall = true
                 }
                 val localGround = SnowPhysicsBridge.groundYAtLocked(startX)
-                inSnowZone = startY >= (localGround - 34f * dPx)
+                // Active interactive band: anywhere inside the snowdrift + 26dp above its top surface
+                inSnowZone = startY >= (localGround - 26f * dPx)
             }
 
             if (!startedOnBall && !inSnowZone) return@awaitEachGesture
 
+            // Do NOT consume down — let normal taps on buttons ("Сессия", bottom bar) pass through untouched!
             var totalDrag = 0f
             var maxMove = 0f
+            var claimedDrag = false
             var lastVx = 0f
             var lastVy = 0f
             var lastTime = System.nanoTime()
-            var childConsumedAny = down.isConsumed
             val pointerId = down.id
 
             while (true) {
-                val event = awaitPointerEvent(pass = PointerEventPass.Final)
+                val event = awaitPointerEvent(pass = PointerEventPass.Initial)
                 val change = event.changes.firstOrNull { it.id == pointerId } ?: break
-                if (change.isConsumed) {
-                    childConsumedAny = true
-                }
 
                 if (!change.pressed) {
                     synchronized(SnowPhysicsBridge.lock) {
                         val ball = activeBall
                         if (ball != null) {
                             ball.grabbed = false
-                            // Only explode on tap if NO UI button under the finger consumed the click!
-                            if (startedOnBall && maxMove < 22f * dPx && !childConsumedAny) {
+                            if (startedOnBall && maxMove < 20f * dPx) {
+                                // Direct tap on a snowball -> explode across the whole screen!
                                 SnowPhysicsBridge.shatterSnowballLocked(ball)
                                 SnowPhysicsBridge.snowballs.remove(ball)
-                            } else if (maxMove >= 10f * dPx) {
+                                change.consume()
+                            } else if (claimedDrag) {
                                 ball.vx = safeCoerce(lastVx, -1250f, 1250f)
                                 ball.vy = safeCoerce(lastVy, -1350f, 700f)
                                 if (hypot(lastVx, lastVy) > 1450f) {
                                     SnowPhysicsBridge.shatterSnowballLocked(ball)
                                     SnowPhysicsBridge.snowballs.remove(ball)
                                 }
+                                change.consume()
                             }
+                        } else if (claimedDrag) {
+                            change.consume()
                         }
                     }
                     break
                 }
 
-                // If a child (like Slider or vertical LazyColumn scroll) already consumed this drag, stay out of the way
-                if (change.isConsumed) continue
-
                 val delta = change.positionChange()
                 val step = hypot(delta.x, delta.y)
-                if (step < 0.5f) continue
+                if (step < 0.4f) continue
 
                 val now = System.nanoTime()
                 val dt = safeCoerce((now - lastTime) / 1_000_000_000f, 0.004f, 0.05f)
@@ -307,8 +309,25 @@ fun Modifier.snowTouchPassthrough(enabled: Boolean): Modifier {
                 val gyPos = change.position.y
                 maxMove = maxOf(maxMove, hypot(gxPos - startX, gyPos - startY))
 
-                // Wait until finger moves slightly before grabbing so normal taps pass cleanly to buttons
-                if (maxMove < 8f * dPx) continue
+                // Wait for tiny drag threshold so quick taps on "Сессия" or nav buttons NEVER get hijacked
+                if (!claimedDrag) {
+                    if (maxMove < 7f * dPx) continue
+                    // If user is clearly doing a vertical scroll starting above the snow surface, let LazyColumn scroll!
+                    val dxTotal = abs(gxPos - startX)
+                    val dyTotal = abs(gyPos - startY)
+                    if (!startedOnBall && dyTotal > dxTotal * 1.45f) {
+                        val localGroundNow = synchronized(SnowPhysicsBridge.lock) {
+                            SnowPhysicsBridge.groundYAtLocked(startX)
+                        }
+                        if (startY < localGroundNow + 4f * dPx) {
+                            return@awaitEachGesture
+                        }
+                    }
+                    claimedDrag = true
+                }
+
+                // We own this snow drag — consume BEFORE HorizontalPager / LazyColumn can steal it!
+                change.consume()
 
                 synchronized(SnowPhysicsBridge.lock) {
                     val curW = SnowPhysicsBridge.canvasWidth.coerceAtLeast(100f)
@@ -319,11 +338,11 @@ fun Modifier.snowTouchPassthrough(enabled: Boolean): Modifier {
                         ball.grabbed = true
                         ball.x = safeCoerce(gxPos, ball.radius, curW - ball.radius)
                         ball.y = safeCoerce(gyPos, ball.radius, curH - ball.radius)
-                        if (gyPos + ball.radius >= localGround - 24f * dPx) {
+                        if (gyPos + ball.radius >= localGround - 28f * dPx) {
                             val gathered = SnowPhysicsBridge.consumeSnowAtLocked(gxPos, ball.radius.coerceAtLeast(24f * dPx), 0.28f)
                             ball.angle += delta.x / ball.radius.coerceAtLeast(minBallRadius)
                             if (ball.radius < maxBallRadius) {
-                                val growth = (gathered * 0.42f + step * 0.048f) / (1f + ball.radius / (42f * dPx))
+                                val growth = (gathered * 0.42f + step * 0.052f) / (1f + ball.radius / (42f * dPx))
                                 ball.radius = safeCoerce(ball.radius + growth, minBallRadius, maxBallRadius)
                                 if (Random.nextFloat() < 0.48f) {
                                     SnowPhysicsBridge.spawnDustLocked(gxPos, localGround, lastVx * 0.35f, -40f, 1)
@@ -331,11 +350,11 @@ fun Modifier.snowTouchPassthrough(enabled: Boolean): Modifier {
                             }
                         }
                     } else if (inSnowZone) {
-                        val swept = SnowPhysicsBridge.consumeSnowAtLocked(gxPos, 28f * dPx, 0.44f)
-                        if (swept > 0.16f) {
+                        val swept = SnowPhysicsBridge.consumeSnowAtLocked(gxPos, 30f * dPx, 0.46f)
+                        if (swept > 0.14f) {
                             SnowPhysicsBridge.spawnDustLocked(gxPos, minOf(gyPos, localGround), lastVx * 0.45f, -60f, 2)
                         }
-                        if (totalDrag > 22f * dPx && SnowPhysicsBridge.snowballs.size < SnowPhysicsBridge.MAX_SNOWBALLS && swept > 0.08f) {
+                        if (totalDrag > 20f * dPx && SnowPhysicsBridge.snowballs.size < SnowPhysicsBridge.MAX_SNOWBALLS && (swept > 0.06f || totalDrag > 36f * dPx)) {
                             val sb = OrganicSnowball(
                                 id = SnowPhysicsBridge.nextBallId++,
                                 x = safeCoerce(gxPos, minBallRadius, curW - minBallRadius),
