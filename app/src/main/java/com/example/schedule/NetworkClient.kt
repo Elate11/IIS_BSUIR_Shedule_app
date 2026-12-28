@@ -36,8 +36,13 @@ object NetworkClient {
 
     private fun loadCookiesFromPrefs() {
         try {
-            val prefs = getPrefs() ?: return
-            val savedCookieString = prefs.getString("saved_cookies", null) ?: return
+            val ctx = appContext ?: return
+            val savedCookieString = SecureAuthStorage.getSecret(
+                ctx,
+                key = "saved_cookies",
+                legacyPrefsName = "app_network_cookies",
+                legacyKey = "saved_cookies"
+            ) ?: return
             val host = "iis.bsuir.by"
             val list = mutableListOf<Cookie>()
             savedCookieString.split("; ").forEach { pair ->
@@ -62,10 +67,10 @@ object NetworkClient {
 
     private fun saveCookiesToPrefs() {
         try {
-            val prefs = getPrefs() ?: return
+            val ctx = appContext ?: return
             val hostCookies = cookieStore["iis.bsuir.by"] ?: emptyList()
             val cookieStr = hostCookies.joinToString("; ") { "${it.name}=${it.value}" }
-            prefs.edit().putString("saved_cookies", cookieStr).apply()
+            SecureAuthStorage.putSecret(ctx, "saved_cookies", cookieStr)
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -137,12 +142,22 @@ object NetworkClient {
             response.close()
             val prefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
             val username = prefs.getString("gradebook_number", null) ?: prefs.getString("gradebook", null)
-            val password = prefs.getString("saved_password", null)
+            val password = SecureAuthStorage.getSecret(
+                context,
+                key = "saved_password",
+                legacyPrefsName = "app_prefs",
+                legacyKey = "saved_password"
+            )
 
             if (!username.isNullOrBlank() && !password.isNullOrBlank()) {
                 val reLoginOk = login(username, password, prefs)
                 if (reLoginOk) {
-                    val freshToken = prefs.getString("auth_token", null)
+                    val freshToken = SecureAuthStorage.getSecret(
+                        context,
+                        key = "auth_token",
+                        legacyPrefsName = "app_prefs",
+                        legacyKey = "auth_token"
+                    ) ?: prefs.getString("auth_token", null)
                     val rebuilt = request.newBuilder().apply {
                         removeHeader("Cookie")
                         if (!freshToken.isNullOrBlank()) {
@@ -191,6 +206,10 @@ object NetworkClient {
                     if (extractedToken.isEmpty()) extractedToken = responseBody ?: ""
 
                     if (responseBody != null) {
+                        appContext?.let { ctx ->
+                            SecureAuthStorage.putSecret(ctx, "saved_password", password)
+                            SecureAuthStorage.putSecret(ctx, "auth_token", extractedToken)
+                        }
                         try {
                             val respJson = JSONObject(responseBody)
                             prefs.edit()
@@ -198,13 +217,13 @@ object NetworkClient {
                                 .putString("login_fio", respJson.optString("fio"))
                                 .putString("login_group", respJson.optString("group"))
                                 .putString("login_photo", respJson.optString("photoUrl"))
-                                .putString("saved_password", password)
+                                .remove("saved_password")
                                 .putString("gradebook_number", username)
                                 .apply()
                         } catch (_: Exception) {
                             prefs.edit()
                                 .putString("auth_token", extractedToken)
-                                .putString("saved_password", password)
+                                .remove("saved_password")
                                 .putString("gradebook_number", username)
                                 .apply()
                         }
@@ -225,6 +244,6 @@ object NetworkClient {
             cookieStore.clear()
         }
         val ctx = context ?: appContext
-        ctx?.getSharedPreferences("app_network_cookies", Context.MODE_PRIVATE)?.edit()?.clear()?.apply()
+        ctx?.let { SecureAuthStorage.clearAll(it) }
     }
 }

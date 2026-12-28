@@ -4,14 +4,15 @@
     <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
-    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
-    <uses-permission android:name="android.permission.USE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.READ_CALENDAR" />
     <uses-permission android:name="android.permission.WRITE_CALENDAR" />
+    <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <application
         android:allowBackup="true"
+        android:fullBackupContent="@xml/backup_rules"
+        android:dataExtractionRules="@xml/data_extraction_rules"
         android:label="IIS"
         android:icon="@drawable/bsuir_logo"
         android:roundIcon="@drawable/bsuir_logo"
@@ -30,6 +31,13 @@
         </activity>
         <receiver android:name=".NoteReminderReceiver" android:exported="false" />
         <receiver android:name=".SportReminderReceiver" android:exported="false" />
+        <receiver android:name=".LiveClassUpdateReceiver" android:exported="false" />
+        <receiver android:name=".ScheduleChangeReceiver" android:exported="false" />
+        <receiver android:name=".AppBootReceiver" android:exported="false">
+            <intent-filter>
+                <action android:name="android.intent.action.BOOT_COMPLETED" />
+            </intent-filter>
+        </receiver>
         <receiver
             android:name=".ScheduleWidgetProvider"
             android:exported="true"

@@ -1,17 +1,37 @@
 package com.example.schedule
 
+import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import java.util.Calendar
 
+/**
+ * Background AlarmManager receiver that keeps Live Activity notification (and home widget!)
+ * updated even when the app is completely closed.
+ */
+class LiveClassUpdateReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent) {
+        if (!LiveClassNotificationManager.isEnabled(context)) {
+            LiveClassNotificationManager.cancelNotification(context)
+            return
+        }
+        val todayLessons = LiveClassNotificationManager.loadTodayLessonsFromCache(context)
+        LiveClassNotificationManager.updateLiveNotification(context, todayLessons)
+        // Also refresh home widget so active class countdown stays fresh
+        ScheduleWidgetProvider.updateAllWidgets(context)
+    }
+}
+
 object LiveClassNotificationManager {
     private const val CHANNEL_ID = "live_class_status"
     private const val NOTIFICATION_ID = 10042
+    private const val ALARM_REQ_CODE = 10042
     private const val PREFS_KEY_ENABLED = "live_class_notification_enabled"
     private const val PREFS_KEY_SHOW_PROGRESS = "live_class_show_progress"
     private const val PREFS_KEY_SHOW_BREAKS = "live_class_show_breaks"
@@ -30,6 +50,10 @@ object LiveClassNotificationManager {
 
         if (!enabled) {
             cancelNotification(context)
+            cancelBackgroundTicks(context)
+        } else {
+            val today = loadTodayLessonsFromCache(context)
+            updateLiveNotification(context, today)
         }
     }
 
@@ -78,7 +102,7 @@ object LiveClassNotificationManager {
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "Текущая пара (Live Activity)",
-                NotificationManager.IMPORTANCE_LOW // Не звенит каждую минуту при обновлении прогресса
+                NotificationManager.IMPORTANCE_LOW
             ).apply {
                 description = "Показывает статус текущей пары, время до звонка и следующий кабинет"
                 setShowBadge(false)
@@ -87,19 +111,97 @@ object LiveClassNotificationManager {
         }
     }
 
+    fun loadTodayLessonsFromCache(context: Context): List<Lesson> {
+        val appPrefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+        val groupPrefs = context.getSharedPreferences("group_prefs", Context.MODE_PRIVATE)
+        val subgroup = groupPrefs.getInt("subgroup", 0)
+        val targetGroup = appPrefs.getString("selectedGroup", null)
+            ?.takeIf { it.isNotBlank() && it != "114001" }
+            ?: appPrefs.getString("login_group", null)?.takeIf { it.isNotBlank() && it != "114001" }
+            ?: "310101"
+
+        val dm = DataManager(context)
+        val allLessons = dm.getLessonsForTarget(targetGroup).ifEmpty { dm.getLessons() }
+        val (todayDow, todayWeek) = getBsuirWeekForCalendarDay(7)
+        val cal = Calendar.getInstance()
+        val todayStr = "%02d.%02d.%04d".format(
+            cal.get(Calendar.DAY_OF_MONTH),
+            cal.get(Calendar.MONTH) + 1,
+            cal.get(Calendar.YEAR)
+        )
+
+        return allLessons.filter { l ->
+            !l.isAnnouncement &&
+                l.dayOfWeek == todayDow &&
+                (l.weeks.isEmpty() || l.weeks.contains(todayWeek)) &&
+                (subgroup == 0 || l.subgroup == 0 || l.subgroup == subgroup) &&
+                isLessonActiveOnDate(l.dateLesson, l.startLessonDate, l.endLessonDate, todayStr)
+        }
+    }
+
+    private fun scheduleAlarmAt(context: Context, triggerAtMillis: Long) {
+        val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val pi = PendingIntent.getBroadcast(
+            context,
+            ALARM_REQ_CODE,
+            Intent(context, LiveClassUpdateReceiver::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val safeTime = triggerAtMillis.coerceAtLeast(System.currentTimeMillis() + 30_000L)
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                am.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, safeTime, pi)
+            } else {
+                am.setExact(AlarmManager.RTC_WAKEUP, safeTime, pi)
+            }
+        } catch (_: SecurityException) {
+            am.set(AlarmManager.RTC_WAKEUP, safeTime, pi)
+        }
+    }
+
+    fun cancelBackgroundTicks(context: Context) {
+        val am = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
+        val pi = PendingIntent.getBroadcast(
+            context,
+            ALARM_REQ_CODE,
+            Intent(context, LiveClassUpdateReceiver::class.java),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        am.cancel(pi)
+    }
+
+    fun scheduleNextBackgroundTick(context: Context) {
+        if (!isEnabled(context)) {
+            cancelBackgroundTicks(context)
+            return
+        }
+        val today = loadTodayLessonsFromCache(context)
+        updateLiveNotification(context, today)
+    }
+
     fun updateLiveNotification(context: Context, todayLessons: List<Lesson>) {
         if (!isEnabled(context)) {
             cancelNotification(context)
-            return
-        }
-
-        if (todayLessons.isEmpty()) {
-            cancelNotification(context)
+            cancelBackgroundTicks(context)
             return
         }
 
         val now = Calendar.getInstance()
+        val nowMs = now.timeInMillis
         val nowSec = (now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)) * 60 + now.get(Calendar.SECOND)
+
+        if (todayLessons.isEmpty()) {
+            cancelNotification(context)
+            // Wake up tomorrow morning at 07:55 to check next day's classes
+            val tomorrow = Calendar.getInstance().apply {
+                add(Calendar.DAY_OF_MONTH, 1)
+                set(Calendar.HOUR_OF_DAY, 7)
+                set(Calendar.MINUTE, 55)
+                set(Calendar.SECOND, 0)
+            }
+            scheduleAlarmAt(context, tomorrow.timeInMillis)
+            return
+        }
 
         data class LessonTime(val lesson: Lesson, val startSec: Int, val endSec: Int)
 
@@ -123,14 +225,13 @@ object LiveClassNotificationManager {
         val showBreaks = isShowBreaks(context)
         val showNext = isShowNextLesson(context)
 
-        // Нажатие открывает приложение
         val contentIntent = PendingIntent.getActivity(
             context,
             0,
             Intent(context, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_SINGLE_TOP
             },
-            PendingIntent.FLAG_UPDATE_CURRENT or (if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) PendingIntent.FLAG_IMMUTABLE else 0)
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         if (active != null) {
@@ -163,6 +264,8 @@ object LiveClassNotificationManager {
             }
 
             notificationManager.notify(NOTIFICATION_ID, notifBuilder.build())
+            // Tick every 60 seconds in background while class is active
+            scheduleAlarmAt(context, nowMs + 60_000L)
         } else if (next != null && showBreaks) {
             val minUntil = ((next.startSec - nowSec) / 60).coerceAtLeast(1)
             val isBreak = minUntil <= 30
@@ -182,9 +285,25 @@ object LiveClassNotificationManager {
                 .build()
 
             notificationManager.notify(NOTIFICATION_ID, notif)
-        } else {
-            // Пар больше нет или все закончились
+            // Tick every 60s during break, or wake up 30 min before next class
+            val nextTickMs = if (isBreak) nowMs + 60_000L else {
+                val secsUntil30MinBefore = (next.startSec - 1800 - nowSec).coerceAtLeast(60)
+                nowMs + secsUntil30MinBefore * 1000L
+            }
+            scheduleAlarmAt(context, nextTickMs)
+        } else if (next != null) {
             cancelNotification(context)
+            val secsUntilStart = (next.startSec - nowSec).coerceAtLeast(60)
+            scheduleAlarmAt(context, nowMs + secsUntilStart * 1000L)
+        } else {
+            cancelNotification(context)
+            val tomorrow = Calendar.getInstance().apply {
+                add(Calendar.DAY_OF_MONTH, 1)
+                set(Calendar.HOUR_OF_DAY, 7)
+                set(Calendar.MINUTE, 55)
+                set(Calendar.SECOND, 0)
+            }
+            scheduleAlarmAt(context, tomorrow.timeInMillis)
         }
     }
 

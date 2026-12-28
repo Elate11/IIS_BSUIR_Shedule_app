@@ -1,0 +1,1022 @@
+package com.example.schedule
+
+import android.content.Context
+import android.hardware.Sensor
+import android.hardware.SensorEvent
+import android.hardware.SensorEventListener
+import android.hardware.SensorManager
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.runtime.*
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChange
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import kotlin.math.*
+import kotlin.random.Random
+
+/**
+ * Trigger singleton for resetting snowdrift and snowballs from Customization or Shake.
+ */
+object SnowClearTrigger {
+    var version by mutableIntStateOf(0)
+    fun clearAll() {
+        version += 1
+    }
+}
+
+private class RealSnowflake(
+    var x: Float,
+    var y: Float,
+    var vx: Float,
+    var vy: Float,
+    val depth: Float,
+    val baseRadiusDp: Float,
+    val baseSpeed: Float,
+    val turbFreq: Float,
+    val turbPhase: Float,
+    val alpha: Float,
+    val aspect: Float
+)
+
+private class SnowParticle(
+    var x: Float,
+    var y: Float,
+    var vx: Float,
+    var vy: Float,
+    var radius: Float,
+    var alpha: Float,
+    var life: Float,
+    var maxLife: Float,
+    val canSettle: Boolean
+)
+
+private class OrganicSnowball(
+    val id: Long,
+    var x: Float,
+    var y: Float,
+    var vx: Float,
+    var vy: Float,
+    var radius: Float,
+    var angle: Float,
+    var grabbed: Boolean = false,
+    val seed: Int = Random.nextInt()
+) {
+    val lobeAngles: FloatArray
+    val lobeDistFrac: FloatArray
+    val lobeRadFrac: FloatArray
+    val puffAngles: FloatArray
+    val puffDistFrac: FloatArray
+
+    init {
+        val r = Random(seed)
+        val lobes = 12
+        lobeAngles = FloatArray(lobes) { i ->
+            (i.toFloat() / lobes) * (Math.PI.toFloat() * 2f) + (r.nextFloat() - 0.5f) * 0.28f
+        }
+        lobeDistFrac = FloatArray(lobes) { 0.44f + r.nextFloat() * 0.26f }
+        lobeRadFrac = FloatArray(lobes) { 0.34f + r.nextFloat() * 0.22f }
+        puffAngles = FloatArray(7) { r.nextFloat() * (Math.PI.toFloat() * 2f) }
+        puffDistFrac = FloatArray(7) { 0.70f + r.nextFloat() * 0.28f }
+    }
+}
+
+private fun safeCoerce(value: Float, minVal: Float, maxVal: Float): Float {
+    if (!value.isFinite()) return minVal
+    return if (minVal <= maxVal) value.coerceIn(minVal, maxVal) else minVal
+}
+
+/**
+ * Shared physics state so gestures can be observed on the PARENT container via PointerEventPass.Final
+ * (AFTER all buttons/FABs/scrollables handle their own clicks!), while the visual Canvas at zIndex(200f)
+ * has ZERO pointerInput and NEVER blocks any button (like "Сессия", bottom bar, cards, or sliders).
+ */
+private object SnowPhysicsBridge {
+    const val DRIFT_COLS = 128
+    const val MAX_SNOWBALLS = 7
+
+    val lock = Any()
+    val driftHeights = FloatArray(DRIFT_COLS) { 0f }
+    val backRidgeHeights = FloatArray(DRIFT_COLS) { 0f }
+    val particles = mutableListOf<SnowParticle>()
+    val snowballs = mutableListOf<OrganicSnowball>()
+    var nextBallId = 1L
+    @Volatile var canvasWidth = 0f
+    @Volatile var canvasHeight = 0f
+    @Volatile var densityPx = 3f
+
+    fun groundYAtLocked(xPx: Float): Float {
+        val w = canvasWidth.coerceAtLeast(100f)
+        val h = canvasHeight.coerceAtLeast(200f)
+        val fIdx = safeCoerce((xPx / w) * (DRIFT_COLS - 1), 0f, (DRIFT_COLS - 1).toFloat())
+        val i0 = fIdx.toInt().coerceIn(0, DRIFT_COLS - 1)
+        val i1 = (i0 + 1).coerceAtMost(DRIFT_COLS - 1)
+        val t = fIdx - i0
+        val dh = driftHeights[i0] * (1f - t) + driftHeights[i1] * t
+        return h - dh
+    }
+
+    fun depositSnowLocked(xPx: Float, volumePx: Float, maxDriftPx: Float) {
+        val w = canvasWidth.coerceAtLeast(100f)
+        val center = ((xPx / w) * (DRIFT_COLS - 1)).toInt().coerceIn(0, DRIFT_COLS - 1)
+        val weights = floatArrayOf(0.08f, 0.22f, 0.40f, 0.22f, 0.08f)
+        for (offset in -2..2) {
+            val idx = center + offset
+            if (idx in 0 until DRIFT_COLS) {
+                driftHeights[idx] = safeCoerce(
+                    driftHeights[idx] + volumePx * weights[offset + 2],
+                    0f,
+                    maxDriftPx
+                )
+            }
+        }
+    }
+
+    fun consumeSnowAtLocked(xPx: Float, radiusPx: Float, strength: Float): Float {
+        val w = canvasWidth.coerceAtLeast(100f)
+        val colW = w / (DRIFT_COLS - 1)
+        val cCenter = (xPx / colW).toInt()
+        val span = (radiusPx / colW).toInt().coerceAtLeast(1)
+        var consumed = 0f
+        for (i in (cCenter - span).coerceAtLeast(0)..(cCenter + span).coerceAtMost(DRIFT_COLS - 1)) {
+            val dist = abs(i - cCenter).toFloat() / span.toFloat()
+            val factor = (1f - dist * dist).coerceAtLeast(0f)
+            val take = (driftHeights[i] * strength * factor).coerceAtMost(driftHeights[i])
+            if (take > 0f) {
+                driftHeights[i] = (driftHeights[i] - take).coerceAtLeast(0f)
+                consumed += take
+            }
+        }
+        return consumed
+    }
+
+    fun spawnDustLocked(x: Float, y: Float, vxBase: Float, vyBase: Float, count: Int) {
+        if (particles.size > 240) return
+        val dPx = densityPx.coerceAtLeast(1f)
+        repeat(count) {
+            particles.add(
+                SnowParticle(
+                    x = x + (Random.nextFloat() - 0.5f) * 16f,
+                    y = y + (Random.nextFloat() - 0.5f) * 10f,
+                    vx = vxBase + (Random.nextFloat() - 0.5f) * 190f,
+                    vy = vyBase - 40f - Random.nextFloat() * 170f,
+                    radius = (1.3f + Random.nextFloat() * 3.1f) * dPx,
+                    alpha = 0.65f + Random.nextFloat() * 0.35f,
+                    life = 0f,
+                    maxLife = 0.55f + Random.nextFloat() * 0.65f,
+                    canSettle = true
+                )
+            )
+        }
+    }
+
+    fun shatterSnowballLocked(sb: OrganicSnowball) {
+        try {
+            AppHapticManager.playClick()
+        } catch (_: Throwable) {}
+        val dPx = densityPx.coerceAtLeast(1f)
+        val w = canvasWidth.coerceAtLeast(100f)
+        val h = canvasHeight.coerceAtLeast(200f)
+        val sizeRatio = safeCoerce((sb.radius / dPx) / 28f, 0.5f, 2.3f)
+        val burstCount = (36 + (sizeRatio * 42).toInt()).coerceIn(36, 120)
+        repeat(burstCount) {
+            if (particles.size < 340) {
+                val angle = Random.nextFloat() * (Math.PI.toFloat() * 2f)
+                val speed = (360f + Random.nextFloat() * 1200f) * (0.75f + sizeRatio * 0.45f)
+                val vx = cos(angle) * speed * 1.15f + (Random.nextFloat() - 0.5f) * 180f
+                val vy = sin(angle) * speed - (380f + Random.nextFloat() * 720f)
+                particles.add(
+                    SnowParticle(
+                        x = safeCoerce(sb.x + cos(angle) * Random.nextFloat() * sb.radius * 0.65f, 0f, w),
+                        y = safeCoerce(sb.y + sin(angle) * Random.nextFloat() * sb.radius * 0.65f, 0f, h),
+                        vx = vx,
+                        vy = vy,
+                        radius = (1.3f + Random.nextFloat() * (3.2f * sizeRatio)) * dPx,
+                        alpha = 0.78f + Random.nextFloat() * 0.22f,
+                        life = 0f,
+                        maxLife = 1.6f + Random.nextFloat() * 2.0f,
+                        canSettle = true
+                    )
+                )
+            }
+        }
+    }
+}
+
+/**
+ * Non-blocking parent gesture modifier for snow clearing, snowball rolling, and tap-to-explode.
+ * Runs on PointerEventPass.Final so EVERY child button (e.g. "Сессия", bottom nav, cards, sliders)
+ * handles its own click FIRST and is NEVER blocked!
+ */
+fun Modifier.snowTouchPassthrough(enabled: Boolean): Modifier {
+    if (!enabled) return this
+    return this.pointerInput(Unit) {
+        awaitEachGesture {
+            val down = awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Final)
+            val dPx = SnowPhysicsBridge.densityPx.coerceAtLeast(1f)
+            val h = SnowPhysicsBridge.canvasHeight
+            val w = SnowPhysicsBridge.canvasWidth
+            if (w < 50f || h < 100f) return@awaitEachGesture
+
+            val startX = down.position.x
+            val startY = down.position.y
+            val minBallRadius = 8f * dPx
+            val maxBallRadius = 64f * dPx
+
+            var activeBall: OrganicSnowball? = null
+            var startedOnBall = false
+            var inSnowZone = false
+
+            synchronized(SnowPhysicsBridge.lock) {
+                activeBall = SnowPhysicsBridge.snowballs.lastOrNull { sb ->
+                    val hitR = sb.radius + 22f * dPx
+                    (sb.x - startX).pow(2) + (sb.y - startY).pow(2) <= hitR.pow(2)
+                }
+                if (activeBall != null) {
+                    startedOnBall = true
+                }
+                val localGround = SnowPhysicsBridge.groundYAtLocked(startX)
+                inSnowZone = startY >= (localGround - 34f * dPx)
+            }
+
+            if (!startedOnBall && !inSnowZone) return@awaitEachGesture
+
+            var totalDrag = 0f
+            var maxMove = 0f
+            var lastVx = 0f
+            var lastVy = 0f
+            var lastTime = System.nanoTime()
+            var childConsumedAny = down.isConsumed
+            val pointerId = down.id
+
+            while (true) {
+                val event = awaitPointerEvent(pass = PointerEventPass.Final)
+                val change = event.changes.firstOrNull { it.id == pointerId } ?: break
+                if (change.isConsumed) {
+                    childConsumedAny = true
+                }
+
+                if (!change.pressed) {
+                    synchronized(SnowPhysicsBridge.lock) {
+                        val ball = activeBall
+                        if (ball != null) {
+                            ball.grabbed = false
+                            // Only explode on tap if NO UI button under the finger consumed the click!
+                            if (startedOnBall && maxMove < 22f * dPx && !childConsumedAny) {
+                                SnowPhysicsBridge.shatterSnowballLocked(ball)
+                                SnowPhysicsBridge.snowballs.remove(ball)
+                            } else if (maxMove >= 10f * dPx) {
+                                ball.vx = safeCoerce(lastVx, -1250f, 1250f)
+                                ball.vy = safeCoerce(lastVy, -1350f, 700f)
+                                if (hypot(lastVx, lastVy) > 1450f) {
+                                    SnowPhysicsBridge.shatterSnowballLocked(ball)
+                                    SnowPhysicsBridge.snowballs.remove(ball)
+                                }
+                            }
+                        }
+                    }
+                    break
+                }
+
+                // If a child (like Slider or vertical LazyColumn scroll) already consumed this drag, stay out of the way
+                if (change.isConsumed) continue
+
+                val delta = change.positionChange()
+                val step = hypot(delta.x, delta.y)
+                if (step < 0.5f) continue
+
+                val now = System.nanoTime()
+                val dt = safeCoerce((now - lastTime) / 1_000_000_000f, 0.004f, 0.05f)
+                lastTime = now
+                lastVx = delta.x / dt
+                lastVy = delta.y / dt
+                totalDrag += step
+                val gxPos = change.position.x
+                val gyPos = change.position.y
+                maxMove = maxOf(maxMove, hypot(gxPos - startX, gyPos - startY))
+
+                // Wait until finger moves slightly before grabbing so normal taps pass cleanly to buttons
+                if (maxMove < 8f * dPx) continue
+
+                synchronized(SnowPhysicsBridge.lock) {
+                    val curW = SnowPhysicsBridge.canvasWidth.coerceAtLeast(100f)
+                    val curH = SnowPhysicsBridge.canvasHeight.coerceAtLeast(200f)
+                    val localGround = SnowPhysicsBridge.groundYAtLocked(gxPos)
+                    val ball = activeBall
+                    if (ball != null) {
+                        ball.grabbed = true
+                        ball.x = safeCoerce(gxPos, ball.radius, curW - ball.radius)
+                        ball.y = safeCoerce(gyPos, ball.radius, curH - ball.radius)
+                        if (gyPos + ball.radius >= localGround - 24f * dPx) {
+                            val gathered = SnowPhysicsBridge.consumeSnowAtLocked(gxPos, ball.radius.coerceAtLeast(24f * dPx), 0.28f)
+                            ball.angle += delta.x / ball.radius.coerceAtLeast(minBallRadius)
+                            if (ball.radius < maxBallRadius) {
+                                val growth = (gathered * 0.42f + step * 0.048f) / (1f + ball.radius / (42f * dPx))
+                                ball.radius = safeCoerce(ball.radius + growth, minBallRadius, maxBallRadius)
+                                if (Random.nextFloat() < 0.48f) {
+                                    SnowPhysicsBridge.spawnDustLocked(gxPos, localGround, lastVx * 0.35f, -40f, 1)
+                                }
+                            }
+                        }
+                    } else if (inSnowZone) {
+                        val swept = SnowPhysicsBridge.consumeSnowAtLocked(gxPos, 28f * dPx, 0.44f)
+                        if (swept > 0.16f) {
+                            SnowPhysicsBridge.spawnDustLocked(gxPos, minOf(gyPos, localGround), lastVx * 0.45f, -60f, 2)
+                        }
+                        if (totalDrag > 22f * dPx && SnowPhysicsBridge.snowballs.size < SnowPhysicsBridge.MAX_SNOWBALLS && swept > 0.08f) {
+                            val sb = OrganicSnowball(
+                                id = SnowPhysicsBridge.nextBallId++,
+                                x = safeCoerce(gxPos, minBallRadius, curW - minBallRadius),
+                                y = (localGround - minBallRadius).coerceAtLeast(minBallRadius),
+                                vx = 0f,
+                                vy = 0f,
+                                radius = minBallRadius,
+                                angle = 0f,
+                                grabbed = true
+                            )
+                            SnowPhysicsBridge.snowballs.add(sb)
+                            activeBall = sb
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun rememberFullGravityVector(
+    enabled: Boolean,
+    onShake: (() -> Unit)?
+): State<Pair<Float, Float>> {
+    val context = LocalContext.current
+    val gravityState = remember { mutableStateOf(0f to 1f) }
+    val shakeCallback by rememberUpdatedState(onShake)
+
+    DisposableEffect(enabled, context) {
+        if (!enabled) {
+            gravityState.value = 0f to 1f
+            return@DisposableEffect onDispose {}
+        }
+
+        val sensorManager = try {
+            context.getSystemService(Context.SENSOR_SERVICE) as? SensorManager
+        } catch (_: Throwable) {
+            null
+        }
+        val accel = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
+        if (sensorManager == null || accel == null) {
+            gravityState.value = 0f to 1f
+            return@DisposableEffect onDispose {}
+        }
+
+        var smoothGx = 0f
+        var smoothGy = 1f
+        var lastShakeMs = 0L
+
+        val listener = object : SensorEventListener {
+            override fun onSensorChanged(event: SensorEvent?) {
+                val vals = event?.values ?: return
+                if (vals.size < 3) return
+                val ax = vals[0]
+                val ay = vals[1]
+                val az = vals[2]
+
+                val rawGx = safeCoerce(-ax / 9.81f, -1.2f, 1.2f)
+                val rawGy = safeCoerce(ay / 9.81f, -1.2f, 1.2f)
+
+                val alpha = 0.18f
+                smoothGx += (rawGx - smoothGx) * alpha
+                smoothGy += (rawGy - smoothGy) * alpha
+
+                val planarMag = hypot(smoothGx, smoothGy)
+                val finalGx: Float
+                val finalGy: Float
+                if (planarMag < 0.22f) {
+                    finalGx = smoothGx
+                    finalGy = 0.35f
+                } else {
+                    finalGx = safeCoerce(smoothGx, -1.15f, 1.15f)
+                    finalGy = safeCoerce(smoothGy, -1.15f, 1.15f)
+                }
+
+                gravityState.value = finalGx to finalGy
+
+                val gForce = sqrt(ax * ax + ay * ay + az * az) / 9.81f
+                if (gForce > 2.45f) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastShakeMs > 1200L) {
+                        lastShakeMs = now
+                        shakeCallback?.invoke()
+                    }
+                }
+            }
+
+            override fun onAccuracyChanged(sensor: Sensor?, accuracy: Int) = Unit
+        }
+
+        try {
+            sensorManager.registerListener(listener, accel, SensorManager.SENSOR_DELAY_GAME)
+        } catch (_: Throwable) {
+        }
+
+        onDispose {
+            try {
+                sensorManager.unregisterListener(listener)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    return gravityState
+}
+
+/**
+ * Purely visual snow overlay (ZERO pointerInput here — never blocks ANY button or scroll!).
+ * Interactive gestures run passively via Modifier.snowTouchPassthrough(...) on the parent Box.
+ */
+@Composable
+fun InteractiveSnowOverlay(
+    amount: Float,
+    sizeMultiplier: Float = 1.0f,
+    speedMultiplier: Float = 1.0f,
+    targetFps: Int = 60,
+    isLightBackground: Boolean,
+    isPhotoBackground: Boolean,
+    interactiveEnabled: Boolean = true,
+    accelerometerEnabled: Boolean = true,
+    driftHeightRatio: Float = 0.22f,
+    accumulationSpeed: Float = 1.5f,
+    bottomPanelOffsetDp: Dp = 0.dp,
+    renderBackFlakesOnly: Boolean = false,
+    renderFrontLayerOnly: Boolean = false,
+    modifier: Modifier = Modifier
+) {
+    val maxFlakes = 180
+    val driftCols = SnowPhysicsBridge.DRIFT_COLS
+    val density = LocalDensity.current
+    val densityPx = density.density.coerceAtLeast(1f)
+    SnowPhysicsBridge.densityPx = densityPx
+
+    val gravityState = rememberFullGravityVector(
+        enabled = accelerometerEnabled && !renderBackFlakesOnly,
+        onShake = if (interactiveEnabled && accelerometerEnabled && !renderBackFlakesOnly) {
+            { SnowClearTrigger.clearAll() }
+        } else null
+    )
+
+    val isPowerSave by rememberPowerSaveMode()
+    val currentSpeed by rememberUpdatedState(safeCoerce(speedMultiplier, 0.2f, 4.0f))
+    val currentTargetFps by rememberUpdatedState(
+        if (isPowerSave) targetFps.coerceIn(10, 20) else targetFps.coerceIn(10, 120)
+    )
+    val activeCount by rememberUpdatedState(
+        if (isPowerSave) (amount.toInt() / 2).coerceIn(8, maxFlakes / 2) else amount.toInt().coerceIn(10, maxFlakes)
+    )
+    val currentScale by rememberUpdatedState(safeCoerce(sizeMultiplier, 0.4f, 3.0f))
+    val currentDriftRatio by rememberUpdatedState(safeCoerce(driftHeightRatio, 0.05f, 0.45f))
+    val currentAccumSpeed by rememberUpdatedState(safeCoerce(accumulationSpeed, 0.2f, 5.0f))
+
+    val flakes = remember {
+        val rnd = Random(20261228)
+        List(maxFlakes) {
+            val depth = 0.28f + rnd.nextFloat() * 0.72f
+            RealSnowflake(
+                x = rnd.nextFloat(),
+                y = rnd.nextFloat(),
+                vx = 0f,
+                vy = 0.05f + depth * 0.08f,
+                depth = depth,
+                baseRadiusDp = 0.85f + depth * 1.65f,
+                baseSpeed = 0.055f + depth * 0.095f,
+                turbFreq = 0.65f + rnd.nextFloat() * 1.35f,
+                turbPhase = rnd.nextFloat() * (Math.PI.toFloat() * 2f),
+                alpha = 0.35f + depth * 0.60f,
+                aspect = 0.85f + rnd.nextFloat() * 0.15f
+            )
+        }
+    }
+
+    var canvasSize by remember { mutableStateOf(IntSize(0, 0)) }
+    var frameTick by remember { mutableLongStateOf(0L) }
+    var elapsedSec by remember { mutableFloatStateOf(0f) }
+
+    fun respawnUpwindLocked(f: RealSnowflake, gx: Float, gy: Float) {
+        val ax = abs(gx)
+        val ay = abs(gy)
+        val total = (ax + ay).coerceAtLeast(0.001f)
+        val spawnHorizontalEdge = Random.nextFloat() < (ay / total)
+        if (spawnHorizontalEdge) {
+            f.x = Random.nextFloat()
+            f.y = if (gy >= 0f) -0.02f - Random.nextFloat() * 0.05f else 1.02f + Random.nextFloat() * 0.05f
+        } else {
+            f.y = Random.nextFloat()
+            f.x = if (gx >= 0f) -0.02f - Random.nextFloat() * 0.05f else 1.02f + Random.nextFloat() * 0.05f
+        }
+        f.vx = gx * f.baseSpeed * 0.8f
+        f.vy = gy * f.baseSpeed * 0.8f
+    }
+
+    // Seed gentle natural base snow on launch
+    LaunchedEffect(canvasSize.height) {
+        if (!renderBackFlakesOnly && canvasSize.height > 200) {
+            synchronized(SnowPhysicsBridge.lock) {
+                if (SnowPhysicsBridge.driftHeights.all { it <= 0.5f }) {
+                    val base = (canvasSize.height * currentDriftRatio * 0.22f).coerceIn(10f * densityPx, 48f * densityPx)
+                    for (i in 0 until driftCols) {
+                        val u = i.toFloat() / (driftCols - 1).toFloat()
+                        val natural = 0.78f + sin(u * Math.PI.toFloat() * 1.8f + 0.4f) * 0.16f +
+                            sin(u * Math.PI.toFloat() * 4.3f) * 0.08f
+                        SnowPhysicsBridge.driftHeights[i] = (base * natural).coerceAtLeast(0f)
+                        SnowPhysicsBridge.backRidgeHeights[i] = SnowPhysicsBridge.driftHeights[i] * 1.12f
+                    }
+                }
+            }
+        }
+    }
+
+    // Clear on button press or phone shake
+    LaunchedEffect(SnowClearTrigger.version) {
+        if (!renderBackFlakesOnly && SnowClearTrigger.version > 0) {
+            synchronized(SnowPhysicsBridge.lock) {
+                val w = canvasSize.width.toFloat().coerceAtLeast(100f)
+                val h = canvasSize.height.toFloat().coerceAtLeast(200f)
+                val colW = w / (driftCols - 1)
+                for (i in 0 until driftCols step 4) {
+                    val dh = SnowPhysicsBridge.driftHeights[i]
+                    if (dh > 4f) {
+                        SnowPhysicsBridge.spawnDustLocked(i * colW, h - dh * 0.5f, (Random.nextFloat() - 0.5f) * 280f, -180f, 2)
+                    }
+                }
+                for (i in 0 until driftCols) {
+                    SnowPhysicsBridge.driftHeights[i] = 0f
+                    SnowPhysicsBridge.backRidgeHeights[i] = 0f
+                }
+                val copy = SnowPhysicsBridge.snowballs.toList()
+                SnowPhysicsBridge.snowballs.clear()
+                copy.forEach { SnowPhysicsBridge.shatterSnowballLocked(it) }
+            }
+        }
+    }
+
+    // Main realistic physics loop
+    LaunchedEffect(Unit) {
+        var lastUpdateNanos = 0L
+        while (true) {
+            withFrameNanos { nanos ->
+                if (lastUpdateNanos == 0L) {
+                    lastUpdateNanos = nanos
+                } else {
+                    val minInterval = 1_000_000_000L / currentTargetFps.toLong()
+                    val elapsedNanos = nanos - lastUpdateNanos
+                    if (elapsedNanos >= minInterval && canvasSize.width > 50 && canvasSize.height > 100) {
+                        val dt = safeCoerce(elapsedNanos / 1_000_000_000f, 0.001f, 0.05f)
+                        val scaledDt = dt * currentSpeed
+                        elapsedSec += scaledDt
+
+                        val w = canvasSize.width.toFloat()
+                        val h = canvasSize.height.toFloat()
+                        val colW = w / (driftCols - 1)
+                        val maxDriftPx = (h * currentDriftRatio).coerceIn(28f * densityPx, h * 0.45f)
+                        val fillBoost = safeCoerce(currentDriftRatio / 0.16f, 0.75f, 2.6f) * currentAccumSpeed
+                        val minBallRadius = 8f * densityPx
+                        val maxBallRadius = 64f * densityPx
+
+                        val (gx, gy) = gravityState.value
+                        val aspectXY = (h / w).coerceIn(0.6f, 2.5f)
+
+                        synchronized(SnowPhysicsBridge.lock) {
+                            val driftHeights = SnowPhysicsBridge.driftHeights
+                            val backRidgeHeights = SnowPhysicsBridge.backRidgeHeights
+                            val snowballs = SnowPhysicsBridge.snowballs
+                            val particles = SnowPhysicsBridge.particles
+
+                            // 1. Update falling flakes
+                            val count = activeCount.coerceAtMost(flakes.size)
+                            val gust = sin(elapsedSec * 0.55f) * 0.025f + sin(elapsedSec * 1.35f) * 0.012f
+                            for (i in 0 until count) {
+                                val f = flakes[i]
+                                val flutter = sin(elapsedSec * f.turbFreq + f.turbPhase) * 0.032f * (1.15f - f.depth * 0.35f)
+                                val targetVx = (gx * f.baseSpeed * aspectXY * 1.35f) + (gy * flutter) + gust * f.depth
+                                val targetVy = (gy * f.baseSpeed) - (gx * flutter * 0.55f)
+
+                                val blend = safeCoerce(dt * 4.5f, 0.02f, 0.35f)
+                                f.vx += (targetVx - f.vx) * blend
+                                f.vy += (targetVy - f.vy) * blend
+
+                                f.x += f.vx * scaledDt
+                                f.y += f.vy * scaledDt
+
+                                if (!renderBackFlakesOnly) {
+                                    val px = f.x * w
+                                    val py = f.y * h
+                                    if (gy > 0.08f && f.vy > 0f && f.x in 0f..1f) {
+                                        val col = (f.x * (driftCols - 1)).toInt().coerceIn(0, driftCols - 1)
+                                        if (py >= h - driftHeights[col]) {
+                                            val vol = (0.85f + f.baseRadiusDp * 0.65f) * densityPx * 0.72f * fillBoost * safeCoerce(currentScale, 0.6f, 2.0f)
+                                            SnowPhysicsBridge.depositSnowLocked(px, vol, maxDriftPx)
+                                            respawnUpwindLocked(f, gx, gy)
+                                            continue
+                                        }
+                                    }
+                                }
+
+                                if (f.x < -0.07f || f.x > 1.07f || f.y < -0.07f || f.y > 1.07f) {
+                                    respawnUpwindLocked(f, gx, gy)
+                                }
+                            }
+
+                            if (!renderBackFlakesOnly) {
+                                // 2. Accelerometer snowpile solver
+                                if (gy < -0.22f) {
+                                    val detachStrength = safeCoerce((-gy - 0.22f) * 2.2f, 0.1f, 1.8f)
+                                    for (i in 0 until driftCols) {
+                                        val dh = driftHeights[i]
+                                        if (dh > 1.2f) {
+                                            val loss = (dh * 0.65f * detachStrength * dt).coerceAtMost(dh)
+                                            driftHeights[i] = (dh - loss).coerceAtLeast(0f)
+                                            if (particles.size < 220 && Random.nextFloat() < 0.045f * detachStrength) {
+                                                particles.add(
+                                                    SnowParticle(
+                                                        x = i * colW + (Random.nextFloat() - 0.5f) * colW,
+                                                        y = h - dh * (0.4f + Random.nextFloat() * 0.6f),
+                                                        vx = gx * 240f + (Random.nextFloat() - 0.5f) * 90f,
+                                                        vy = gy * (220f + Random.nextFloat() * 180f),
+                                                        radius = (1.5f + Random.nextFloat() * 3.0f) * densityPx,
+                                                        alpha = 0.72f + Random.nextFloat() * 0.26f,
+                                                        life = 0f,
+                                                        maxLife = 1.6f + Random.nextFloat() * 1.4f,
+                                                        canSettle = false
+                                                    )
+                                                )
+                                            }
+                                        }
+                                    }
+                                } else {
+                                    val effGy = gy.coerceAtLeast(0.28f)
+                                    val tiltSlope = (gx / effGy) * 0.72f
+                                    val reposeSlope = 0.26f
+                                    for (pass in 0 until 4) {
+                                        val forward = (pass % 2 == 0)
+                                        val start = if (forward) 0 else driftCols - 2
+                                        val end = if (forward) driftCols - 2 else 0
+                                        val step = if (forward) 1 else -1
+                                        var i = start
+                                        while (if (forward) i <= end else i >= end) {
+                                            val hL = driftHeights[i]
+                                            val hR = driftHeights[i + 1]
+                                            val slope = ((hL - hR) / colW) + tiltSlope
+                                            val excess = abs(slope) - reposeSlope
+                                            if (excess > 0f) {
+                                                val dir = sign(slope)
+                                                val rawFlow = excess * colW * 0.22f
+                                                val flow = if (dir > 0f) {
+                                                    rawFlow.coerceAtMost(hL * 0.38f)
+                                                } else {
+                                                    -rawFlow.coerceAtMost(hR * 0.38f)
+                                                }
+                                                val newL = safeCoerce(hL - flow, 0f, maxDriftPx)
+                                                val actualFlow = hL - newL
+                                                val newR = safeCoerce(hR + actualFlow, 0f, maxDriftPx)
+                                                driftHeights[i] = newL + (actualFlow - (newR - hR))
+                                                driftHeights[i + 1] = newR
+                                            }
+                                            i += step
+                                        }
+                                    }
+
+                                    for (i in 1 until driftCols - 1) {
+                                        val avg = (driftHeights[i - 1] + driftHeights[i] * 2f + driftHeights[i + 1]) * 0.25f
+                                        driftHeights[i] = safeCoerce(driftHeights[i] + (avg - driftHeights[i]) * 0.14f, 0f, maxDriftPx)
+                                    }
+                                    driftHeights[0] = safeCoerce(driftHeights[0], 0f, maxDriftPx)
+                                    driftHeights[driftCols - 1] = safeCoerce(driftHeights[driftCols - 1], 0f, maxDriftPx)
+                                }
+
+                                for (i in 0 until driftCols) {
+                                    val left = driftHeights[(i - 2).coerceAtLeast(0)]
+                                    val right = driftHeights[(i + 2).coerceAtMost(driftCols - 1)]
+                                    val targetBack = (left + driftHeights[i] + right) / 3f * 1.09f
+                                    backRidgeHeights[i] += (targetBack - backRidgeHeights[i]) * 0.12f
+                                }
+
+                                // 3. Snowballs physics
+                                val gScale = 1220f
+                                val accelX = gx * gScale
+                                val accelY = gy * gScale
+                                for (i in snowballs.indices) {
+                                    val sb = snowballs[i]
+                                    if (!sb.grabbed) {
+                                        sb.vx += accelX * dt
+                                        sb.vy += accelY * dt
+                                        sb.vx *= 0.993f
+                                        sb.vy *= 0.996f
+                                        sb.x += sb.vx * dt
+                                        sb.y += sb.vy * dt
+
+                                        if (sb.x - sb.radius < 0f) {
+                                            sb.x = sb.radius
+                                            sb.vx = abs(sb.vx) * 0.48f
+                                        } else if (sb.x + sb.radius > w) {
+                                            sb.x = (w - sb.radius).coerceAtLeast(sb.radius)
+                                            sb.vx = -abs(sb.vx) * 0.48f
+                                        }
+                                        if (sb.y - sb.radius < 0f) {
+                                            sb.y = sb.radius
+                                            sb.vy = abs(sb.vy) * 0.40f
+                                        }
+
+                                        val gY = SnowPhysicsBridge.groundYAtLocked(sb.x)
+                                        if (sb.y + sb.radius >= gY) {
+                                            sb.y = (gY - sb.radius).coerceAtLeast(sb.radius)
+                                            if (sb.vy > 180f) {
+                                                SnowPhysicsBridge.spawnDustLocked(sb.x, gY, sb.vx * 0.35f, -60f, 5)
+                                                sb.vy = -sb.vy * 0.20f
+                                            } else if (gy >= 0f) {
+                                                sb.vy = 0f
+                                            }
+
+                                            val rollPx = abs(sb.vx * dt)
+                                            if (rollPx > 0.25f) {
+                                                sb.angle += (sb.vx * dt) / sb.radius.coerceAtLeast(minBallRadius)
+                                                if (sb.radius < maxBallRadius) {
+                                                    val gathered = SnowPhysicsBridge.consumeSnowAtLocked(sb.x, sb.radius * 0.95f, 0.14f)
+                                                    val growth = (gathered * 0.36f + rollPx * 0.028f) / (1f + sb.radius / (38f * densityPx))
+                                                    sb.radius = safeCoerce(sb.radius + growth, minBallRadius, maxBallRadius)
+                                                }
+                                                if (rollPx > 2.0f && Random.nextFloat() < 0.28f) {
+                                                    SnowPhysicsBridge.spawnDustLocked(
+                                                        sb.x - sign(sb.vx) * sb.radius * 0.5f,
+                                                        gY,
+                                                        -sb.vx * 0.22f,
+                                                        -30f,
+                                                        1
+                                                    )
+                                                }
+                                            }
+                                            sb.vx *= 0.978f
+                                        }
+                                    }
+                                }
+
+                                // 4. Flying particles
+                                val pIter = particles.iterator()
+                                while (pIter.hasNext()) {
+                                    val p = pIter.next()
+                                    p.life += dt
+                                    if (p.life >= p.maxLife) {
+                                        pIter.remove()
+                                    } else {
+                                        p.vx = p.vx * 0.985f + gx * 520f * dt
+                                        p.vy = p.vy * 0.986f + gy * 560f * dt
+                                        p.x += p.vx * dt
+                                        p.y += p.vy * dt
+
+                                        if (p.x < 0f) {
+                                            p.x = 0f; p.vx = abs(p.vx) * 0.35f
+                                        } else if (p.x > w) {
+                                            p.x = w; p.vx = -abs(p.vx) * 0.35f
+                                        }
+                                        if (p.y < -40f || p.y > h + 40f) {
+                                            pIter.remove()
+                                            continue
+                                        }
+
+                                        if (p.canSettle && gy > 0.1f && p.vy > 0f && p.y >= SnowPhysicsBridge.groundYAtLocked(p.x)) {
+                                            SnowPhysicsBridge.depositSnowLocked(p.x, p.radius * 0.42f, maxDriftPx)
+                                            pIter.remove()
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        lastUpdateNanos = nanos
+                        frameTick = nanos
+                    }
+                }
+            }
+        }
+    }
+
+    // PURELY VISUAL CANVAS — ZERO pointerInput, NEVER blocks ANY button (e.g. "Сессия")!
+    Canvas(
+        modifier = modifier
+            .fillMaxSize()
+            .onSizeChanged {
+                canvasSize = it
+                SnowPhysicsBridge.canvasWidth = it.width.toFloat()
+                SnowPhysicsBridge.canvasHeight = it.height.toFloat()
+            }
+    ) {
+        @Suppress("UNUSED_EXPRESSION")
+        frameTick
+
+        val w = size.width
+        val h = size.height
+        if (w <= 10f || h <= 10f) return@Canvas
+        val dPx = this.density.coerceAtLeast(1f)
+        val count = activeCount.coerceAtMost(flakes.size)
+        val scaleFactor = currentScale
+
+        synchronized(SnowPhysicsBridge.lock) {
+            val driftHeights = SnowPhysicsBridge.driftHeights
+            val backRidgeHeights = SnowPhysicsBridge.backRidgeHeights
+            val snowballs = SnowPhysicsBridge.snowballs
+            val particles = SnowPhysicsBridge.particles
+
+            // 1. Falling tiny white soft flakes
+            for (i in 0 until count) {
+                val f = flakes[i]
+                if (renderBackFlakesOnly && f.depth >= 0.55f) continue
+                if (renderFrontLayerOnly && f.depth < 0.55f) continue
+
+                val cx = f.x * w
+                val cy = f.y * h
+                if (cx < -20f || cx > w + 20f || cy < -20f || cy > h + 20f) continue
+
+                val r = (f.baseRadiusDp * dPx * scaleFactor).coerceAtLeast(0.75f)
+                val center = Offset(cx, cy)
+
+                if (isLightBackground) {
+                    drawCircle(
+                        color = Color(0xFF1F2937).copy(alpha = f.alpha * 0.11f),
+                        radius = r * 1.25f,
+                        center = Offset(cx, cy + 0.45f * dPx)
+                    )
+                } else if (isPhotoBackground) {
+                    drawCircle(
+                        color = Color.Black.copy(alpha = f.alpha * 0.14f),
+                        radius = r * 1.25f,
+                        center = Offset(cx, cy + 0.5f * dPx)
+                    )
+                }
+
+                drawCircle(
+                    color = Color.White.copy(alpha = f.alpha * 0.22f),
+                    radius = r * 1.75f,
+                    center = center
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = f.alpha * 0.94f),
+                    radius = r * f.aspect,
+                    center = center
+                )
+            }
+
+            if (renderBackFlakesOnly) return@Canvas
+
+            // 2. Pillowy two-layer snowbank along the bottom edge
+            val colW = w / (driftCols - 1)
+            var maxH = 0f
+            for (i in 0 until driftCols) {
+                if (driftHeights[i] > maxH) maxH = driftHeights[i]
+            }
+
+            if (maxH > 0.6f) {
+                val backPath = Path()
+                backPath.moveTo(0f, h)
+                backPath.lineTo(0f, h - backRidgeHeights[0])
+                for (i in 0 until driftCols - 1) {
+                    val x0 = i * colW
+                    val y0 = h - backRidgeHeights[i]
+                    val x1 = (i + 1) * colW
+                    val y1 = h - backRidgeHeights[i + 1]
+                    backPath.quadraticBezierTo(x0, y0, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f)
+                }
+                backPath.lineTo(w, h - backRidgeHeights[driftCols - 1])
+                backPath.lineTo(w, h)
+                backPath.close()
+
+                drawPath(
+                    path = backPath,
+                    color = if (isLightBackground) {
+                        Color(0xFFDCE6F2).copy(alpha = 0.52f)
+                    } else {
+                        Color(0xFFDDE7F3).copy(alpha = 0.34f)
+                    }
+                )
+
+                val driftPath = Path()
+                driftPath.moveTo(0f, h)
+                driftPath.lineTo(0f, h - driftHeights[0])
+                for (i in 0 until driftCols - 1) {
+                    val x0 = i * colW
+                    val y0 = h - driftHeights[i]
+                    val x1 = (i + 1) * colW
+                    val y1 = h - driftHeights[i + 1]
+                    driftPath.quadraticBezierTo(x0, y0, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f)
+                }
+                driftPath.lineTo(w, h - driftHeights[driftCols - 1])
+                driftPath.lineTo(w, h)
+                driftPath.close()
+
+                val gradTop = (h - maxH - 4f * dPx).coerceAtMost(h - 2f)
+                drawPath(
+                    path = driftPath,
+                    brush = Brush.verticalGradient(
+                        colors = listOf(
+                            Color(0xFFFFFFFF).copy(alpha = 0.98f),
+                            Color(0xFFF6F9FC).copy(alpha = 0.96f),
+                            Color(0xFFE7EEF6).copy(alpha = 0.95f)
+                        ),
+                        startY = gradTop,
+                        endY = h
+                    )
+                )
+            }
+
+            // 3. Organic packed-snow balls
+            for (i in snowballs.indices) {
+                val sb = snowballs[i]
+                val r = sb.radius.coerceAtLeast(3f)
+                val cx = sb.x
+                val cy = sb.y
+
+                drawCircle(
+                    color = Color.Black.copy(alpha = if (isLightBackground) 0.10f else 0.22f),
+                    radius = r * 0.94f,
+                    center = Offset(cx + r * 0.06f, cy + r * 0.22f)
+                )
+
+                for (k in sb.lobeAngles.indices) {
+                    val a = sb.lobeAngles[k] + sb.angle
+                    val dist = r * sb.lobeDistFrac[k]
+                    val lr = (r * sb.lobeRadFrac[k]).coerceAtLeast(1.5f)
+                    val lx = cx + cos(a) * dist
+                    val ly = cy + sin(a) * dist
+                    val lightDot = (-cos(a) * 0.6f - sin(a) * 0.8f).coerceIn(-1f, 1f)
+                    val shade = if (lightDot > 0f) Color(0xFFFFFFFF) else Color(0xFFE6EDF5)
+                    drawCircle(
+                        color = shade.copy(alpha = 0.97f),
+                        radius = lr,
+                        center = Offset(lx, ly)
+                    )
+                }
+
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFFFFFFF),
+                            Color(0xFFF9FBFE),
+                            Color(0xFFE7EEF6)
+                        ),
+                        center = Offset(cx - r * 0.28f, cy - r * 0.28f),
+                        radius = (r * 1.18f).coerceAtLeast(2f)
+                    ),
+                    radius = (r * 0.86f).coerceAtLeast(2f),
+                    center = Offset(cx, cy)
+                )
+
+                for (k in sb.puffAngles.indices) {
+                    val a = sb.puffAngles[k] + sb.angle
+                    val dist = r * sb.puffDistFrac[k]
+                    val px = cx + cos(a) * dist
+                    val py = cy + sin(a) * dist
+                    drawCircle(
+                        color = Color.White.copy(alpha = 0.82f),
+                        radius = (r * 0.19f).coerceAtLeast(1.6f * dPx),
+                        center = Offset(px, py)
+                    )
+                }
+            }
+
+            // 4. Exploded & swept snow particles
+            for (i in particles.indices) {
+                val p = particles[i]
+                val t = safeCoerce(p.life / p.maxLife.coerceAtLeast(0.01f), 0f, 1f)
+                val fade = safeCoerce((1f - t * t) * p.alpha, 0f, 1f)
+                val rad = p.radius.coerceAtLeast(0.9f)
+                if (isLightBackground) {
+                    drawCircle(
+                        color = Color(0xFF1F2937).copy(alpha = fade * 0.11f),
+                        radius = rad * 1.2f,
+                        center = Offset(p.x, p.y + 0.5f * dPx)
+                    )
+                }
+                drawCircle(
+                    color = Color.White.copy(alpha = fade * 0.26f),
+                    radius = rad * 1.55f,
+                    center = Offset(p.x, p.y)
+                )
+                drawCircle(
+                    color = Color.White.copy(alpha = fade),
+                    radius = (rad * (1f - t * 0.25f)).coerceAtLeast(0.8f),
+                    center = Offset(p.x, p.y)
+                )
+            }
+        }
+    }
+}

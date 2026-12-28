@@ -13,13 +13,19 @@ import java.util.Calendar
 
 class SportReminderReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent) {
-        val prefs = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
-        val isEnabled = prefs.getBoolean("sport_reminder_enabled", true)
+        val settingsPrefs = context.getSharedPreferences("app_settings", Context.MODE_PRIVATE)
+        val isEnabled = settingsPrefs.getBoolean("sport_reminder_enabled", true)
         if (!isEnabled) return
 
+        val appPrefs = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+        val groupPrefs = context.getSharedPreferences("group_prefs", Context.MODE_PRIVATE)
+        val subgroup = groupPrefs.getInt("subgroup", 0)
+        val effectiveGroup = appPrefs.getString("selectedGroup", null)
+            ?.takeIf { it.isNotBlank() && it != "114001" }
+            ?: appPrefs.getString("login_group", null)?.takeIf { it.isNotBlank() && it != "114001" }
+            ?: "310101"
+
         val dm = DataManager(context)
-        val effectiveGroup = prefs.getString("effective_group", null) 
-            ?: prefs.getString("login_group", "114001") ?: "114001"
         val lessons = dm.getLessonsForTarget(effectiveGroup).ifEmpty { dm.getLessons() }
 
         val todayInfo = getBsuirWeekForCalendarDay(7) // 7 = сегодня
@@ -35,6 +41,7 @@ class SportReminderReceiver : BroadcastReceiver() {
         val hasSportToday = lessons.any {
             it.dayOfWeek == todayDow &&
             (it.weeks.isEmpty() || it.weeks.contains(todayWeek)) &&
+            (subgroup == 0 || it.subgroup == 0 || it.subgroup == subgroup) &&
             isLessonActiveOnDate(it.dateLesson, it.startLessonDate, it.endLessonDate, todayStr) &&
             (it.title.contains("физ", ignoreCase = true) ||
              it.lessonType.contains("физ", ignoreCase = true) ||

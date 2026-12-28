@@ -27,13 +27,16 @@ class ScheduleWidgetListFactory(
         val typeAbbrev: String,
         val subject: String,
         val teacher: String,
-        val auditory: String
+        val auditory: String,
+        val liveBadge: String? = null,
+        val isActiveNow: Boolean = false
     )
 
     private val items = mutableListOf<LessonItem>()
     private var isDarkTheme = true
     private var primaryColor = Color.WHITE
     private var secondaryColor = Color.GRAY
+    private var accentColor = Color.parseColor("#4ADE80")
 
     override fun onCreate() {
         loadData()
@@ -68,6 +71,31 @@ class ScheduleWidgetListFactory(
             isTechno -> Color.parseColor("#00AA22")
             isDarkTheme -> Color.parseColor("#98989F")
             else -> Color.parseColor("#6E6E73")
+        }
+        accentColor = when {
+            isTechno -> Color.parseColor("#00FF41")
+            customPrimary != -1 -> customPrimary
+            isDarkTheme -> Color.parseColor("#4ADE80")
+            else -> Color.parseColor("#16A34A")
+        }
+        val nowCal = java.util.Calendar.getInstance()
+        val nowMin = nowCal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + nowCal.get(java.util.Calendar.MINUTE)
+        fun parseMinutes(t: String): Int? {
+            val parts = t.trim().split(":")
+            if (parts.size < 2) return null
+            val h = parts[0].toIntOrNull() ?: return null
+            val m = parts[1].toIntOrNull() ?: return null
+            return h * 60 + m
+        }
+        fun computeLiveInfo(startStr: String, endStr: String): Pair<Boolean, String?> {
+            if (dayOffset != 0) return false to null
+            val s = parseMinutes(startStr) ?: return false to null
+            val e = parseMinutes(endStr) ?: return false to null
+            return when {
+                nowMin in s until e -> true to "● ИДЁТ · осталось ${(e - nowMin).coerceAtLeast(1)} мин"
+                s in (nowMin + 1)..(nowMin + 45) -> false to "через ${s - nowMin} мин"
+                else -> false to null
+            }
         }
 
         try {
@@ -129,13 +157,18 @@ class ScheduleWidgetListFactory(
                     noteBit != null -> noteBit
                     else -> teacherShort
                 }
+                val st = l.startLessonTime ?: ""
+                val et = l.endLessonTime ?: ""
+                val (activeNow, badge) = computeLiveInfo(st, et)
                 return LessonItem(
-                    startTime = l.startLessonTime ?: "",
-                    endTime = l.endLessonTime ?: "",
+                    startTime = st,
+                    endTime = et,
                     typeAbbrev = typeBase,
                     subject = "$subjectBase$subBit",
                     teacher = teacherWithNote,
-                    auditory = cleanAud
+                    auditory = cleanAud,
+                    liveBadge = badge,
+                    isActiveNow = activeNow
                 )
             }
 
@@ -160,6 +193,7 @@ class ScheduleWidgetListFactory(
                         noteBit != null -> noteBit
                         else -> l.teacherName.ifBlank { "Не указан" }
                     }
+                    val (activeNow, badge) = computeLiveInfo(l.startTime, l.endTime)
                     items.add(
                         LessonItem(
                             startTime = l.startTime,
@@ -167,7 +201,9 @@ class ScheduleWidgetListFactory(
                             typeAbbrev = l.lessonType.ifBlank { "ЗАН" },
                             subject = "${l.title}$subBit",
                             teacher = teacherWithNote,
-                            auditory = l.auditory.replace(Regex("(?i)ауд\\.?\\s*"), "").trim().ifBlank { "—" }
+                            auditory = l.auditory.replace(Regex("(?i)ауд\\.?\\s*"), "").trim().ifBlank { "—" },
+                            liveBadge = badge,
+                            isActiveNow = activeNow
                         )
                     )
                 }
@@ -187,32 +223,39 @@ class ScheduleWidgetListFactory(
         val r = items[position]
 
         views.setTextViewText(R.id.w_item_start, r.startTime)
-        views.setTextColor(R.id.w_item_start, primaryColor)
+        views.setTextColor(R.id.w_item_start, if (r.isActiveNow) accentColor else primaryColor)
         views.setTextViewText(R.id.w_item_end, r.endTime)
-        views.setTextColor(R.id.w_item_end, secondaryColor)
+        views.setTextColor(R.id.w_item_end, if (r.isActiveNow) accentColor else secondaryColor)
 
-        val typeColor = when (r.typeAbbrev.uppercase()) {
-            "ЛК" -> if (isDarkTheme) Color.parseColor("#4ADE80") else Color.parseColor("#15803D")
-            "ПЗ" -> if (isDarkTheme) Color.parseColor("#C084FC") else Color.parseColor("#7E22CE")
-            "ЛР" -> if (isDarkTheme) Color.parseColor("#FB923C") else Color.parseColor("#C2410C")
+        val typeColor = when {
+            r.isActiveNow -> accentColor
+            r.typeAbbrev.uppercase() == "ЛК" -> if (isDarkTheme) Color.parseColor("#4ADE80") else Color.parseColor("#15803D")
+            r.typeAbbrev.uppercase() == "ПЗ" -> if (isDarkTheme) Color.parseColor("#C084FC") else Color.parseColor("#7E22CE")
+            r.typeAbbrev.uppercase() == "ЛР" -> if (isDarkTheme) Color.parseColor("#FB923C") else Color.parseColor("#C2410C")
             else -> primaryColor
         }
-        views.setTextViewText(R.id.w_item_type, r.typeAbbrev)
+        views.setTextViewText(R.id.w_item_type, if (r.isActiveNow) "LIVE" else r.typeAbbrev)
         views.setTextColor(R.id.w_item_type, typeColor)
 
         views.setTextViewText(R.id.w_item_subj, r.subject)
-        views.setTextColor(R.id.w_item_subj, primaryColor)
+        views.setTextColor(R.id.w_item_subj, if (r.isActiveNow) accentColor else primaryColor)
 
-        if (r.teacher.isNotBlank() && r.teacher != "Не указан") {
+        val detailLine = when {
+            r.liveBadge != null && r.teacher.isNotBlank() && r.teacher != "Не указан" -> "${r.liveBadge} • ${r.teacher}"
+            r.liveBadge != null -> r.liveBadge
+            r.teacher.isNotBlank() && r.teacher != "Не указан" -> r.teacher
+            else -> ""
+        }
+        if (detailLine.isNotBlank()) {
             views.setViewVisibility(R.id.w_item_teacher, View.VISIBLE)
-            views.setTextViewText(R.id.w_item_teacher, r.teacher)
-            views.setTextColor(R.id.w_item_teacher, secondaryColor)
+            views.setTextViewText(R.id.w_item_teacher, detailLine)
+            views.setTextColor(R.id.w_item_teacher, if (r.isActiveNow) accentColor else secondaryColor)
         } else {
             views.setViewVisibility(R.id.w_item_teacher, View.GONE)
         }
 
         views.setTextViewText(R.id.w_item_aud, r.auditory)
-        views.setTextColor(R.id.w_item_aud, primaryColor)
+        views.setTextColor(R.id.w_item_aud, if (r.isActiveNow) accentColor else primaryColor)
 
         val fillInIntent = Intent().apply {
             putExtra("selected_subject", r.subject)

@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<full-backup-content>
+    <exclude domain="sharedpref" path="secure_auth_prefs.xml" />
+    <exclude domain="sharedpref" path="app_network_cookies.xml" />
+    <exclude domain="sharedpref" path="app_prefs.xml" />
+</full-backup-content>
