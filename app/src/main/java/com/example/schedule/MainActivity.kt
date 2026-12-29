@@ -653,7 +653,7 @@ fun AutoResizedText(
     modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier,
     color: androidx.compose.ui.graphics.Color = androidx.compose.ui.graphics.Color.Unspecified,
     fontSize: androidx.compose.ui.unit.TextUnit = 14.sp,
-    minFontSize: androidx.compose.ui.unit.TextUnit = 9.sp,
+    minFontSize: androidx.compose.ui.unit.TextUnit = 8.5.sp,
     fontWeight: androidx.compose.ui.text.font.FontWeight? = null,
     fontFamily: androidx.compose.ui.text.font.FontFamily? = null,
     textAlign: androidx.compose.ui.text.style.TextAlign? = null,
@@ -661,13 +661,14 @@ fun AutoResizedText(
     style: androidx.compose.ui.text.TextStyle = androidx.compose.material3.LocalTextStyle.current
 ) {
     val currentFontScale = androidx.compose.ui.platform.LocalDensity.current.fontScale
-    val effectiveMinSp = (minFontSize.value / currentFontScale.coerceAtLeast(1f)).coerceAtLeast(8f)
+    val effectiveMinSp = (minFontSize.value / currentFontScale.coerceAtLeast(1f)).coerceAtLeast(7.5f)
     var resizedFontSize by androidx.compose.runtime.remember(text, fontSize, currentFontScale, maxLines) {
         androidx.compose.runtime.mutableStateOf(fontSize)
     }
     var readyToDraw by androidx.compose.runtime.remember(text, fontSize, currentFontScale, maxLines) {
         androidx.compose.runtime.mutableStateOf(false)
     }
+    val safeStyle = style.copy(lineHeight = androidx.compose.ui.unit.TextUnit.Unspecified)
 
     androidx.compose.material3.Text(
         text = text,
@@ -682,11 +683,12 @@ fun AutoResizedText(
         maxLines = maxLines,
         softWrap = maxLines > 1,
         overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
-        style = style,
+        style = safeStyle,
         onTextLayout = { result ->
             if (result.didOverflowWidth || result.didOverflowHeight) {
                 if (resizedFontSize.value > effectiveMinSp) {
-                    resizedFontSize = (resizedFontSize.value - 1f).coerceAtLeast(effectiveMinSp).sp
+                    val step = if (resizedFontSize.value - effectiveMinSp > 4f) 0.75f else 0.5f
+                    resizedFontSize = (resizedFontSize.value - step).coerceAtLeast(effectiveMinSp).sp
                 } else {
                     readyToDraw = true
                 }

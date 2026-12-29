@@ -966,7 +966,15 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text("Редактировать", fontSize = 22.sp, fontWeight = FontWeight.SemiBold, color = editTextColor)
+                        AutoResizedText(
+                            "Редактировать",
+                            fontSize = 22.sp,
+                            minFontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = editTextColor,
+                            maxLines = 1,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
                         IconButton(onClick = { noteToEdit = null }, modifier = Modifier.size(32.dp)) {
                             Icon(Icons.Outlined.Close, contentDescription = "Закрыть", tint = editSecTextColor)
                         }

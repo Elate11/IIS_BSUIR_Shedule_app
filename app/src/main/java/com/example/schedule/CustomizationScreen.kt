@@ -319,7 +319,15 @@ fun MinCustomizationView(
             androidx.compose.foundation.layout.Row(verticalAlignment = androidx.compose.ui.Alignment.CenterVertically) {
                 androidx.compose.material3.Icon(androidx.compose.material.icons.Icons.Outlined.KeyboardArrowLeft, contentDescription = "Назад", tint = MinTextPrimary, modifier = androidx.compose.ui.Modifier.size(32.dp).clickable { onBack() })
                 androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.width(8.dp))
-                androidx.compose.material3.Text("Кастомизация", fontSize = 33.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MinTextPrimary)
+                AutoResizedText(
+                    text = "Кастомизация",
+                    fontSize = 33.sp,
+                    minFontSize = 18.sp,
+                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                    color = MinTextPrimary,
+                    maxLines = 1,
+                    modifier = androidx.compose.ui.Modifier.weight(1f)
+                )
             }
             androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(24.dp))
         }
@@ -643,7 +651,7 @@ fun MinCustomizationView(
                             AppHapticManager.playClick()
                             SnowClearTrigger.clearAll()
                         }) {
-                            Text("Очистить сугроб и снежки", color = currentAccent, fontWeight = FontWeight.SemiBold)
+                            AutoResizedText("Очистить сугроб и снежки", fontSize = 14.sp, minFontSize = 10.sp, color = currentAccent, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                     }
                     Spacer(modifier = Modifier.height(6.dp))
@@ -701,7 +709,7 @@ fun MinCustomizationView(
                         shape = RoundedCornerShape(12.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, MinBorder)
                     ) {
-                        Text("Сбросить настройки", color = MinTextPrimary, fontWeight = FontWeight.Bold)
+                        AutoResizedText("Сбросить настройки", fontSize = 14.sp, minFontSize = 10.sp, color = MinTextPrimary, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }
@@ -883,7 +891,7 @@ fun MinCustomizationView(
                         shape = RoundedCornerShape(12.dp),
                         border = androidx.compose.foundation.BorderStroke(1.dp, MinBorder)
                     ) {
-                        Text("Сбросить настройки", color = MinTextPrimary, fontWeight = FontWeight.Bold)
+                        AutoResizedText("Сбросить настройки", fontSize = 14.sp, minFontSize = 10.sp, color = MinTextPrimary, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }
@@ -1125,9 +1133,10 @@ fun MinCustomizationView(
                                 )
                                 Spacer(modifier = Modifier.width(8.dp))
                             }
-                            Text(
+                            AutoResizedText(
                                 if (isExtractingPalette) "Анализ..." else if (extractedPresets.isEmpty()) "Подобрать цвета" else "Обновить подбор",
                                 fontSize = 14.sp,
+                                minFontSize = 10.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1
                             )
@@ -1570,7 +1579,7 @@ fun MinCustomizationView(
                             ) {
                                 Icon(Icons.Outlined.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                                 Spacer(modifier = Modifier.width(6.dp))
-                                Text("Подобрать цвет полей под обои", fontSize = 13.5.sp, fontWeight = FontWeight.SemiBold)
+                                AutoResizedText("Подобрать цвет полей под обои", fontSize = 13.5.sp, minFontSize = 9.5.sp, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             }
                             Spacer(modifier = Modifier.height(8.dp))
                         }
@@ -1842,10 +1851,10 @@ fun MinCustomizationView(
                         }
                     }
 
-                    Row(
+                    androidx.compose.foundation.layout.FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
                             onClick = {
@@ -1856,10 +1865,13 @@ fun MinCustomizationView(
                             border = androidx.compose.foundation.BorderStroke(2.dp, MinTextPrimary),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MinTextPrimary)
                         ) {
-                            Text(
+                            AutoResizedText(
                                 if (isApplyingVideo) "Установка..." else if (curVideoPath == null) "Поставить видео" else "Сменить видео",
+                                fontSize = 14.sp,
+                                minFontSize = 10.sp,
                                 color = MinTextPrimary,
-                                fontWeight = FontWeight.Bold
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
                             )
                         }
                         if (curVideoPath != null && !isApplyingVideo) {
@@ -1871,7 +1883,14 @@ fun MinCustomizationView(
                                 border = androidx.compose.foundation.BorderStroke(1.5.dp, currentAccent),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = currentAccent)
                             ) {
-                                Text("Кадр и цветокор", color = currentAccent, fontWeight = FontWeight.SemiBold)
+                                AutoResizedText(
+                                    "Кадр и цветокор",
+                                    fontSize = 14.sp,
+                                    minFontSize = 10.sp,
+                                    color = currentAccent,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1
+                                )
                             }
                         }
                     }
@@ -1968,10 +1987,10 @@ fun MinCustomizationView(
                         }
                     }
 
-                    Row(
+                    androidx.compose.foundation.layout.FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(10.dp),
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         OutlinedButton(
                             onClick = {
@@ -1981,7 +2000,7 @@ fun MinCustomizationView(
                             border = androidx.compose.foundation.BorderStroke(2.dp, MinTextPrimary),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MinTextPrimary)
                         ) {
-                            Text("Выбрать фото", color = MinTextPrimary, fontWeight = FontWeight.Bold)
+                            AutoResizedText("Выбрать фото", fontSize = 14.sp, minFontSize = 10.sp, color = MinTextPrimary, fontWeight = FontWeight.Bold, maxLines = 1)
                         }
                         if (bgImageUri != null) {
                             OutlinedButton(
@@ -1993,7 +2012,7 @@ fun MinCustomizationView(
                                 border = androidx.compose.foundation.BorderStroke(1.5.dp, currentAccent),
                                 colors = ButtonDefaults.outlinedButtonColors(contentColor = currentAccent)
                             ) {
-                                Text("Обрезка и цветокор", color = currentAccent, fontWeight = FontWeight.SemiBold)
+                                AutoResizedText("Обрезка и цветокор", fontSize = 14.sp, minFontSize = 10.sp, color = currentAccent, fontWeight = FontWeight.SemiBold, maxLines = 1)
                             }
                         }
                     }
@@ -2193,10 +2212,10 @@ fun MinCustomizationView(
 
             if (widgetBgEnabled) {
                 Spacer(modifier = Modifier.height(14.dp))
-                Row(
+                androidx.compose.foundation.layout.FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     OutlinedButton(
                         onClick = {
@@ -2206,7 +2225,7 @@ fun MinCustomizationView(
                         border = androidx.compose.foundation.BorderStroke(2.dp, MinTextPrimary),
                         colors = ButtonDefaults.outlinedButtonColors(contentColor = MinTextPrimary)
                     ) {
-                        Text("Выбрать фото", color = MinTextPrimary, fontWeight = FontWeight.Bold)
+                        AutoResizedText("Выбрать фото", fontSize = 14.sp, minFontSize = 10.sp, color = MinTextPrimary, fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                     if (widgetBgPath != null) {
                         OutlinedButton(
@@ -2218,7 +2237,7 @@ fun MinCustomizationView(
                             border = androidx.compose.foundation.BorderStroke(1.5.dp, currentAccent),
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = currentAccent)
                         ) {
-                            Text("Обрезка и цветокор", color = currentAccent, fontWeight = FontWeight.SemiBold)
+                            AutoResizedText("Обрезка и цветокор", fontSize = 14.sp, minFontSize = 10.sp, color = currentAccent, fontWeight = FontWeight.SemiBold, maxLines = 1)
                         }
                     }
                 }
@@ -2616,9 +2635,10 @@ fun MinCustomizationView(
                         modifier = Modifier.size(17.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text(
+                    AutoResizedText(
                         if (isImportingFont) "Загрузка..." else "Загрузить свой (.ttf / .otf)",
                         fontSize = 13.5.sp,
+                        minFontSize = 10.sp,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1
                     )
@@ -3805,7 +3825,7 @@ fun MinCustomizationView(
                     shape = RoundedCornerShape(12.dp),
                     border = androidx.compose.foundation.BorderStroke(1.dp, MinBorder)
                 ) {
-                    Text("Проверить вибрацию", color = MinTextPrimary, fontWeight = FontWeight.Bold)
+                    AutoResizedText("Проверить вибрацию", fontSize = 14.sp, minFontSize = 10.sp, color = MinTextPrimary, fontWeight = FontWeight.Bold, maxLines = 1)
                 }
             }
 
@@ -3938,7 +3958,7 @@ fun MinCustomizationView(
                 shape = RoundedCornerShape(12.dp),
                 border = androidx.compose.foundation.BorderStroke(1.dp, MinBorder)
             ) {
-                Text("Посмотреть интро", color = MinTextPrimary, fontWeight = FontWeight.Bold)
+                AutoResizedText("Посмотреть интро", fontSize = 14.sp, minFontSize = 10.sp, color = MinTextPrimary, fontWeight = FontWeight.Bold, maxLines = 1)
             }
 
 

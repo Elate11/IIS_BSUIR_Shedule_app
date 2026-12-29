@@ -322,12 +322,14 @@ fun AppleButtonPrimary(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
             }
-            Text(
+            AutoResizedText(
                 text = text,
-                style = AppleTypography.captionStrong().copy(fontSize = 15.sp),
+                style = AppleTypography.captionStrong(),
+                fontSize = 15.sp,
+                minFontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = contentColor,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 1
             )
         }
     }
@@ -389,12 +391,14 @@ fun AppleButtonSecondaryPill(
                 )
                 Spacer(modifier = Modifier.width(6.dp))
             }
-            Text(
+            AutoResizedText(
                 text = text,
-                style = AppleTypography.captionStrong().copy(fontSize = 15.sp),
+                style = AppleTypography.captionStrong(),
+                fontSize = 15.sp,
+                minFontSize = 10.sp,
+                fontWeight = FontWeight.SemiBold,
                 color = blueColor,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 1
             )
         }
     }
@@ -439,12 +443,13 @@ fun AppleButtonUtility(
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
             contentAlignment = Alignment.Center
         ) {
-            Text(
+            AutoResizedText(
                 text = text,
                 style = AppleTypography.buttonUtility(),
+                fontSize = 13.sp,
+                minFontSize = 9.sp,
                 color = textColor,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
+                maxLines = 1
             )
         }
     }
@@ -654,10 +659,14 @@ fun AppleOptionChip(
             .padding(horizontal = 16.dp, vertical = 9.dp),
         contentAlignment = Alignment.Center
     ) {
-        Text(
+        AutoResizedText(
             text = label,
             style = AppleTypography.captionStrong(),
-            color = textColor
+            fontSize = 14.sp,
+            minFontSize = 10.sp,
+            fontWeight = FontWeight.SemiBold,
+            color = textColor,
+            maxLines = 1
         )
     }
 }

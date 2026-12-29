@@ -331,17 +331,17 @@ fun CampusFinderScreen(
                         modifier = Modifier.size(28.dp)
                     )
                     Spacer(modifier = Modifier.width(4.dp))
-                    Text(
+                    AutoResizedText(
                         text = when {
                             selectedTab == 0 && selectedTeacher != null -> "Преподаватель"
                             selectedTab == 1 && selectedRoom != null -> "Ауд. ${selectedRoom?.auditory.orEmpty()}"
                             else -> "Поиск"
                         },
                         fontSize = 26.sp,
+                        minFontSize = 15.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = MinTextPrimary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        maxLines = 1
                     )
                 }
 

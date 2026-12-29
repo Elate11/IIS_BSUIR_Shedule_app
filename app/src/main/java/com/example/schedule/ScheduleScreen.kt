@@ -3357,10 +3357,14 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     tint = sessionFabFg,
                     modifier = Modifier.size(19.dp)
                 )
-                Text(
+                AutoResizedText(
                     text = if (isSessionMode) "Расписание" else "Сессия",
-                    style = AppleTypography.bodyStrong().copy(fontSize = 14.5.sp),
-                    color = sessionFabFg
+                    style = AppleTypography.bodyStrong(),
+                    fontSize = 14.5.sp,
+                    minFontSize = 10.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = sessionFabFg,
+                    maxLines = 1
                 )
             }
         }
@@ -3381,12 +3385,14 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         AlertDialog(
             onDismissRequest = { showScheduleSettings = false },
             title = {
-                Text(
+                AutoResizedText(
                     "Настройки расписания",
-                    fontSize = 30.sp,
+                    fontSize = 26.sp,
+                    minFontSize = 16.sp,
                     fontWeight = FontWeight.SemiBold,
                     color = androidx.compose.ui.graphics.Color.White,
                     textAlign = TextAlign.Center,
+                    maxLines = 1,
                     modifier = Modifier.fillMaxWidth()
                 )
             },

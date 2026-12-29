@@ -1045,11 +1045,13 @@ fun MinNotificationsScreen(
                 )
                 androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.width(8.dp))
                 androidx.compose.foundation.layout.Column(modifier = androidx.compose.ui.Modifier.weight(1f)) {
-                    androidx.compose.material3.Text(
+                    AutoResizedText(
                         "Уведомления",
                         fontSize = 24.sp,
+                        minFontSize = 15.sp,
                         fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                        color = MinTextPrimary
+                        color = MinTextPrimary,
+                        maxLines = 1
                     )
                     androidx.compose.material3.Text(
                         "Деканат и ректорат • ${notifications.size}",

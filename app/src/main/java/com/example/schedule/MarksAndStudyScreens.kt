@@ -1342,13 +1342,14 @@ fun MinMarksScreen(
                     androidx.compose.foundation.layout.Column(
                         modifier = androidx.compose.ui.Modifier.weight(1f)
                     ) {
-                        androidx.compose.material3.Text(
+                        AutoResizedText(
                             text = "Успеваемость",
-                            style = AppleTypography.heroDisplayLarge().copy(
-                                fontSize = 32.sp,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
-                            ),
-                            color = appleTextPrimary
+                            style = AppleTypography.heroDisplayLarge(),
+                            fontSize = 32.sp,
+                            minFontSize = 18.sp,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                            color = appleTextPrimary,
+                            maxLines = 1
                         )
                     }
                 }
@@ -1369,6 +1370,7 @@ fun MinMarksScreen(
                         hasProductShadow = false
                     ) {
                         androidx.compose.foundation.layout.Row(
+                            modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)
                         ) {
@@ -1378,24 +1380,27 @@ fun MinMarksScreen(
                                 tint = appleTextSecondary,
                                 modifier = androidx.compose.ui.Modifier.size(16.dp)
                             )
-                            androidx.compose.material3.Text(
+                            AutoResizedText(
                                 text = "Средний балл",
-                                style = AppleTypography.finePrint().copy(
-                                    fontSize = 12.sp,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium
-                                ),
-                                color = appleTextSecondary
+                                style = AppleTypography.finePrint(),
+                                fontSize = 12.sp,
+                                minFontSize = 8.5.sp,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                                color = appleTextSecondary,
+                                maxLines = 1,
+                                modifier = androidx.compose.ui.Modifier.weight(1f)
                             )
                         }
                         androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(8.dp))
 
-                        androidx.compose.material3.Text(
+                        AutoResizedText(
                             text = if (overallGpa > 0.0) String.format(java.util.Locale.US, "%.2f", overallGpa) else "—",
-                            style = AppleTypography.heroDisplayLarge().copy(
-                                fontSize = 32.sp,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
-                            ),
-                            color = appleTextPrimary
+                            style = AppleTypography.heroDisplayLarge(),
+                            fontSize = 32.sp,
+                            minFontSize = 20.sp,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            color = appleTextPrimary,
+                            maxLines = 1
                         )
 
                         androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(8.dp))
@@ -1411,13 +1416,14 @@ fun MinMarksScreen(
                                 overallGpa >= 5.0 -> "Удовлетвор."
                                 else -> "Нет оценок"
                             }
-                            androidx.compose.material3.Text(
+                            AutoResizedText(
                                 text = if (gradedSubjectsCount > 0) "$badgeLabel · $gradedSubjectsCount предм." else badgeLabel,
-                                style = AppleTypography.finePrint().copy(
-                                    fontSize = 11.sp,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium
-                                ),
-                                color = appleAccent
+                                style = AppleTypography.finePrint(),
+                                fontSize = 11.sp,
+                                minFontSize = 8.sp,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                                color = appleAccent,
+                                maxLines = 1
                             )
                         }
                     }
@@ -1431,6 +1437,7 @@ fun MinMarksScreen(
                         hasProductShadow = false
                     ) {
                         androidx.compose.foundation.layout.Row(
+                            modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically,
                             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(6.dp)
                         ) {
@@ -1440,13 +1447,15 @@ fun MinMarksScreen(
                                 tint = appleTextSecondary,
                                 modifier = androidx.compose.ui.Modifier.size(16.dp)
                             )
-                            androidx.compose.material3.Text(
+                            AutoResizedText(
                                 text = "Лабораторные",
-                                style = AppleTypography.finePrint().copy(
-                                    fontSize = 12.sp,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium
-                                ),
-                                color = appleTextSecondary
+                                style = AppleTypography.finePrint(),
+                                fontSize = 12.sp,
+                                minFontSize = 8.5.sp,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                                color = appleTextSecondary,
+                                maxLines = 1,
+                                modifier = androidx.compose.ui.Modifier.weight(1f)
                             )
                         }
                         androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(8.dp))
@@ -1454,21 +1463,23 @@ fun MinMarksScreen(
                         androidx.compose.foundation.layout.Row(
                             verticalAlignment = androidx.compose.ui.Alignment.Bottom
                         ) {
-                            androidx.compose.material3.Text(
+                            AutoResizedText(
                                 text = "$totalSubmittedLabs",
-                                style = AppleTypography.heroDisplayLarge().copy(
-                                    fontSize = 32.sp,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
-                                ),
-                                color = appleTextPrimary
+                                style = AppleTypography.heroDisplayLarge(),
+                                fontSize = 32.sp,
+                                minFontSize = 20.sp,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                color = appleTextPrimary,
+                                maxLines = 1
                             )
-                            androidx.compose.material3.Text(
+                            AutoResizedText(
                                 text = " / $totalAssignedLabs",
-                                style = AppleTypography.callout().copy(
-                                    fontSize = 17.sp,
-                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Normal
-                                ),
+                                style = AppleTypography.callout(),
+                                fontSize = 17.sp,
+                                minFontSize = 11.sp,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Normal,
                                 color = appleTextSecondary,
+                                maxLines = 1,
                                 modifier = androidx.compose.ui.Modifier.padding(bottom = 3.dp, start = 3.dp)
                             )
                         }
@@ -1497,13 +1508,14 @@ fun MinMarksScreen(
                         }
 
                         androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(6.dp))
-                        androidx.compose.material3.Text(
+                        AutoResizedText(
                             text = if (labProgressFraction >= 1f) "Все сданы (100%)" else "$labsCompletionPercent% сдано",
-                            style = AppleTypography.footnote().copy(
-                                fontSize = 11.5.sp,
-                                fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold
-                            ),
-                            color = appleAccent
+                            style = AppleTypography.footnote(),
+                            fontSize = 11.5.sp,
+                            minFontSize = 8.5.sp,
+                            fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                            color = appleAccent,
+                            maxLines = 1
                         )
                     }
                 }
@@ -2419,19 +2431,23 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
                             .padding(vertical = 8.dp),
                         horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
                     ) {
-                        androidx.compose.material3.Text(
+                        AutoResizedText(
                             "$unexcusedHours ч",
                             fontSize = 24.sp,
+                            minFontSize = 14.sp,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                            color = currentAccent
+                            color = currentAccent,
+                            maxLines = 1
                         )
                         androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(4.dp))
-                        androidx.compose.material3.Text(
+                        AutoResizedText(
                             "За этот месяц",
                             fontSize = 11.sp,
+                            minFontSize = 8.5.sp,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                             color = MinTextSecondary,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            maxLines = 2
                         )
                     }
 
@@ -2442,19 +2458,23 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
                             .padding(vertical = 8.dp),
                         horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
                     ) {
-                        androidx.compose.material3.Text(
+                        AutoResizedText(
                             "$excusedHours ч",
                             fontSize = 24.sp,
+                            minFontSize = 14.sp,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                            color = currentAccent
+                            color = currentAccent,
+                            maxLines = 1
                         )
                         androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(4.dp))
-                        androidx.compose.material3.Text(
+                        AutoResizedText(
                             "По справкам",
                             fontSize = 11.sp,
+                            minFontSize = 8.5.sp,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                             color = MinTextSecondary,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            maxLines = 2
                         )
                     }
 
@@ -2465,19 +2485,23 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
                             .padding(vertical = 8.dp),
                         horizontalAlignment = androidx.compose.ui.Alignment.CenterHorizontally
                     ) {
-                        androidx.compose.material3.Text(
+                        AutoResizedText(
                             "$totalHours ч",
                             fontSize = 24.sp,
+                            minFontSize = 14.sp,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                            color = currentAccent
+                            color = currentAccent,
+                            maxLines = 1
                         )
                         androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(4.dp))
-                        androidx.compose.material3.Text(
+                        AutoResizedText(
                             "Всего за семестр",
                             fontSize = 11.sp,
+                            minFontSize = 8.5.sp,
                             fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
                             color = MinTextSecondary,
-                            textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                            textAlign = androidx.compose.ui.text.style.TextAlign.Center,
+                            maxLines = 2
                         )
                     }
                 }
@@ -2520,11 +2544,13 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
                                 tint = MinCardBg,
                                 modifier = androidx.compose.ui.Modifier.size(18.dp)
                             )
-                            androidx.compose.material3.Text(
+                            AutoResizedText(
                                 "Подать заявку на ОРВИ",
                                 fontSize = 14.sp,
+                                minFontSize = 10.sp,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                                color = MinCardBg
+                                color = MinCardBg,
+                                maxLines = 1
                             )
                         }
                     }
