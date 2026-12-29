@@ -125,7 +125,7 @@ import androidx.compose.foundation.combinedClickable
 
 @Composable
 fun MinCustomizationView(
-    MinBg: androidx.compose.ui.graphics.Color, MinBorder: androidx.compose.ui.graphics.Color, MinTextPrimary: androidx.compose.ui.graphics.Color, MinTextSecondary: androidx.compose.ui.graphics.Color, isDarkTheme: Boolean, currentAccent: androidx.compose.ui.graphics.Color, particlesEnabled: Boolean, particleSizeMultiplier: Float, transitionsEnabled: Boolean, transitionType: TransitionType, transitionSpeedMultiplier: Float, fontFamily: androidx.compose.ui.text.font.FontFamily, textSizeMultiplier: Float, bgMode: String, bgImageUri: String?, bgBlur: Float, bgDim: Float, bgEmoji: String, customParticleColor: androidx.compose.ui.graphics.Color?, onThemeToggle: () -> Unit, onAccentChange: (androidx.compose.ui.graphics.Color) -> Unit, onParticlesToggle: (Boolean) -> Unit, onParticleSizeChange: (Float) -> Unit, onTransitionsToggle: (Boolean) -> Unit, onTransitionTypeChange: (TransitionType) -> Unit, onTransitionSpeedChange: (Float) -> Unit, onFontChange: (androidx.compose.ui.text.font.FontFamily) -> Unit, onTextSizeChange: (Float) -> Unit, onPrimaryColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onBackgroundColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onBgModeChange: (String) -> Unit, onBgImageUriChange: (String?) -> Unit, onBgBlurChange: (Float) -> Unit, onBgDimChange: (Float) -> Unit, onBgEmojiChange: (String) -> Unit, onParticleColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onStyleChange: (StyleType) -> Unit, navMode: NavigationMode = NavigationMode.Hold, onNavModeChange: (NavigationMode) -> Unit = {}, systemDynamicThemeEnabled: Boolean = false, onSystemDynamicThemeChange: (Boolean) -> Unit = {}, onBack: () -> Unit
+    MinBg: androidx.compose.ui.graphics.Color, MinBorder: androidx.compose.ui.graphics.Color, MinTextPrimary: androidx.compose.ui.graphics.Color, MinTextSecondary: androidx.compose.ui.graphics.Color, isDarkTheme: Boolean, currentAccent: androidx.compose.ui.graphics.Color, particlesEnabled: Boolean, particleSizeMultiplier: Float, transitionsEnabled: Boolean, transitionType: TransitionType, transitionSpeedMultiplier: Float, fontFamily: androidx.compose.ui.text.font.FontFamily, textSizeMultiplier: Float, bgMode: String, bgImageUri: String?, bgBlur: Float, bgDim: Float, bgEmoji: String, customParticleColor: androidx.compose.ui.graphics.Color?, onThemeToggle: () -> Unit, onAccentChange: (androidx.compose.ui.graphics.Color) -> Unit, onParticlesToggle: (Boolean) -> Unit, onParticleSizeChange: (Float) -> Unit, onTransitionsToggle: (Boolean) -> Unit, onTransitionTypeChange: (TransitionType) -> Unit, onTransitionSpeedChange: (Float) -> Unit, onFontChange: (androidx.compose.ui.text.font.FontFamily) -> Unit, onTextSizeChange: (Float) -> Unit, onPrimaryColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onBackgroundColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onBgModeChange: (String) -> Unit, onBgImageUriChange: (String?) -> Unit, onBgBlurChange: (Float) -> Unit, onBgDimChange: (Float) -> Unit, onBgEmojiChange: (String) -> Unit, onParticleColorChange: (androidx.compose.ui.graphics.Color?) -> Unit, onStyleChange: (StyleType) -> Unit, navMode: NavigationMode = NavigationMode.Buttons, onNavModeChange: (NavigationMode) -> Unit = {}, systemDynamicThemeEnabled: Boolean = false, onSystemDynamicThemeChange: (Boolean) -> Unit = {}, onBack: () -> Unit
 ) {
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val context = androidx.compose.ui.platform.LocalContext.current
@@ -3333,10 +3333,12 @@ fun MinCustomizationView(
             Text("Переключение между окнами", fontSize = 19.sp, fontWeight = FontWeight.Bold, color = MinTextSecondary)
             Spacer(modifier = Modifier.height(12.dp))
 
+            var navGuideMode by remember { mutableStateOf<NavigationMode?>(null) }
+
             val navModes = listOf(
-                NavigationMode.Hold to "Зажатие",
+                NavigationMode.Buttons to "Кнопки",
                 NavigationMode.Swipe to "Свайп",
-                NavigationMode.Buttons to "Кнопки"
+                NavigationMode.Hold to "Зажатие"
             )
 
             val scrollNavModes = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.30f
@@ -3367,7 +3369,11 @@ fun MinCustomizationView(
                             )
                             .clickable {
                                 AppHapticManager.playClick()
+                                val wasDifferent = navMode != mode
                                 onNavModeChange(mode)
+                                if (mode != NavigationMode.Buttons && (wasDifferent || navGuideMode == null)) {
+                                    navGuideMode = mode
+                                }
                             }
                             .padding(horizontal = if (scrollNavModes) 14.dp else 6.dp, vertical = 6.dp),
                         contentAlignment = Alignment.Center
@@ -3386,9 +3392,9 @@ fun MinCustomizationView(
 
             Spacer(modifier = Modifier.height(10.dp))
             val modeDescription = when (navMode) {
-                NavigationMode.Hold -> "Зажатием пальца: удержание для вызова меню"
+                NavigationMode.Hold -> "Зажатием пальца: удержание для вызова кругового меню"
                 NavigationMode.Swipe -> "Свайпом влево и вправо: перелистывание экранов жестом"
-                NavigationMode.Buttons -> "Кнопками: 4 кнопки навигации внизу экрана"
+                NavigationMode.Buttons -> "Кнопками: 4 кнопки навигации внизу экрана (по умолчанию)"
             }
             Text(
                 text = modeDescription,
@@ -3396,6 +3402,45 @@ fun MinCustomizationView(
                 color = MinTextSecondary,
                 lineHeight = 1.28.em
             )
+
+            if (navMode != NavigationMode.Buttons) {
+                Spacer(modifier = Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(currentAccent.copy(alpha = if (isDarkTheme) 0.16f else 0.10f))
+                        .border(1.dp, currentAccent.copy(alpha = 0.35f), RoundedCornerShape(12.dp))
+                        .clickable {
+                            AppHapticManager.playClick()
+                            navGuideMode = navMode
+                        }
+                        .padding(horizontal = 12.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.PlayCircleOutline,
+                        contentDescription = null,
+                        tint = currentAccent,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = "Видеогид: как пользоваться",
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = currentAccent
+                    )
+                }
+            }
+
+            navGuideMode?.let { guideMode ->
+                NavModeVideoGuideDialog(
+                    mode = guideMode,
+                    isDarkTheme = isDarkTheme,
+                    accentColor = currentAccent,
+                    onDismiss = { navGuideMode = null }
+                )
+            }
 
                 Spacer(modifier = Modifier.height(16.dp))
                 HorizontalDivider(color = MinBorder, thickness = 1.dp)

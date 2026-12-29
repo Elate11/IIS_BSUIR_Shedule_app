@@ -1728,10 +1728,10 @@ fun MinimalistApp() {
     }
 
     var navMode by remember { mutableStateOf(
-        when (sharedPreferences.getString("navMode", "Hold")) {
+        when (sharedPreferences.getString("navMode", "Buttons")) {
+            "Hold" -> NavigationMode.Hold
             "Swipe" -> NavigationMode.Swipe
-            "Buttons" -> NavigationMode.Buttons
-            else -> NavigationMode.Hold
+            else -> NavigationMode.Buttons
         }
     ) }
     androidx.compose.runtime.LaunchedEffect(navMode) { sharedPreferences.edit().putString("navMode", navMode.name).apply() }
