@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 package com.example.schedule
 
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -588,13 +588,16 @@ private fun AcademicSubjectDetailDialog(
                             Text(
                                 text = listOf(omission.lessonType, omission.date).filter { it.isNotBlank() }.joinToString(" · "),
                                 fontSize = 14.sp,
-                                color = minTextPrimary
+                                color = minTextPrimary,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
                             )
                             Text(
                                 text = "${omission.hours}ч",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = errorColor
+                                color = errorColor,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -633,13 +636,16 @@ private fun AcademicSubjectDetailDialog(
                             Text(
                                 text = pMark.date.ifBlank { "Этап" },
                                 fontSize = 14.sp,
-                                color = minTextSecondary
+                                color = minTextSecondary,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
                             )
                             Text(
                                 text = "$pctStr%",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = minTextPrimary
+                                color = minTextPrimary,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                     }
@@ -1853,7 +1859,8 @@ fun MinMarksScreen(
                                                     fontSize = 13.sp,
                                                     fontWeight = androidx.compose.ui.text.font.FontWeight.Normal
                                                 ),
-                                                color = appleTextSecondary
+                                                color = appleTextSecondary,
+                                                modifier = androidx.compose.ui.Modifier.weight(1f).padding(end = 8.dp)
                                             )
                                             androidx.compose.material3.Text(
                                                 text = "$pctStr%",
@@ -1861,7 +1868,9 @@ fun MinMarksScreen(
                                                     fontSize = 14.5.sp,
                                                     fontWeight = androidx.compose.ui.text.font.FontWeight.Bold
                                                 ),
-                                                color = appleTextPrimary
+                                                color = appleTextPrimary,
+                                                maxLines = 1,
+                                                softWrap = false
                                             )
                                         }
                                     }
@@ -2661,21 +2670,24 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
                         }
 
                         androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(4.dp))
-                        androidx.compose.foundation.layout.Row(
+                        androidx.compose.foundation.layout.FlowRow(
                             modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
                             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
-                            verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)
                         ) {
                             androidx.compose.material3.Text(
                                 lesson.dateString + if (lesson.teacher.isNotBlank()) " • ${lesson.teacher}" else "",
                                 fontSize = 12.sp,
-                                color = MinTextSecondary
+                                color = MinTextSecondary,
+                                modifier = androidx.compose.ui.Modifier.padding(end = 8.dp)
                             )
                             androidx.compose.material3.Text(
                                 if (lesson.isRespectful) "Уважительная" else "Без уважительной",
                                 fontSize = 11.sp,
                                 fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
-                                color = if (lesson.isRespectful) (if (isDarkTheme) androidx.compose.ui.graphics.Color(0xFF4CC38A) else androidx.compose.ui.graphics.Color(0xFF16A34A)) else currentAccent
+                                color = if (lesson.isRespectful) (if (isDarkTheme) androidx.compose.ui.graphics.Color(0xFF4CC38A) else androidx.compose.ui.graphics.Color(0xFF16A34A)) else currentAccent,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
 
@@ -2765,7 +2777,9 @@ fun MinAbsencesScreen(MinBg: androidx.compose.ui.graphics.Color, MinCardBg: andr
                             horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
                             verticalAlignment = androidx.compose.ui.Alignment.CenterVertically
                         ) {
-                            androidx.compose.foundation.layout.Column {
+                            androidx.compose.foundation.layout.Column(
+                                modifier = androidx.compose.ui.Modifier.weight(1f).padding(end = 12.dp)
+                            ) {
                                 androidx.compose.material3.Text(
                                     "Ваша подпись",
                                     fontSize = 22.sp,
@@ -3648,31 +3662,39 @@ fun MinGroupScreen(
                     modifier = androidx.compose.ui.Modifier.size(32.dp).clickable { onBack() }
                 )
                 androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.width(8.dp))
-                androidx.compose.material3.Text(
-                    if (isTechno) "> СПИСОК ГРУППЫ_" else "Список группы",
-                    fontSize = 24.sp,
-                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
-                    color = MinTextPrimary,
-                    fontFamily = if (isTechno) vt323FontFamily else null
-                )
-                if (userGroup.isNotBlank()) {
-                    androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.width(8.dp))
-                    androidx.compose.foundation.layout.Box(
-                        modifier = androidx.compose.ui.Modifier
-                            .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
-                            .background(currentAccent.copy(alpha = 0.15f))
-                            .padding(horizontal = 8.dp, vertical = 4.dp)
-                    ) {
-                        androidx.compose.material3.Text(
-                            userGroup,
-                            fontSize = 13.sp,
-                            fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
-                            color = currentAccent,
-                            fontFamily = if (isTechno) vt323FontFamily else null
-                        )
+                androidx.compose.foundation.layout.FlowRow(
+                    modifier = androidx.compose.ui.Modifier.weight(1f).padding(end = 8.dp),
+                    horizontalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(8.dp),
+                    verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)
+                ) {
+                    androidx.compose.material3.Text(
+                        if (isTechno) "> СПИСОК ГРУППЫ_" else "Список группы",
+                        fontSize = 24.sp,
+                        fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                        color = MinTextPrimary,
+                        fontFamily = if (isTechno) vt323FontFamily else null,
+                        modifier = androidx.compose.ui.Modifier.align(androidx.compose.ui.Alignment.CenterVertically)
+                    )
+                    if (userGroup.isNotBlank()) {
+                        androidx.compose.foundation.layout.Box(
+                            modifier = androidx.compose.ui.Modifier
+                                .align(androidx.compose.ui.Alignment.CenterVertically)
+                                .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
+                                .background(currentAccent.copy(alpha = 0.15f))
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            androidx.compose.material3.Text(
+                                userGroup,
+                                fontSize = 13.sp,
+                                fontWeight = androidx.compose.ui.text.font.FontWeight.Bold,
+                                color = currentAccent,
+                                fontFamily = if (isTechno) vt323FontFamily else null,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
                     }
                 }
-                androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.weight(1f))
                 val scope = rememberCoroutineScope()
                 androidx.compose.material3.Icon(
                     androidx.compose.material.icons.Icons.Outlined.Refresh,

@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 package com.example.schedule
 
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -420,13 +420,16 @@ fun MinCustomizationView(
                             "Количество снега",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
-                            color = MinTextSecondary
+                            color = MinTextSecondary,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
                         Text(
                             "${snowfallAmount.toInt()}",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = currentAccent
+                            color = currentAccent,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                     Slider(
@@ -452,13 +455,16 @@ fun MinCustomizationView(
                             "Размер снежинок",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
-                            color = MinTextSecondary
+                            color = MinTextSecondary,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
                         Text(
                             "${(snowfallSize * 100).toInt()}%",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = currentAccent
+                            color = currentAccent,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                     Slider(
@@ -484,13 +490,16 @@ fun MinCustomizationView(
                             "Скорость падения",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
-                            color = MinTextSecondary
+                            color = MinTextSecondary,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
                         Text(
                             String.format(java.util.Locale.US, "%.1f×", snowfallSpeed),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = currentAccent
+                            color = currentAccent,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                     Slider(
@@ -570,13 +579,16 @@ fun MinCustomizationView(
                                 "Количество снега снизу",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = MinTextSecondary
+                                color = MinTextSecondary,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
                             )
                             Text(
                                 "${(snowfallDriftHeight * 100).toInt()}%",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = currentAccent
+                                color = currentAccent,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                         Slider(
@@ -602,13 +614,16 @@ fun MinCustomizationView(
                                 "Скорость насыпания",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = MinTextSecondary
+                                color = MinTextSecondary,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
                             )
                             Text(
                                 String.format(java.util.Locale.US, "%.1f×", snowfallAccumSpeed),
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = currentAccent
+                                color = currentAccent,
+                                maxLines = 1,
+                                softWrap = false
                             )
                         }
                         Slider(
@@ -641,13 +656,16 @@ fun MinCustomizationView(
                             "Кадров в секунду",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
-                            color = MinTextSecondary
+                            color = MinTextSecondary,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
                         Text(
                             "${snowfallFps.toInt()} FPS",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = currentAccent
+                            color = currentAccent,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                     Slider(
@@ -752,13 +770,16 @@ fun MinCustomizationView(
                             "Скорость переключения",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
-                            color = MinTextSecondary
+                            color = MinTextSecondary,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
                         Text(
                             String.format(java.util.Locale.US, "%.1f×", garlandSpeed),
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = currentAccent
+                            color = currentAccent,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                     Slider(
@@ -784,13 +805,16 @@ fun MinCustomizationView(
                             "Размер фонариков",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
-                            color = MinTextSecondary
+                            color = MinTextSecondary,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
                         Text(
                             "${(garlandSize * 100).toInt()}%",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = currentAccent
+                            color = currentAccent,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                     Slider(
@@ -816,13 +840,16 @@ fun MinCustomizationView(
                             "Кадров в секунду",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Medium,
-                            color = MinTextSecondary
+                            color = MinTextSecondary,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
                         )
                         Text(
                             "${garlandFps.toInt()} FPS",
                             fontSize = 14.sp,
                             fontWeight = FontWeight.Bold,
-                            color = currentAccent
+                            color = currentAccent,
+                            maxLines = 1,
+                            softWrap = false
                         )
                     }
                     Slider(
@@ -3214,12 +3241,18 @@ fun MinCustomizationView(
 
             if (selectedTiming == "custom_hours") {
                 Spacer(modifier = Modifier.height(12.dp))
-                Row(
+                androidx.compose.foundation.layout.FlowRow(
                     modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Text("Уведомить за (часов):", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = MinTextPrimary)
+                    Text(
+                        "Уведомить за (часов):",
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MinTextPrimary,
+                        modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp)
+                    )
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -3467,18 +3500,27 @@ fun MinCustomizationView(
                     displayPrefs.edit().putString("nav_tab_order", list.joinToString(",") { it.id }).apply()
                 }
 
-                Row(
+                androidx.compose.foundation.layout.FlowRow(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    Text("Порядок экранов и дом", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MinTextSecondary)
+                    Text(
+                        "Порядок экранов и дом",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MinTextSecondary,
+                        modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp)
+                    )
                     Text(
                         "Сброс",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = currentAccent,
+                        maxLines = 1,
+                        softWrap = false,
                         modifier = Modifier
+                            .align(Alignment.CenterVertically)
                             .clip(RoundedCornerShape(8.dp))
                             .clickable {
                                 AppHapticManager.playClick()
@@ -3705,7 +3747,13 @@ fun MinCustomizationView(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Включить вибрацию", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = MinTextPrimary)
+                Text(
+                    "Включить вибрацию",
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MinTextPrimary,
+                    modifier = Modifier.weight(1f).padding(end = 12.dp)
+                )
                 Switch(
                     checked = vibEnabled,
                     onCheckedChange = { active ->
@@ -3786,7 +3834,14 @@ fun MinCustomizationView(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text("Анимации переходов", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = MinTextPrimary, style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple))
+                Text(
+                    "Анимации переходов",
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MinTextPrimary,
+                    style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple),
+                    modifier = Modifier.weight(1f).padding(end = 12.dp)
+                )
                 Switch(
                     checked = transitionsEnabled,
                     onCheckedChange = {
@@ -3853,7 +3908,8 @@ fun MinCustomizationView(
                     fontSize = 21.sp,
                     fontWeight = FontWeight.Bold,
                     color = MinTextPrimary,
-                    style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+                    style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple),
+                    modifier = Modifier.weight(1f).padding(end = 12.dp)
                 )
                 Switch(
                     checked = introVideoEnabled,

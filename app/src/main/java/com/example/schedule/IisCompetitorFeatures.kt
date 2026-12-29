@@ -404,7 +404,7 @@ fun MinStudyCertificatesAndSheetsScreen(
 
         item {
             Row(
-                modifier = Modifier.fillMaxWidth(),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 AppleOptionChip(
@@ -1266,7 +1266,7 @@ fun MinStudyCertificatesAndSheetsScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Column {
+                            Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                                 Text(
                                     "Ваша подпись",
                                     fontSize = 22.sp,
@@ -1993,7 +1993,10 @@ fun MinDormitoryAndPrivilegesScreen(
         }
 
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 AppleOptionChip(
                     label = "Заявки (${dormItems.size})",
                     isSelected = selectedTab == 0,
@@ -2119,9 +2122,22 @@ fun MinDormitoryAndPrivilegesScreen(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text(p.categoryName, fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary)
+                            Text(
+                                p.categoryName,
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MinTextPrimary,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            )
                             if (p.year != null) {
-                                Text("${p.year} г.", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = currentAccent)
+                                Text(
+                                    "${p.year} г.",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = currentAccent,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
                             }
                         }
                         if (p.privilegeName.isNotBlank()) {
@@ -3050,28 +3066,28 @@ fun MinIisResumeScreen(
                         )
                     }
 
-                    Row(
+                    @OptIn(ExperimentalLayoutApi::class)
+                    FlowRow(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         Text(
                             previewGroup,
                             fontSize = 36.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = MinTextPrimary
+                            color = MinTextPrimary,
+                            modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp)
                         )
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                if (previewSubgroup == 0) "Все подгр." else "$previewSubgroup подгр.",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MinTextSecondary
-                            )
-                        }
+                        Text(
+                            if (previewSubgroup == 0) "Все подгр." else "$previewSubgroup подгр.",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MinTextSecondary,
+                            maxLines = 1,
+                            softWrap = false,
+                            modifier = Modifier.align(Alignment.CenterVertically)
+                        )
                     }
 
                     HorizontalDivider(color = MinBorder.copy(alpha = 0.4f), thickness = 0.5.dp)
@@ -3224,7 +3240,7 @@ fun MinIisResumeScreen(
                 Text("Приватность и статус резюме", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary)
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Профиль опубликован", fontSize = 14.sp, color = MinTextPrimary)
+                    Text("Профиль опубликован", fontSize = 14.sp, color = MinTextPrimary, modifier = Modifier.weight(1f).padding(end = 12.dp))
                     Switch(
                         checked = isPublished,
                         onCheckedChange = { v ->
@@ -3237,7 +3253,7 @@ fun MinIisResumeScreen(
                 }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Отображать в рейтинге", fontSize = 14.sp, color = MinTextPrimary)
+                    Text("Отображать в рейтинге", fontSize = 14.sp, color = MinTextPrimary, modifier = Modifier.weight(1f).padding(end = 12.dp))
                     Switch(
                         checked = showRating,
                         onCheckedChange = { v ->
@@ -3250,7 +3266,7 @@ fun MinIisResumeScreen(
                 }
 
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Активно ищу работу / стажировку", fontSize = 14.sp, color = MinTextPrimary)
+                    Text("Активно ищу работу / стажировку", fontSize = 14.sp, color = MinTextPrimary, modifier = Modifier.weight(1f).padding(end = 12.dp))
                     Switch(
                         checked = searchJob,
                         onCheckedChange = { v ->
@@ -3274,14 +3290,29 @@ fun MinIisResumeScreen(
                     .padding(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("О себе", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary)
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        "О себе",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MinTextPrimary,
+                        modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp)
+                    )
                     Text(
                         "Изменить",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         color = currentAccent,
-                        modifier = Modifier.clickable { AppHapticManager.playClick(); showEditBioDialog = true }
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .align(Alignment.CenterVertically)
+                            .clickable { AppHapticManager.playClick(); showEditBioDialog = true }
                     )
                 }
                 Text(
@@ -3303,14 +3334,29 @@ fun MinIisResumeScreen(
                     .padding(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Навыки (${skills.size})", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary)
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        "Навыки (${skills.size})",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MinTextPrimary,
+                        modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp)
+                    )
                     Text(
                         "Добавить",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         color = currentAccent,
-                        modifier = Modifier.clickable { AppHapticManager.playClick(); showAddSkillDialog = true }
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .align(Alignment.CenterVertically)
+                            .clickable { AppHapticManager.playClick(); showAddSkillDialog = true }
                     )
                 }
                 if (skills.isEmpty()) {
@@ -3354,14 +3400,29 @@ fun MinIisResumeScreen(
                     .padding(vertical = 4.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
-                    Text("Ссылки и контакты", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary)
+                @OptIn(ExperimentalLayoutApi::class)
+                FlowRow(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Text(
+                        "Ссылки и контакты",
+                        fontSize = 16.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MinTextPrimary,
+                        modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp)
+                    )
                     Text(
                         "Добавить",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
                         color = currentAccent,
-                        modifier = Modifier.clickable { AppHapticManager.playClick(); showAddLinkDialog = true }
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier
+                            .align(Alignment.CenterVertically)
+                            .clickable { AppHapticManager.playClick(); showAddLinkDialog = true }
                     )
                 }
                 if (references.isEmpty()) {

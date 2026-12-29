@@ -1150,19 +1150,21 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
 
                     // Attachments Section
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
+                        androidx.compose.foundation.layout.FlowRow(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
                                 "Файлы и вложения (${editAttachments.size})",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = editSecTextColor
+                                color = editSecTextColor,
+                                modifier = Modifier.align(Alignment.CenterVertically).padding(end = 8.dp)
                             )
                             Row(
                                 modifier = Modifier
+                                    .align(Alignment.CenterVertically)
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(editSubBg)
                                     .border(1.dp, editBorder, RoundedCornerShape(8.dp))
@@ -1175,7 +1177,7 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Icon(Icons.Outlined.AttachFile, contentDescription = null, tint = MinAccent, modifier = Modifier.size(14.dp))
-                                Text("+ Прикрепить", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MinAccent)
+                                Text("+ Прикрепить", fontSize = 12.sp, fontWeight = FontWeight.Bold, color = MinAccent, maxLines = 1, softWrap = false)
                             }
                         }
 
@@ -2180,14 +2182,27 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                             "Отмена",
                             fontSize = 16.sp,
                             color = secC,
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.clickable { showNewNoteDialog = false }.padding(vertical = 6.dp)
                         )
-                        Text("Новая заметка", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = textC)
+                        Text(
+                            "Новая заметка",
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = textC,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.weight(1f).padding(horizontal = 8.dp)
+                        )
                         Text(
                             "Готово",
                             fontSize = 16.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = if (newNoteText.isNotBlank() || pendingAttachments.isNotEmpty()) MinAccent else secC.copy(alpha = 0.5f),
+                            maxLines = 1,
+                            softWrap = false,
                             modifier = Modifier.clickable { saveNewNote() }.padding(vertical = 6.dp)
                         )
                     }

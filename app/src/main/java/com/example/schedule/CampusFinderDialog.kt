@@ -312,14 +312,17 @@ fun CampusFinderScreen(
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.clickable {
-                        AppHapticManager.playClick()
-                        when {
-                            selectedTab == 0 && selectedTeacher != null -> selectedTeacher = null
-                            selectedTab == 1 && selectedRoom != null -> selectedRoom = null
-                            else -> onDismiss()
+                    modifier = Modifier
+                        .weight(1f)
+                        .padding(end = 8.dp)
+                        .clickable {
+                            AppHapticManager.playClick()
+                            when {
+                                selectedTab == 0 && selectedTeacher != null -> selectedTeacher = null
+                                selectedTab == 1 && selectedRoom != null -> selectedRoom = null
+                                else -> onDismiss()
+                            }
                         }
-                    }
                 ) {
                     Icon(
                         Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
@@ -336,7 +339,9 @@ fun CampusFinderScreen(
                         },
                         fontSize = 26.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = MinTextPrimary
+                        color = MinTextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -344,7 +349,9 @@ fun CampusFinderScreen(
                     text = "$todayWeek нед. · ${todayKey.take(2)}",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
-                    color = MinTextSecondary
+                    color = MinTextSecondary,
+                    maxLines = 1,
+                    softWrap = false
                 )
             }
 
@@ -445,12 +452,12 @@ fun CampusFinderScreen(
                                             horizontalArrangement = Arrangement.SpaceBetween,
                                             verticalAlignment = Alignment.Bottom
                                         ) {
-                                            Column {
+                                            Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
                                                 Text("СЕЙЧАС В АУДИТОРИИ", fontSize = 11.sp, fontWeight = FontWeight.SemiBold, color = MinAccent, letterSpacing = 0.8.sp)
                                                 Spacer(modifier = Modifier.height(2.dp))
                                                 Text(aud, fontSize = 28.sp, fontWeight = FontWeight.Bold, color = MinTextPrimary)
                                             }
-                                            Text("ещё $left мин", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MinTextSecondary)
+                                            Text("ещё $left мин", fontSize = 13.sp, fontWeight = FontWeight.Medium, color = MinTextSecondary, maxLines = 1, softWrap = false)
                                         }
                                         Spacer(modifier = Modifier.height(10.dp))
                                         LinearProgressIndicator(
@@ -793,7 +800,8 @@ fun CampusFinderScreen(
                     val activeBuilding = bsuirBuildings.firstOrNull { it.key == selectedBuilding }
                     if (activeBuilding != null) {
                         Spacer(modifier = Modifier.height(10.dp))
-                        Row(
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(horizontal = 20.dp)
@@ -801,10 +809,10 @@ fun CampusFinderScreen(
                                 .background(elevatedBg)
                                 .border(1.dp, hairline, RoundedCornerShape(14.dp))
                                 .padding(horizontal = 14.dp, vertical = 10.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            Text(activeBuilding.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary)
+                            Text(activeBuilding.label, fontSize = 14.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary, modifier = Modifier.padding(end = 8.dp))
                             Text(activeBuilding.address, fontSize = 13.sp, color = MinTextSecondary)
                         }
                     }

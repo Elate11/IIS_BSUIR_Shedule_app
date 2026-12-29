@@ -657,7 +657,13 @@ fun BgVideoEditorDialog(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Text("Без звука", color = MinTextPrimary, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+                    Text(
+                        "Без звука",
+                        color = MinTextPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Medium,
+                        modifier = Modifier.weight(1f).padding(end = 12.dp)
+                    )
                     Switch(
                         checked = muted,
                         onCheckedChange = { muted = it },
@@ -715,10 +721,11 @@ private fun VideoSliderRow(
     Column {
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
         ) {
-            Text(label, color = textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium)
-            Text(format.format(value * displayMul), color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            Text(label, color = textPrimary, fontSize = 14.sp, fontWeight = FontWeight.Medium, modifier = Modifier.weight(1f).padding(end = 8.dp))
+            Text(format.format(value * displayMul), color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, softWrap = false)
         }
         Slider(
             value = value,

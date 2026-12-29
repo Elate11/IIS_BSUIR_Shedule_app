@@ -1,4 +1,4 @@
-@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class)
+@file:OptIn(androidx.compose.foundation.ExperimentalFoundationApi::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 package com.example.schedule
 
 import okhttp3.RequestBody.Companion.toRequestBody
@@ -1510,14 +1510,27 @@ fun MinGenericApiScreen(
                         val room = item["room"] ?: item["roomNumber"] ?: ""
                         val note = item["note"] ?: item["comment"] ?: ""
                         
-                        androidx.compose.foundation.layout.Row(
+                        androidx.compose.foundation.layout.FlowRow(
                             modifier = androidx.compose.ui.Modifier.fillMaxWidth(),
-                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween
+                            horizontalArrangement = androidx.compose.foundation.layout.Arrangement.SpaceBetween,
+                            verticalArrangement = androidx.compose.foundation.layout.Arrangement.spacedBy(4.dp)
                         ) {
                             if (date.isNotBlank()) {
-                                androidx.compose.material3.Text(date, fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold, color = MinTextPrimary)
+                                androidx.compose.material3.Text(
+                                    date,
+                                    fontSize = 16.sp,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.SemiBold,
+                                    color = MinTextPrimary,
+                                    modifier = androidx.compose.ui.Modifier.padding(end = 8.dp)
+                                )
                             } else {
-                                androidx.compose.material3.Text("Дата не указана", fontSize = 16.sp, fontWeight = androidx.compose.ui.text.font.FontWeight.Medium, color = MinTextSecondary)
+                                androidx.compose.material3.Text(
+                                    "Дата не указана",
+                                    fontSize = 16.sp,
+                                    fontWeight = androidx.compose.ui.text.font.FontWeight.Medium,
+                                    color = MinTextSecondary,
+                                    modifier = androidx.compose.ui.Modifier.padding(end = 8.dp)
+                                )
                             }
                             androidx.compose.material3.Text(action, fontSize = 16.sp, color = currentAccent, fontWeight = androidx.compose.ui.text.font.FontWeight.Bold)
                         }
