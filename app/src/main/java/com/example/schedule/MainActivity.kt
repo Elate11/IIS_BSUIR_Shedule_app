@@ -1564,7 +1564,7 @@ fun MinimalistApp() {
         groupPrefs.getString("default_schedule_target", null)?.takeIf { it.isNotBlank() }
             ?: sharedPreferences.getString("selectedGroup", null)?.takeIf { it != "114001" && it.isNotBlank() }
             ?: sharedPreferences.getString("login_group", null)?.takeIf { it != "114001" && it.isNotBlank() }
-            ?: "310101"
+            ?: ""
     ) }
 
     androidx.compose.runtime.LaunchedEffect(isLoggedIn) {
@@ -1606,7 +1606,9 @@ fun MinimalistApp() {
                             .remove("gradebook_number")
                             .remove("saved_password")
                             .apply()
-                        selectedGroup = sharedPreferences.getString("selectedGroup", "510902") ?: "510902"
+                        val existingGroup = groupPrefs.getString("default_schedule_target", null)?.takeIf { it.isNotBlank() }
+                            ?: sharedPreferences.getString("selectedGroup", null)?.takeIf { it.isNotBlank() && it != "114001" }
+                        selectedGroup = existingGroup ?: ""
                         isLoggedIn = true
                     } else {
                         val realGroup = sharedPreferences.getString("login_group", null)
@@ -1652,8 +1654,12 @@ fun MinimalistApp() {
     androidx.compose.runtime.LaunchedEffect(customParticleColor) { sharedPreferences.edit().putInt("customParticleColor", customParticleColor?.toArgb() ?: -1).apply() }
     androidx.compose.runtime.LaunchedEffect(textSizeMultiplier) { sharedPreferences.edit().putFloat("textSizeMultiplier", textSizeMultiplier).apply() }
     androidx.compose.runtime.LaunchedEffect(selectedGroup) {
-        sharedPreferences.edit().putString("selectedGroup", selectedGroup).apply()
-        ScheduleWidgetProvider.updateAllWidgets(context)
+        if (selectedGroup.isNotBlank()) {
+            sharedPreferences.edit().putString("selectedGroup", selectedGroup).apply()
+            ScheduleWidgetProvider.updateAllWidgets(context)
+        } else {
+            sharedPreferences.edit().remove("selectedGroup").apply()
+        }
     }
     androidx.compose.runtime.LaunchedEffect(isDarkTheme) {
         sharedPreferences.edit().putBoolean("isDarkTheme", isDarkTheme).apply()
@@ -3795,7 +3801,7 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
                                 indication = null
                             ) {
                                 AppHapticManager.playClick()
-                                onLoginSuccess("310101", "")
+                                onLoginSuccess("", "")
                             }
                             .padding(horizontal = 20.dp, vertical = 18.dp),
                         verticalAlignment = Alignment.CenterVertically

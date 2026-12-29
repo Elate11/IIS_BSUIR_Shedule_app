@@ -18,6 +18,8 @@ import androidx.compose.animation.core.RepeatMode
 import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.draw.shadow
+import androidx.compose.ui.focus.FocusRequester
+import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.foundation.layout.padding
 import android.os.Bundle
@@ -528,6 +530,14 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
 
     LaunchedEffect(effectiveGroup, scheduleRefreshTrigger) {
         isScheduleLoadError = false
+        if (effectiveGroup.isBlank()) {
+            lessons = emptyList()
+            sessionExams = emptyList()
+            sessionPeriod = "" to ""
+            isOfflineCacheMode = false
+            isScheduleRefreshing = false
+            return@LaunchedEffect
+        }
         try {
             BsuirApi.initCache(context)
             val realLoginGrp = prefs.getString("login_group", null)?.takeIf { it.isNotBlank() && it != "114001" }
@@ -1238,8 +1248,20 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 Spacer(modifier = Modifier.height(12.dp))
 
                 val context2 = androidx.compose.ui.platform.LocalContext.current
-                var expanded by remember { mutableStateOf(false) }
+                var expanded by remember { mutableStateOf(selectedGroup.isBlank()) }
                 var inputText by remember(selectedGroup) { mutableStateOf(selectedGroup) }
+                val groupSearchFocusRequester = remember { FocusRequester() }
+                LaunchedEffect(selectedGroup) {
+                    if (selectedGroup.isBlank()) {
+                        expanded = true
+                    }
+                }
+                LaunchedEffect(expanded, selectedGroup) {
+                    if (expanded && selectedGroup.isBlank()) {
+                        kotlinx.coroutines.delay(180L)
+                        runCatching { groupSearchFocusRequester.requestFocus() }
+                    }
+                }
                 var groupAliases by remember {
                     mutableStateOf<Map<String, String>>(
                         try {
@@ -1273,6 +1295,8 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 val headerTitle = remember(effectiveTitle, selectedGroup, allEmployees, groupHistory) {
                     if (!effectiveTitle.isNullOrBlank()) {
                         effectiveTitle
+                    } else if (selectedGroup.isBlank()) {
+                        "Выбор группы"
                     } else if (selectedGroup.any { it.isLetter() }) {
                         val fromList = allEmployees.firstOrNull { it.urlId.equals(selectedGroup, ignoreCase = true) }?.fullName?.takeIf { it.isNotBlank() }
                         val fromCache = BsuirApi.getCachedEmployeeSchedule(selectedGroup)?.employeeDto?.fullName?.takeIf { it.isNotBlank() }
@@ -1336,6 +1360,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             onValueChange = { inputText = it },
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .focusRequester(groupSearchFocusRequester)
                                 .shadow(
                                     elevation = if (isDarkTheme) 8.dp else 3.dp,
                                     shape = RoundedCornerShape(14.dp),
@@ -1930,7 +1955,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                         verticalArrangement = Arrangement.Center
                     ) {
                         Text(
-                            "Отличный день",
+                            if (effectiveGroup.isBlank()) "Выберите группу" else "Отличный день",
                             color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else MinTextPrimary,
                             fontSize = 24.sp,
                             fontWeight = FontWeight.SemiBold,
@@ -1939,7 +1964,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                         )
                         Spacer(modifier = Modifier.height(8.dp))
                         Text(
-                            "Пар не найдено",
+                            if (effectiveGroup.isBlank()) "Введите номер группы или преподавателя в поиске выше" else "Пар не найдено",
                             color = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.7f) else MinTextSecondary,
                             fontSize = 15.sp,
                             fontWeight = FontWeight.Medium,
@@ -2322,7 +2347,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     verticalArrangement = Arrangement.Center
                 ) {
                     Text(
-                        "Отличный день",
+                        if (effectiveGroup.isBlank()) "Выберите группу" else "Отличный день",
                         color = if (styleType == StyleType.Techno) Color(0xFF00FF41) else MinTextPrimary,
                         fontSize = 24.sp,
                         fontWeight = FontWeight.SemiBold,
@@ -2331,7 +2356,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     )
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        "Пар не найдено",
+                        if (effectiveGroup.isBlank()) "Введите номер группы или преподавателя в поиске выше" else "Пар не найдено",
                         color = if (styleType == StyleType.Techno) Color(0xFF00FF41).copy(alpha = 0.7f) else MinTextSecondary,
                         fontSize = 15.sp,
                         fontWeight = FontWeight.Medium,
