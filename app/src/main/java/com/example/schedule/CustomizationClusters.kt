@@ -46,6 +46,7 @@ fun CustomizationClusterCard(
     borderColor: Color,
     accentColor: Color,
     badgeText: String? = null,
+    onTitleClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
     val chevronRotation by animateFloatAsState(
@@ -99,7 +100,13 @@ fun CustomizationClusterCard(
                     fontWeight = FontWeight.Bold,
                     color = textPrimary,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = if (onTitleClick != null) {
+                        Modifier.clickable(
+                            interactionSource = androidx.compose.runtime.remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null
+                        ) { onTitleClick() }
+                    } else Modifier
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(

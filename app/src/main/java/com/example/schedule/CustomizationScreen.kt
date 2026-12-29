@@ -255,20 +255,35 @@ fun MinCustomizationView(
             "schedule" to false,
             "notifications" to false,
             "navigation" to false,
-            "animations" to false
+            "animations" to false,
+            "beer" to false
         )
     }
     var winterSnowBadge by remember { mutableStateOf(displayPrefs.getBoolean("snowfall_enabled", false)) }
     var winterGarlandBadge by remember { mutableStateOf(displayPrefs.getBoolean("garland_enabled", false)) }
+    var beerUnlocked by remember { mutableStateOf(displayPrefs.getBoolean("beer_mode_unlocked", false)) }
+    var beerActiveBadge by remember { mutableStateOf(displayPrefs.getBoolean("beer_enabled", false)) }
+    var fishActiveBadge by remember { mutableStateOf(displayPrefs.getBoolean("dried_fish_enabled", false)) }
+    var winterTitleTapCount by remember { mutableIntStateOf(0) }
+    var lastWinterTitleTapMs by remember { mutableLongStateOf(0L) }
     androidx.compose.runtime.DisposableEffect(displayPrefs) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
             when (key) {
                 "snowfall_enabled" -> winterSnowBadge = sp.getBoolean("snowfall_enabled", false)
                 "garland_enabled" -> winterGarlandBadge = sp.getBoolean("garland_enabled", false)
+                "beer_mode_unlocked" -> beerUnlocked = sp.getBoolean("beer_mode_unlocked", false)
+                "beer_enabled" -> beerActiveBadge = sp.getBoolean("beer_enabled", false)
+                "dried_fish_enabled" -> fishActiveBadge = sp.getBoolean("dried_fish_enabled", false)
             }
         }
         displayPrefs.registerOnSharedPreferenceChangeListener(listener)
         onDispose { displayPrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    val beerBadgeText = when {
+        beerActiveBadge && fishActiveBadge -> "Пиво · Рыба"
+        beerActiveBadge -> "Пиво"
+        fishActiveBadge -> "Рыба"
+        else -> null
     }
 
     val winterBadgeText = when {
@@ -330,573 +345,6 @@ fun MinCustomizationView(
                 )
             }
             androidx.compose.foundation.layout.Spacer(modifier = androidx.compose.ui.Modifier.height(24.dp))
-        }
-
-        // ============================================================
-        // 1. ЗИМНИЙ РЕЖИМ (Снегопад, сугробы, снежки, гирлянда)
-        // ============================================================
-        item(key = "cluster_winter") {
-            CustomizationClusterCard(
-                title = "Зимний режим",
-                subtitle = "Снег 360°, сугробы, снежки и гирлянда",
-                icon = Icons.Outlined.AcUnit,
-                expanded = expandedClusters["winter"] == true,
-                onToggle = { expandedClusters["winter"] = !(expandedClusters["winter"] == true) },
-                textPrimary = MinTextPrimary,
-                textSecondary = MinTextSecondary,
-                borderColor = MinBorder,
-                accentColor = currentAccent,
-                badgeText = winterBadgeText
-            ) {
-            var snowfallEnabled by remember {
-                mutableStateOf(displayPrefs.getBoolean("snowfall_enabled", false))
-            }
-            var snowfallAmount by remember {
-                mutableStateOf(displayPrefs.getFloat("snowfall_amount", 60f))
-            }
-            var snowfallSize by remember {
-                mutableStateOf(displayPrefs.getFloat("snowfall_size", 1.0f))
-            }
-            var snowfallSpeed by remember {
-                mutableStateOf(displayPrefs.getFloat("snowfall_speed", 1.0f))
-            }
-            var snowfallFps by remember {
-                mutableStateOf(displayPrefs.getFloat("snowfall_fps", 60f))
-            }
-            var snowfallInteractive by remember {
-                mutableStateOf(displayPrefs.getBoolean("snowfall_interactive", true))
-            }
-            var snowfallAccel by remember {
-                mutableStateOf(displayPrefs.getBoolean("snowfall_accel", true))
-            }
-            var snowfallDriftHeight by remember {
-                mutableStateOf(displayPrefs.getFloat("snowfall_drift_height", 0.22f))
-            }
-            var snowfallAccumSpeed by remember {
-                mutableStateOf(displayPrefs.getFloat("snowfall_accum_speed", 1.5f))
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        "Снегопад",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MinTextPrimary,
-                        style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
-                    )
-                    Text(
-                        if (snowfallEnabled) "Снег на фоне во всех разделах" else "Падающие снежинки на заднем фоне",
-                        fontSize = 13.sp,
-                        color = MinTextSecondary
-                    )
-                }
-                Switch(
-                    checked = snowfallEnabled,
-                    onCheckedChange = { enabled ->
-                        AppHapticManager.playClick()
-                        snowfallEnabled = enabled
-                        displayPrefs.edit().putBoolean("snowfall_enabled", enabled).apply()
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = currentAccent,
-                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
-                        checkedBorderColor = currentAccent,
-                        uncheckedThumbColor = MinTextSecondary,
-                        uncheckedTrackColor = MinBg,
-                        uncheckedBorderColor = MinBorder
-                    )
-                )
-            }
-            AnimatedVisibility(visible = snowfallEnabled) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 2.dp, bottom = 6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "Количество снега",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MinTextSecondary,
-                            modifier = Modifier.weight(1f).padding(end = 8.dp)
-                        )
-                        Text(
-                            "${snowfallAmount.toInt()}",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = currentAccent,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                    Slider(
-                        value = snowfallAmount,
-                        onValueChange = { value ->
-                            snowfallAmount = value
-                            displayPrefs.edit().putFloat("snowfall_amount", value).apply()
-                        },
-                        valueRange = 15f..150f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = currentAccent,
-                            activeTrackColor = currentAccent,
-                            inactiveTrackColor = MinBorder
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "Размер снежинок",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MinTextSecondary,
-                            modifier = Modifier.weight(1f).padding(end = 8.dp)
-                        )
-                        Text(
-                            "${(snowfallSize * 100).toInt()}%",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = currentAccent,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                    Slider(
-                        value = snowfallSize,
-                        onValueChange = { value ->
-                            snowfallSize = value
-                            displayPrefs.edit().putFloat("snowfall_size", value).apply()
-                        },
-                        valueRange = 0.5f..2.2f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = currentAccent,
-                            activeTrackColor = currentAccent,
-                            inactiveTrackColor = MinBorder
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "Скорость падения",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MinTextSecondary,
-                            modifier = Modifier.weight(1f).padding(end = 8.dp)
-                        )
-                        Text(
-                            String.format(java.util.Locale.US, "%.1f×", snowfallSpeed),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = currentAccent,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                    Slider(
-                        value = snowfallSpeed,
-                        onValueChange = { value ->
-                            snowfallSpeed = value
-                            displayPrefs.edit().putFloat("snowfall_speed", value).apply()
-                        },
-                        valueRange = 0.3f..3.0f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = currentAccent,
-                            activeTrackColor = currentAccent,
-                            inactiveTrackColor = MinBorder
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                            Text("Сугробы и снежки", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MinTextPrimary)
-                            Text("Чистка пальцем, скатывание и бросок снежков", fontSize = 12.sp, color = MinTextSecondary)
-                        }
-                        Switch(
-                            checked = snowfallInteractive,
-                            onCheckedChange = { enabled ->
-                                AppHapticManager.playClick()
-                                snowfallInteractive = enabled
-                                displayPrefs.edit().putBoolean("snowfall_interactive", enabled).apply()
-                            },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = currentAccent,
-                                checkedTrackColor = currentAccent.copy(alpha = 0.35f),
-                                checkedBorderColor = currentAccent,
-                                uncheckedThumbColor = MinTextSecondary,
-                                uncheckedTrackColor = MinBg,
-                                uncheckedBorderColor = MinBorder
-                            )
-                        )
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
-                    ) {
-                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
-                            Text("Акселерометр снега", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MinTextPrimary)
-                            Text("Ветер, осыпание сугроба, тряска очищает снег", fontSize = 12.sp, color = MinTextSecondary)
-                        }
-                        Switch(
-                            checked = snowfallAccel,
-                            onCheckedChange = { enabled ->
-                                AppHapticManager.playClick()
-                                snowfallAccel = enabled
-                                displayPrefs.edit().putBoolean("snowfall_accel", enabled).apply()
-                            },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = currentAccent,
-                                checkedTrackColor = currentAccent.copy(alpha = 0.35f),
-                                checkedBorderColor = currentAccent,
-                                uncheckedThumbColor = MinTextSecondary,
-                                uncheckedTrackColor = MinBg,
-                                uncheckedBorderColor = MinBorder
-                            )
-                        )
-                    }
-                    if (snowfallInteractive) {
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "Количество снега снизу",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MinTextSecondary,
-                                modifier = Modifier.weight(1f).padding(end = 8.dp)
-                            )
-                            Text(
-                                "${(snowfallDriftHeight * 100).toInt()}%",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = currentAccent,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                        Slider(
-                            value = snowfallDriftHeight,
-                            onValueChange = { value ->
-                                snowfallDriftHeight = value
-                                displayPrefs.edit().putFloat("snowfall_drift_height", value).apply()
-                            },
-                            valueRange = 0.06f..0.42f,
-                            colors = SliderDefaults.colors(
-                                thumbColor = currentAccent,
-                                activeTrackColor = currentAccent,
-                                inactiveTrackColor = MinBorder
-                            )
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                "Скорость насыпания",
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = MinTextSecondary,
-                                modifier = Modifier.weight(1f).padding(end = 8.dp)
-                            )
-                            Text(
-                                String.format(java.util.Locale.US, "%.1f×", snowfallAccumSpeed),
-                                fontSize = 14.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = currentAccent,
-                                maxLines = 1,
-                                softWrap = false
-                            )
-                        }
-                        Slider(
-                            value = snowfallAccumSpeed,
-                            onValueChange = { value ->
-                                snowfallAccumSpeed = value
-                                displayPrefs.edit().putFloat("snowfall_accum_speed", value).apply()
-                            },
-                            valueRange = 0.3f..4.0f,
-                            colors = SliderDefaults.colors(
-                                thumbColor = currentAccent,
-                                activeTrackColor = currentAccent,
-                                inactiveTrackColor = MinBorder
-                            )
-                        )
-                        TextButton(onClick = {
-                            AppHapticManager.playClick()
-                            SnowClearTrigger.clearAll()
-                        }) {
-                            AutoResizedText("Очистить сугроб и снежки", fontSize = 14.sp, minFontSize = 10.sp, color = currentAccent, fontWeight = FontWeight.SemiBold, maxLines = 1)
-                        }
-                    }
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "Кадров в секунду",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MinTextSecondary,
-                            modifier = Modifier.weight(1f).padding(end = 8.dp)
-                        )
-                        Text(
-                            "${snowfallFps.toInt()} FPS",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = currentAccent,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                    Slider(
-                        value = snowfallFps,
-                        onValueChange = { value ->
-                            val roundedFps = kotlin.math.round(value).coerceIn(15f, 120f)
-                            snowfallFps = roundedFps
-                            displayPrefs.edit().putFloat("snowfall_fps", roundedFps).apply()
-                        },
-                        valueRange = 15f..120f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = currentAccent,
-                            activeTrackColor = currentAccent,
-                            inactiveTrackColor = MinBorder
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    androidx.compose.material3.OutlinedButton(
-                        onClick = {
-                            AppHapticManager.playClick()
-                            snowfallAmount = 60f
-                            snowfallSize = 1.0f
-                            snowfallSpeed = 1.0f
-                            snowfallFps = 60f
-                            displayPrefs.edit()
-                                .putFloat("snowfall_amount", 60f)
-                                .putFloat("snowfall_size", 1.0f)
-                                .putFloat("snowfall_speed", 1.0f)
-                                .putFloat("snowfall_fps", 60f)
-                                .apply()
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MinBorder)
-                    ) {
-                        AutoResizedText("Сбросить настройки", fontSize = 14.sp, minFontSize = 10.sp, color = MinTextPrimary, fontWeight = FontWeight.Bold, maxLines = 1)
-                    }
-                }
-            }
-            var garlandEnabled by remember {
-                mutableStateOf(displayPrefs.getBoolean("garland_enabled", false))
-            }
-            var garlandSpeed by remember {
-                mutableStateOf(displayPrefs.getFloat("garland_speed", 1.0f))
-            }
-            var garlandSize by remember {
-                mutableStateOf(displayPrefs.getFloat("garland_size", 1.0f))
-            }
-            var garlandFps by remember {
-                mutableStateOf(displayPrefs.getFloat("garland_fps", 60f))
-            }
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(vertical = 6.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
-                    Text(
-                        "Гирлянда",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = MinTextPrimary,
-                        style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
-                    )
-                    Text(
-                        if (garlandEnabled) "Разноцветные фонарики вверху экрана" else "Украсить верх экрана гирляндой",
-                        fontSize = 13.sp,
-                        color = MinTextSecondary
-                    )
-                }
-                Switch(
-                    checked = garlandEnabled,
-                    onCheckedChange = { enabled ->
-                        AppHapticManager.playClick()
-                        garlandEnabled = enabled
-                        displayPrefs.edit().putBoolean("garland_enabled", enabled).apply()
-                    },
-                    colors = SwitchDefaults.colors(
-                        checkedThumbColor = currentAccent,
-                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
-                        checkedBorderColor = currentAccent,
-                        uncheckedThumbColor = MinTextSecondary,
-                        uncheckedTrackColor = MinBg,
-                        uncheckedBorderColor = MinBorder
-                    )
-                )
-            }
-            AnimatedVisibility(visible = garlandEnabled) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 2.dp, bottom = 6.dp)
-                ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "Скорость переключения",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MinTextSecondary,
-                            modifier = Modifier.weight(1f).padding(end = 8.dp)
-                        )
-                        Text(
-                            String.format(java.util.Locale.US, "%.1f×", garlandSpeed),
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = currentAccent,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                    Slider(
-                        value = garlandSpeed,
-                        onValueChange = { value ->
-                            garlandSpeed = value
-                            displayPrefs.edit().putFloat("garland_speed", value).apply()
-                        },
-                        valueRange = 0.3f..3.0f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = currentAccent,
-                            activeTrackColor = currentAccent,
-                            inactiveTrackColor = MinBorder
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "Размер фонариков",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MinTextSecondary,
-                            modifier = Modifier.weight(1f).padding(end = 8.dp)
-                        )
-                        Text(
-                            "${(garlandSize * 100).toInt()}%",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = currentAccent,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                    Slider(
-                        value = garlandSize,
-                        onValueChange = { value ->
-                            garlandSize = value
-                            displayPrefs.edit().putFloat("garland_size", value).apply()
-                        },
-                        valueRange = 0.5f..1.8f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = currentAccent,
-                            activeTrackColor = currentAccent,
-                            inactiveTrackColor = MinBorder
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Text(
-                            "Кадров в секунду",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = MinTextSecondary,
-                            modifier = Modifier.weight(1f).padding(end = 8.dp)
-                        )
-                        Text(
-                            "${garlandFps.toInt()} FPS",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = currentAccent,
-                            maxLines = 1,
-                            softWrap = false
-                        )
-                    }
-                    Slider(
-                        value = garlandFps,
-                        onValueChange = { value ->
-                            val roundedFps = kotlin.math.round(value).coerceIn(15f, 120f)
-                            garlandFps = roundedFps
-                            displayPrefs.edit().putFloat("garland_fps", roundedFps).apply()
-                        },
-                        valueRange = 15f..120f,
-                        colors = SliderDefaults.colors(
-                            thumbColor = currentAccent,
-                            activeTrackColor = currentAccent,
-                            inactiveTrackColor = MinBorder
-                        )
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    androidx.compose.material3.OutlinedButton(
-                        onClick = {
-                            AppHapticManager.playClick()
-                            garlandSpeed = 1.0f
-                            garlandSize = 1.0f
-                            garlandFps = 60f
-                            displayPrefs.edit()
-                                .putFloat("garland_speed", 1.0f)
-                                .putFloat("garland_size", 1.0f)
-                                .putFloat("garland_fps", 60f)
-                                .apply()
-                        },
-                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
-                        shape = RoundedCornerShape(12.dp),
-                        border = androidx.compose.foundation.BorderStroke(1.dp, MinBorder)
-                    ) {
-                        AutoResizedText("Сбросить настройки", fontSize = 14.sp, minFontSize = 10.sp, color = MinTextPrimary, fontWeight = FontWeight.Bold, maxLines = 1)
-                    }
-                }
-            }
-
-            }
         }
 
         // ============================================================
@@ -3962,6 +3410,879 @@ fun MinCustomizationView(
             }
 
 
+            }
+        }
+
+        // ============================================================
+        // 1. ЗИМНИЙ РЕЖИМ (Снегопад, сугробы, снежки, гирлянда)
+        // ============================================================
+        item(key = "cluster_winter") {
+            CustomizationClusterCard(
+                title = "Зимний режим",
+                subtitle = "Снег 360°, сугробы, снежки и гирлянда",
+                icon = Icons.Outlined.AcUnit,
+                expanded = expandedClusters["winter"] == true,
+                onToggle = { expandedClusters["winter"] = !(expandedClusters["winter"] == true) },
+                textPrimary = MinTextPrimary,
+                textSecondary = MinTextSecondary,
+                borderColor = MinBorder,
+                accentColor = currentAccent,
+                badgeText = winterBadgeText,
+                onTitleClick = {
+                    val now = System.currentTimeMillis()
+                    if (now - lastWinterTitleTapMs > 1200L) {
+                        winterTitleTapCount = 1
+                    } else {
+                        winterTitleTapCount += 1
+                    }
+                    lastWinterTitleTapMs = now
+                    AppHapticManager.playTick()
+                    if (winterTitleTapCount >= 10) {
+                        winterTitleTapCount = 0
+                        val wasUnlocked = beerUnlocked
+                        beerUnlocked = true
+                        expandedClusters["beer"] = true
+                        displayPrefs.edit().apply {
+                            putBoolean("beer_mode_unlocked", true)
+                            if (!wasUnlocked) {
+                                putBoolean("beer_enabled", true)
+                                putBoolean("dried_fish_enabled", true)
+                            }
+                        }.apply()
+                        AppHapticManager.playClick()
+                        android.widget.Toast.makeText(
+                            context,
+                            "Секретный раздел «Пиво» открыт!",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                }
+            ) {
+            var snowfallEnabled by remember {
+                mutableStateOf(displayPrefs.getBoolean("snowfall_enabled", false))
+            }
+            var snowfallAmount by remember {
+                mutableStateOf(displayPrefs.getFloat("snowfall_amount", 60f))
+            }
+            var snowfallSize by remember {
+                mutableStateOf(displayPrefs.getFloat("snowfall_size", 1.0f))
+            }
+            var snowfallSpeed by remember {
+                mutableStateOf(displayPrefs.getFloat("snowfall_speed", 1.0f))
+            }
+            var snowfallFps by remember {
+                mutableStateOf(displayPrefs.getFloat("snowfall_fps", 60f))
+            }
+            var snowfallInteractive by remember {
+                mutableStateOf(displayPrefs.getBoolean("snowfall_interactive", true))
+            }
+            var snowfallAccel by remember {
+                mutableStateOf(displayPrefs.getBoolean("snowfall_accel", true))
+            }
+            var snowfallDriftHeight by remember {
+                mutableStateOf(displayPrefs.getFloat("snowfall_drift_height", 0.22f))
+            }
+            var snowfallAccumSpeed by remember {
+                mutableStateOf(displayPrefs.getFloat("snowfall_accum_speed", 1.5f))
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        "Снегопад",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MinTextPrimary,
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+                    )
+                    Text(
+                        if (snowfallEnabled) "Снег на фоне во всех разделах" else "Падающие снежинки на заднем фоне",
+                        fontSize = 13.sp,
+                        color = MinTextSecondary
+                    )
+                }
+                Switch(
+                    checked = snowfallEnabled,
+                    onCheckedChange = { enabled ->
+                        AppHapticManager.playClick()
+                        snowfallEnabled = enabled
+                        displayPrefs.edit().putBoolean("snowfall_enabled", enabled).apply()
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = currentAccent,
+                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                        checkedBorderColor = currentAccent,
+                        uncheckedThumbColor = MinTextSecondary,
+                        uncheckedTrackColor = MinBg,
+                        uncheckedBorderColor = MinBorder
+                    )
+                )
+            }
+            AnimatedVisibility(visible = snowfallEnabled) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp, bottom = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Количество снега",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MinTextSecondary,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
+                        Text(
+                            "${snowfallAmount.toInt()}",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = currentAccent,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Slider(
+                        value = snowfallAmount,
+                        onValueChange = { value ->
+                            snowfallAmount = value
+                            displayPrefs.edit().putFloat("snowfall_amount", value).apply()
+                        },
+                        valueRange = 15f..150f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = currentAccent,
+                            activeTrackColor = currentAccent,
+                            inactiveTrackColor = MinBorder
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Размер снежинок",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MinTextSecondary,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
+                        Text(
+                            "${(snowfallSize * 100).toInt()}%",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = currentAccent,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Slider(
+                        value = snowfallSize,
+                        onValueChange = { value ->
+                            snowfallSize = value
+                            displayPrefs.edit().putFloat("snowfall_size", value).apply()
+                        },
+                        valueRange = 0.5f..2.2f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = currentAccent,
+                            activeTrackColor = currentAccent,
+                            inactiveTrackColor = MinBorder
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Скорость падения",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MinTextSecondary,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
+                        Text(
+                            String.format(java.util.Locale.US, "%.1f×", snowfallSpeed),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = currentAccent,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Slider(
+                        value = snowfallSpeed,
+                        onValueChange = { value ->
+                            snowfallSpeed = value
+                            displayPrefs.edit().putFloat("snowfall_speed", value).apply()
+                        },
+                        valueRange = 0.3f..3.0f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = currentAccent,
+                            activeTrackColor = currentAccent,
+                            inactiveTrackColor = MinBorder
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            Text("Сугробы и снежки", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MinTextPrimary)
+                            Text("Чистка пальцем, скатывание и бросок снежков", fontSize = 12.sp, color = MinTextSecondary)
+                        }
+                        Switch(
+                            checked = snowfallInteractive,
+                            onCheckedChange = { enabled ->
+                                AppHapticManager.playClick()
+                                snowfallInteractive = enabled
+                                displayPrefs.edit().putBoolean("snowfall_interactive", enabled).apply()
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = currentAccent,
+                                checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                                checkedBorderColor = currentAccent,
+                                uncheckedThumbColor = MinTextSecondary,
+                                uncheckedTrackColor = MinBg,
+                                uncheckedBorderColor = MinBorder
+                            )
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 10.dp)) {
+                            Text("Акселерометр снега", fontSize = 14.sp, fontWeight = FontWeight.Medium, color = MinTextPrimary)
+                            Text("Ветер, осыпание сугроба, тряска очищает снег", fontSize = 12.sp, color = MinTextSecondary)
+                        }
+                        Switch(
+                            checked = snowfallAccel,
+                            onCheckedChange = { enabled ->
+                                AppHapticManager.playClick()
+                                snowfallAccel = enabled
+                                displayPrefs.edit().putBoolean("snowfall_accel", enabled).apply()
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = currentAccent,
+                                checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                                checkedBorderColor = currentAccent,
+                                uncheckedThumbColor = MinTextSecondary,
+                                uncheckedTrackColor = MinBg,
+                                uncheckedBorderColor = MinBorder
+                            )
+                        )
+                    }
+                    if (snowfallInteractive) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Количество снега снизу",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MinTextSecondary,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            )
+                            Text(
+                                "${(snowfallDriftHeight * 100).toInt()}%",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = currentAccent,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        Slider(
+                            value = snowfallDriftHeight,
+                            onValueChange = { value ->
+                                snowfallDriftHeight = value
+                                displayPrefs.edit().putFloat("snowfall_drift_height", value).apply()
+                            },
+                            valueRange = 0.06f..0.42f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = currentAccent,
+                                activeTrackColor = currentAccent,
+                                inactiveTrackColor = MinBorder
+                            )
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                "Скорость насыпания",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = MinTextSecondary,
+                                modifier = Modifier.weight(1f).padding(end = 8.dp)
+                            )
+                            Text(
+                                String.format(java.util.Locale.US, "%.1f×", snowfallAccumSpeed),
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = currentAccent,
+                                maxLines = 1,
+                                softWrap = false
+                            )
+                        }
+                        Slider(
+                            value = snowfallAccumSpeed,
+                            onValueChange = { value ->
+                                snowfallAccumSpeed = value
+                                displayPrefs.edit().putFloat("snowfall_accum_speed", value).apply()
+                            },
+                            valueRange = 0.3f..4.0f,
+                            colors = SliderDefaults.colors(
+                                thumbColor = currentAccent,
+                                activeTrackColor = currentAccent,
+                                inactiveTrackColor = MinBorder
+                            )
+                        )
+                        TextButton(onClick = {
+                            AppHapticManager.playClick()
+                            SnowClearTrigger.clearAll()
+                        }) {
+                            AutoResizedText("Очистить сугроб и снежки", fontSize = 14.sp, minFontSize = 10.sp, color = currentAccent, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Кадров в секунду",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MinTextSecondary,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
+                        Text(
+                            "${snowfallFps.toInt()} FPS",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = currentAccent,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Slider(
+                        value = snowfallFps,
+                        onValueChange = { value ->
+                            val roundedFps = kotlin.math.round(value).coerceIn(15f, 120f)
+                            snowfallFps = roundedFps
+                            displayPrefs.edit().putFloat("snowfall_fps", roundedFps).apply()
+                        },
+                        valueRange = 15f..120f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = currentAccent,
+                            activeTrackColor = currentAccent,
+                            inactiveTrackColor = MinBorder
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            AppHapticManager.playClick()
+                            snowfallAmount = 60f
+                            snowfallSize = 1.0f
+                            snowfallSpeed = 1.0f
+                            snowfallFps = 60f
+                            displayPrefs.edit()
+                                .putFloat("snowfall_amount", 60f)
+                                .putFloat("snowfall_size", 1.0f)
+                                .putFloat("snowfall_speed", 1.0f)
+                                .putFloat("snowfall_fps", 60f)
+                                .apply()
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MinBorder)
+                    ) {
+                        AutoResizedText("Сбросить настройки", fontSize = 14.sp, minFontSize = 10.sp, color = MinTextPrimary, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+            }
+            var garlandEnabled by remember {
+                mutableStateOf(displayPrefs.getBoolean("garland_enabled", false))
+            }
+            var garlandSpeed by remember {
+                mutableStateOf(displayPrefs.getFloat("garland_speed", 1.0f))
+            }
+            var garlandSize by remember {
+                mutableStateOf(displayPrefs.getFloat("garland_size", 1.0f))
+            }
+            var garlandFps by remember {
+                mutableStateOf(displayPrefs.getFloat("garland_fps", 60f))
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        "Гирлянда",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MinTextPrimary,
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+                    )
+                    Text(
+                        if (garlandEnabled) "Разноцветные фонарики вверху экрана" else "Украсить верх экрана гирляндой",
+                        fontSize = 13.sp,
+                        color = MinTextSecondary
+                    )
+                }
+                Switch(
+                    checked = garlandEnabled,
+                    onCheckedChange = { enabled ->
+                        AppHapticManager.playClick()
+                        garlandEnabled = enabled
+                        displayPrefs.edit().putBoolean("garland_enabled", enabled).apply()
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = currentAccent,
+                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                        checkedBorderColor = currentAccent,
+                        uncheckedThumbColor = MinTextSecondary,
+                        uncheckedTrackColor = MinBg,
+                        uncheckedBorderColor = MinBorder
+                    )
+                )
+            }
+            AnimatedVisibility(visible = garlandEnabled) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 2.dp, bottom = 6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Скорость переключения",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MinTextSecondary,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
+                        Text(
+                            String.format(java.util.Locale.US, "%.1f×", garlandSpeed),
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = currentAccent,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Slider(
+                        value = garlandSpeed,
+                        onValueChange = { value ->
+                            garlandSpeed = value
+                            displayPrefs.edit().putFloat("garland_speed", value).apply()
+                        },
+                        valueRange = 0.3f..3.0f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = currentAccent,
+                            activeTrackColor = currentAccent,
+                            inactiveTrackColor = MinBorder
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Размер фонариков",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MinTextSecondary,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
+                        Text(
+                            "${(garlandSize * 100).toInt()}%",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = currentAccent,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Slider(
+                        value = garlandSize,
+                        onValueChange = { value ->
+                            garlandSize = value
+                            displayPrefs.edit().putFloat("garland_size", value).apply()
+                        },
+                        valueRange = 0.5f..1.8f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = currentAccent,
+                            activeTrackColor = currentAccent,
+                            inactiveTrackColor = MinBorder
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            "Кадров в секунду",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = MinTextSecondary,
+                            modifier = Modifier.weight(1f).padding(end = 8.dp)
+                        )
+                        Text(
+                            "${garlandFps.toInt()} FPS",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = currentAccent,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                    Slider(
+                        value = garlandFps,
+                        onValueChange = { value ->
+                            val roundedFps = kotlin.math.round(value).coerceIn(15f, 120f)
+                            garlandFps = roundedFps
+                            displayPrefs.edit().putFloat("garland_fps", roundedFps).apply()
+                        },
+                        valueRange = 15f..120f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = currentAccent,
+                            activeTrackColor = currentAccent,
+                            inactiveTrackColor = MinBorder
+                        )
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            AppHapticManager.playClick()
+                            garlandSpeed = 1.0f
+                            garlandSize = 1.0f
+                            garlandFps = 60f
+                            displayPrefs.edit()
+                                .putFloat("garland_speed", 1.0f)
+                                .putFloat("garland_size", 1.0f)
+                                .putFloat("garland_fps", 60f)
+                                .apply()
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MinBorder)
+                    ) {
+                        AutoResizedText("Сбросить настройки", fontSize = 14.sp, minFontSize = 10.sp, color = MinTextPrimary, fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+            }
+
+            }
+        }
+
+
+        // ============================================================
+        // СЕКРЕТНЫЙ РАЗДЕЛ: ПИВО (10 быстрых нажатий на «Зимний режим»)
+        // ============================================================
+        if (beerUnlocked) {
+            item(key = "cluster_beer") {
+                val beerAccent = Color(0xFFF5A623)
+                CustomizationClusterCard(
+                    title = "Пиво",
+                    subtitle = "Пенное на весь экран и сушёная рыба",
+                    icon = Icons.Outlined.SportsBar,
+                    expanded = expandedClusters["beer"] == true,
+                    onToggle = { expandedClusters["beer"] = !(expandedClusters["beer"] == true) },
+                    textPrimary = MinTextPrimary,
+                    textSecondary = MinTextSecondary,
+                    borderColor = MinBorder,
+                    accentColor = beerAccent,
+                    badgeText = beerBadgeText
+                ) {
+                    var beerEnabledLocal by remember { mutableStateOf(displayPrefs.getBoolean("beer_enabled", false)) }
+                    var beerFillLocal by remember { mutableFloatStateOf(displayPrefs.getFloat("beer_fill_level", 0.92f)) }
+                    var beerBubblesLocal by remember { mutableFloatStateOf(displayPrefs.getFloat("beer_bubbles", 65f)) }
+                    var beerAccelLocal by remember { mutableStateOf(displayPrefs.getBoolean("beer_accel", true)) }
+                    var fishEnabledLocal by remember { mutableStateOf(displayPrefs.getBoolean("dried_fish_enabled", false)) }
+                    var fishSizeLocal by remember { mutableFloatStateOf(displayPrefs.getFloat("dried_fish_size", 1.0f)) }
+
+                    androidx.compose.runtime.DisposableEffect(displayPrefs) {
+                        val l = android.content.SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
+                            when (key) {
+                                "beer_enabled" -> beerEnabledLocal = sp.getBoolean("beer_enabled", false)
+                                "dried_fish_enabled" -> fishEnabledLocal = sp.getBoolean("dried_fish_enabled", false)
+                            }
+                        }
+                        displayPrefs.registerOnSharedPreferenceChangeListener(l)
+                        onDispose { displayPrefs.unregisterOnSharedPreferenceChangeListener(l) }
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("Пиво с пенкой", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MinTextPrimary)
+                            Text(
+                                if (beerEnabledLocal) "Весь экран наполнен пенным" else "Залить экран пивом с пенкой и пузырьками",
+                                fontSize = 13.sp,
+                                color = MinTextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = beerEnabledLocal,
+                            onCheckedChange = { enabled ->
+                                AppHapticManager.playClick()
+                                beerEnabledLocal = enabled
+                                displayPrefs.edit().putBoolean("beer_enabled", enabled).apply()
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = beerAccent,
+                                checkedTrackColor = beerAccent.copy(alpha = 0.35f),
+                                checkedBorderColor = beerAccent,
+                                uncheckedThumbColor = MinTextSecondary,
+                                uncheckedTrackColor = MinBg,
+                                uncheckedBorderColor = MinBorder
+                            )
+                        )
+                    }
+
+                    AnimatedVisibility(visible = beerEnabledLocal) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp, bottom = 6.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Уровень пива",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MinTextSecondary,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                )
+                                Text(
+                                    "${(beerFillLocal * 100).toInt()}%",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = beerAccent,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                            Slider(
+                                value = beerFillLocal,
+                                onValueChange = { v ->
+                                    beerFillLocal = v
+                                    displayPrefs.edit().putFloat("beer_fill_level", v).apply()
+                                },
+                                valueRange = 0.25f..1.0f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = beerAccent,
+                                    activeTrackColor = beerAccent,
+                                    inactiveTrackColor = MinBorder
+                                )
+                            )
+
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Пузырьки",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MinTextSecondary,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                )
+                                Text(
+                                    "${beerBubblesLocal.toInt()}",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = beerAccent,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                            Slider(
+                                value = beerBubblesLocal,
+                                onValueChange = { v ->
+                                    beerBubblesLocal = v
+                                    displayPrefs.edit().putFloat("beer_bubbles", v).apply()
+                                },
+                                valueRange = 15f..120f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = beerAccent,
+                                    activeTrackColor = beerAccent,
+                                    inactiveTrackColor = MinBorder
+                                )
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Text(
+                                    "Наклон по акселерометру",
+                                    fontSize = 14.5.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MinTextPrimary,
+                                    modifier = Modifier.weight(1f).padding(end = 12.dp)
+                                )
+                                Switch(
+                                    checked = beerAccelLocal,
+                                    onCheckedChange = { enabled ->
+                                        AppHapticManager.playClick()
+                                        beerAccelLocal = enabled
+                                        displayPrefs.edit().putBoolean("beer_accel", enabled).apply()
+                                    },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = beerAccent,
+                                        checkedTrackColor = beerAccent.copy(alpha = 0.35f),
+                                        checkedBorderColor = beerAccent,
+                                        uncheckedThumbColor = MinTextSecondary,
+                                        uncheckedTrackColor = MinBg,
+                                        uncheckedBorderColor = MinBorder
+                                    )
+                                )
+                            }
+                        }
+                    }
+
+                    HorizontalDivider(color = MinBorder, thickness = 1.dp, modifier = Modifier.padding(vertical = 8.dp))
+
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                            Text("Сушёная рыба", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MinTextPrimary)
+                            Text(
+                                if (fishEnabledLocal) "Вобла сушится на верёвке вместо гирлянды" else "Повесить сушёную рыбу вверху вместо гирлянды",
+                                fontSize = 13.sp,
+                                color = MinTextSecondary
+                            )
+                        }
+                        Switch(
+                            checked = fishEnabledLocal,
+                            onCheckedChange = { enabled ->
+                                AppHapticManager.playClick()
+                                fishEnabledLocal = enabled
+                                displayPrefs.edit().putBoolean("dried_fish_enabled", enabled).apply()
+                            },
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = beerAccent,
+                                checkedTrackColor = beerAccent.copy(alpha = 0.35f),
+                                checkedBorderColor = beerAccent,
+                                uncheckedThumbColor = MinTextSecondary,
+                                uncheckedTrackColor = MinBg,
+                                uncheckedBorderColor = MinBorder
+                            )
+                        )
+                    }
+
+                    AnimatedVisibility(visible = fishEnabledLocal) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(top = 4.dp, bottom = 6.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Размер рыбы",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MinTextSecondary,
+                                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                                )
+                                Text(
+                                    "${(fishSizeLocal * 100).toInt()}%",
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = beerAccent,
+                                    maxLines = 1,
+                                    softWrap = false
+                                )
+                            }
+                            Slider(
+                                value = fishSizeLocal,
+                                onValueChange = { v ->
+                                    fishSizeLocal = v
+                                    displayPrefs.edit().putFloat("dried_fish_size", v).apply()
+                                },
+                                valueRange = 0.6f..1.6f,
+                                colors = SliderDefaults.colors(
+                                    thumbColor = beerAccent,
+                                    activeTrackColor = beerAccent,
+                                    inactiveTrackColor = MinBorder
+                                )
+                            )
+                        }
+                    }
+
+                    Spacer(modifier = Modifier.height(8.dp))
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = {
+                            AppHapticManager.playClick()
+                            beerEnabledLocal = false
+                            fishEnabledLocal = false
+                            beerUnlocked = false
+                            expandedClusters["beer"] = false
+                            displayPrefs.edit()
+                                .putBoolean("beer_enabled", false)
+                                .putBoolean("dried_fish_enabled", false)
+                                .putBoolean("beer_mode_unlocked", false)
+                                .apply()
+                        },
+                        modifier = Modifier.fillMaxWidth().heightIn(min = 46.dp),
+                        shape = RoundedCornerShape(12.dp),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, MinBorder)
+                    ) {
+                        AutoResizedText("Скрыть раздел", fontSize = 14.sp, minFontSize = 10.sp, color = MinTextSecondary, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                }
             }
         }
     }

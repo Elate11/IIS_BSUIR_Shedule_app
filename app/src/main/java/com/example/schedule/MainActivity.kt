@@ -1723,6 +1723,12 @@ fun MinimalistApp() {
     var garlandSpeed by remember { mutableStateOf(sharedPreferences.getFloat("garland_speed", 1.0f)) }
     var garlandSize by remember { mutableStateOf(sharedPreferences.getFloat("garland_size", 1.0f)) }
     var garlandFps by remember { mutableStateOf(sharedPreferences.getFloat("garland_fps", 60f)) }
+    var beerEnabled by remember { mutableStateOf(sharedPreferences.getBoolean("beer_enabled", false)) }
+    var beerFillLevel by remember { mutableStateOf(sharedPreferences.getFloat("beer_fill_level", 0.92f)) }
+    var beerBubbles by remember { mutableStateOf(sharedPreferences.getFloat("beer_bubbles", 65f)) }
+    var beerAccel by remember { mutableStateOf(sharedPreferences.getBoolean("beer_accel", true)) }
+    var driedFishEnabled by remember { mutableStateOf(sharedPreferences.getBoolean("dried_fish_enabled", false)) }
+    var driedFishSize by remember { mutableStateOf(sharedPreferences.getFloat("dried_fish_size", 1.0f)) }
 
     androidx.compose.runtime.DisposableEffect(sharedPreferences) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
@@ -1759,6 +1765,12 @@ fun MinimalistApp() {
                 "garland_speed" -> garlandSpeed = sp.getFloat("garland_speed", 1.0f)
                 "garland_size" -> garlandSize = sp.getFloat("garland_size", 1.0f)
                 "garland_fps" -> garlandFps = sp.getFloat("garland_fps", 60f)
+                "beer_enabled" -> beerEnabled = sp.getBoolean("beer_enabled", false)
+                "beer_fill_level" -> beerFillLevel = sp.getFloat("beer_fill_level", 0.92f)
+                "beer_bubbles" -> beerBubbles = sp.getFloat("beer_bubbles", 65f)
+                "beer_accel" -> beerAccel = sp.getBoolean("beer_accel", true)
+                "dried_fish_enabled" -> driedFishEnabled = sp.getBoolean("dried_fish_enabled", false)
+                "dried_fish_size" -> driedFishSize = sp.getFloat("dried_fish_size", 1.0f)
             }
         }
         sharedPreferences.registerOnSharedPreferenceChangeListener(listener)
@@ -2306,7 +2318,33 @@ fun MinimalistApp() {
             )
         }
 
-        if (garlandEnabled) {
+        if (beerEnabled) {
+            BeerScreenOverlay(
+                fillLevel = beerFillLevel,
+                bubbleCount = beerBubbles.toInt(),
+                accelerometerEnabled = beerAccel,
+                modifier = Modifier.fillMaxSize().zIndex(198f)
+            )
+        }
+
+        if (driedFishEnabled) {
+            val isPhotoBgForFish = (bgMode == "Gallery" && bgImageUri != null || bgMode == "Video" && bgVideoUri != null) && styleType != StyleType.Techno
+            val fishBgIsLight = when {
+                styleType == StyleType.Techno -> false
+                isPhotoBgForFish -> false
+                bgMode == "Gradient" -> !effectiveIsDarkTheme
+                else -> actualBg.luminance() > 0.50f
+            }
+            DriedFishGarlandOverlay(
+                sizeMultiplier = driedFishSize,
+                accelerometerEnabled = beerAccel,
+                isLightBackground = fishBgIsLight,
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .statusBarsPadding()
+                    .zIndex(212f)
+            )
+        } else if (garlandEnabled) {
             val isPhotoBgForGarland = bgMode == "Gallery" && bgImageUri != null && styleType != StyleType.Techno
             val garlandBgIsLight = when {
                 styleType == StyleType.Techno -> false
