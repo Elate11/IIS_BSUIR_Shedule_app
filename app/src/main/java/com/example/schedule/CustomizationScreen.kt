@@ -4029,7 +4029,7 @@ fun MinCustomizationView(
                     badgeText = beerBadgeText
                 ) {
                     var beerEnabledLocal by remember { mutableStateOf(displayPrefs.getBoolean("beer_enabled", false)) }
-                    var beerFillLocal by remember { mutableFloatStateOf(displayPrefs.getFloat("beer_fill_level", 0.92f)) }
+                    var beerFillLocal by remember { mutableFloatStateOf(displayPrefs.getFloat("beer_fill_level", 0.78f)) }
                     var beerBubblesLocal by remember { mutableFloatStateOf(displayPrefs.getFloat("beer_bubbles", 65f)) }
                     var beerAccelLocal by remember { mutableStateOf(displayPrefs.getBoolean("beer_accel", true)) }
                     var fishEnabledLocal by remember { mutableStateOf(displayPrefs.getBoolean("dried_fish_enabled", false)) }
@@ -4112,7 +4112,7 @@ fun MinCustomizationView(
                                     beerFillLocal = v
                                     displayPrefs.edit().putFloat("beer_fill_level", v).apply()
                                 },
-                                valueRange = 0.25f..1.0f,
+                                valueRange = 0.20f..0.98f,
                                 colors = SliderDefaults.colors(
                                     thumbColor = beerAccent,
                                     activeTrackColor = beerAccent,

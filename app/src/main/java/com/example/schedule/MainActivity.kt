@@ -1724,7 +1724,7 @@ fun MinimalistApp() {
     var garlandSize by remember { mutableStateOf(sharedPreferences.getFloat("garland_size", 1.0f)) }
     var garlandFps by remember { mutableStateOf(sharedPreferences.getFloat("garland_fps", 60f)) }
     var beerEnabled by remember { mutableStateOf(sharedPreferences.getBoolean("beer_enabled", false)) }
-    var beerFillLevel by remember { mutableStateOf(sharedPreferences.getFloat("beer_fill_level", 0.92f)) }
+    var beerFillLevel by remember { mutableStateOf(sharedPreferences.getFloat("beer_fill_level", 0.78f)) }
     var beerBubbles by remember { mutableStateOf(sharedPreferences.getFloat("beer_bubbles", 65f)) }
     var beerAccel by remember { mutableStateOf(sharedPreferences.getBoolean("beer_accel", true)) }
     var driedFishEnabled by remember { mutableStateOf(sharedPreferences.getBoolean("dried_fish_enabled", false)) }
@@ -1766,7 +1766,7 @@ fun MinimalistApp() {
                 "garland_size" -> garlandSize = sp.getFloat("garland_size", 1.0f)
                 "garland_fps" -> garlandFps = sp.getFloat("garland_fps", 60f)
                 "beer_enabled" -> beerEnabled = sp.getBoolean("beer_enabled", false)
-                "beer_fill_level" -> beerFillLevel = sp.getFloat("beer_fill_level", 0.92f)
+                "beer_fill_level" -> beerFillLevel = sp.getFloat("beer_fill_level", 0.78f)
                 "beer_bubbles" -> beerBubbles = sp.getFloat("beer_bubbles", 65f)
                 "beer_accel" -> beerAccel = sp.getBoolean("beer_accel", true)
                 "dried_fish_enabled" -> driedFishEnabled = sp.getBoolean("dried_fish_enabled", false)
