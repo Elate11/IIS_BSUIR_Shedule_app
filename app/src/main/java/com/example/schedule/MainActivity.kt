@@ -3408,15 +3408,15 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Spacer(modifier = Modifier.height(34.dp))
+                    Spacer(modifier = Modifier.height(72.dp))
 
-                    // Squircle App Icon (Apple 22.37% corner ratio: 64dp -> 15dp)
+                    // Squircle App Icon (Apple 22.37% corner ratio: 72dp -> 17dp)
                     Box(
                         modifier = Modifier
-                            .size(64.dp)
-                            .clip(RoundedCornerShape(15.dp))
+                            .size(72.dp)
+                            .clip(RoundedCornerShape(17.dp))
                             .background(Color.White)
-                            .border(0.5.dp, hairlineBorder, RoundedCornerShape(15.dp)),
+                            .border(0.5.dp, hairlineBorder, RoundedCornerShape(17.dp)),
                         contentAlignment = Alignment.Center
                     ) {
                         androidx.compose.foundation.Image(
@@ -3429,27 +3429,7 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(22.dp))
-
-                    Text(
-                        text = "ИИС БГУИР",
-                        fontSize = 36.sp,
-                        lineHeight = 40.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = (-1.05).sp,
-                        color = headingColor,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Text(
-                        text = "Вход в личный кабинет студента",
-                        fontSize = 16.sp,
-                        lineHeight = 23.sp,
-                        color = secondaryColor,
-                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
-                    )
-
-                    Spacer(modifier = Modifier.height(32.dp))
+                    Spacer(modifier = Modifier.height(34.dp))
 
                     // Frosted Glass Main Sign-In Card (28dp outer squircle, 24dp internal whitespace)
                     val cardShape = RoundedCornerShape(28.dp)
@@ -3692,113 +3672,76 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Apple Bento Grid: Guest Mode + Device Privacy
+                    // Apple HIG Guest Mode Tile
+                    val guestInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                    val guestPressed by guestInteraction.collectIsPressedAsState()
+                    val guestScale by animateFloatAsState(
+                        targetValue = if (guestPressed) 0.97f else 1f,
+                        animationSpec = spring(stiffness = 550f, dampingRatio = 0.72f),
+                        label = "bentoGuestScale"
+                    )
+                    val guestShape = RoundedCornerShape(22.dp)
+
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(12.dp)
-                    ) {
-                        val guestInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
-                        val guestPressed by guestInteraction.collectIsPressedAsState()
-                        val guestScale by animateFloatAsState(
-                            targetValue = if (guestPressed) 0.97f else 1f,
-                            animationSpec = spring(stiffness = 550f, dampingRatio = 0.72f),
-                            label = "bentoGuestScale"
-                        )
-                        val bentoShape = RoundedCornerShape(24.dp)
-
-                        // Bento Tile 1: Interactive Guest Mode
-                        Column(
-                            modifier = Modifier
-                                .weight(1f)
-                                .scale(guestScale)
-                                .clip(bentoShape)
-                                .background(cardBg)
-                                .border(0.75.dp, hairlineBorder, bentoShape)
-                                .clickable(
-                                    interactionSource = guestInteraction,
-                                    indication = null
-                                ) {
-                                    AppHapticManager.playClick()
-                                    onLoginSuccess("310101", "")
-                                }
-                                .padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .scale(guestScale)
+                            .clip(guestShape)
+                            .background(cardBg)
+                            .border(0.75.dp, hairlineBorder, guestShape)
+                            .clickable(
+                                interactionSource = guestInteraction,
+                                indication = null
                             ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.CalendarMonth,
-                                    contentDescription = null,
-                                    tint = systemBlue,
-                                    modifier = Modifier.size(26.dp)
-                                )
-                                Icon(
-                                    imageVector = Icons.Outlined.ChevronRight,
-                                    contentDescription = null,
-                                    tint = secondaryColor,
-                                    modifier = Modifier.size(18.dp)
-                                )
+                                AppHapticManager.playClick()
+                                onLoginSuccess("310101", "")
                             }
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
-                                    text = "Без входа",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = (-0.2).sp,
-                                    color = headingColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "Только расписание",
-                                    fontSize = 13.sp,
-                                    lineHeight = 18.sp,
-                                    color = secondaryColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-
-                        // Bento Tile 2: Local Encryption
-                        Column(
+                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Box(
                             modifier = Modifier
-                                .weight(1f)
-                                .clip(bentoShape)
-                                .background(cardBg)
-                                .border(0.75.dp, hairlineBorder, bentoShape)
-                                .padding(20.dp),
-                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                .size(40.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(systemBlue.copy(alpha = if (isDarkTheme) 0.16f else 0.10f)),
+                            contentAlignment = Alignment.Center
                         ) {
                             Icon(
-                                imageVector = Icons.Outlined.Lock,
+                                imageVector = Icons.Outlined.CalendarMonth,
                                 contentDescription = null,
-                                tint = headingColor,
-                                modifier = Modifier.size(26.dp)
+                                tint = systemBlue,
+                                modifier = Modifier.size(22.dp)
                             )
-                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
-                                Text(
-                                    text = "Приватность",
-                                    fontSize = 16.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    letterSpacing = (-0.2).sp,
-                                    color = headingColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                                Text(
-                                    text = "Шифрование данных",
-                                    fontSize = 13.sp,
-                                    lineHeight = 18.sp,
-                                    color = secondaryColor,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
                         }
+                        Spacer(modifier = Modifier.width(14.dp))
+                        Column(
+                            modifier = Modifier.weight(1f),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Без входа",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                letterSpacing = (-0.2).sp,
+                                color = headingColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "Только расписание",
+                                fontSize = 13.5.sp,
+                                lineHeight = 18.sp,
+                                color = secondaryColor,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        Icon(
+                            imageVector = Icons.Outlined.ChevronRight,
+                            contentDescription = null,
+                            tint = secondaryColor,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                 }
 
