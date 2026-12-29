@@ -4032,6 +4032,7 @@ fun MinCustomizationView(
                     var beerFillLocal by remember { mutableFloatStateOf(displayPrefs.getFloat("beer_fill_level", 0.78f)) }
                     var beerBubblesLocal by remember { mutableFloatStateOf(displayPrefs.getFloat("beer_bubbles", 65f)) }
                     var beerAccelLocal by remember { mutableStateOf(displayPrefs.getBoolean("beer_accel", true)) }
+                    var beerDrinkLocal by remember { mutableStateOf(displayPrefs.getBoolean("beer_drink_enabled", true)) }
                     var fishEnabledLocal by remember { mutableStateOf(displayPrefs.getBoolean("dried_fish_enabled", false)) }
                     var fishSizeLocal by remember { mutableFloatStateOf(displayPrefs.getFloat("dried_fish_size", 1.0f)) }
 
@@ -4056,7 +4057,7 @@ fun MinCustomizationView(
                         Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
                             Text("Пиво с пенкой", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = MinTextPrimary)
                             Text(
-                                if (beerEnabledLocal) "Весь экран наполнен пенным" else "Залить экран пивом с пенкой и пузырьками",
+                                if (beerEnabledLocal) "iBeer: наклоняй чтобы пить · тряси для пены и долива" else "Симулятор iBeer с пенкой, пузырьками и физикой стакана",
                                 fontSize = 13.sp,
                                 color = MinTextSecondary
                             )
@@ -4183,6 +4184,68 @@ fun MinCustomizationView(
                                         uncheckedTrackColor = MinBg,
                                         uncheckedBorderColor = MinBorder
                                     )
+                                )
+                            }
+
+                            AnimatedVisibility(visible = beerAccelLocal) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                                        Text(
+                                            "Пить при наклоне",
+                                            fontSize = 14.5.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = MinTextPrimary
+                                        )
+                                        Text(
+                                            "Наклони >42° чтобы пить, встряхни пустой стакан для долива",
+                                            fontSize = 12.sp,
+                                            color = MinTextSecondary
+                                        )
+                                    }
+                                    Switch(
+                                        checked = beerDrinkLocal,
+                                        onCheckedChange = { enabled ->
+                                            AppHapticManager.playClick()
+                                            beerDrinkLocal = enabled
+                                            displayPrefs.edit().putBoolean("beer_drink_enabled", enabled).apply()
+                                        },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = beerAccent,
+                                            checkedTrackColor = beerAccent.copy(alpha = 0.35f),
+                                            checkedBorderColor = beerAccent,
+                                            uncheckedThumbColor = MinTextSecondary,
+                                            uncheckedTrackColor = MinBg,
+                                            uncheckedBorderColor = MinBorder
+                                        )
+                                    )
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(6.dp))
+                            androidx.compose.material3.Button(
+                                onClick = {
+                                    AppHapticManager.playClick()
+                                    val next = displayPrefs.getInt("beer_refill_nonce", 0) + 1
+                                    displayPrefs.edit().putInt("beer_refill_nonce", next).apply()
+                                },
+                                modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+                                shape = RoundedCornerShape(12.dp),
+                                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
+                                    containerColor = beerAccent,
+                                    contentColor = Color(0xFF1A1100)
+                                )
+                            ) {
+                                AutoResizedText(
+                                    "Налить заново",
+                                    fontSize = 14.sp,
+                                    minFontSize = 10.sp,
+                                    color = Color(0xFF1A1100),
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
                                 )
                             }
                         }

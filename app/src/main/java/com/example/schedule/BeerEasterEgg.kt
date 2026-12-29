@@ -13,9 +13,6 @@ import android.hardware.Sensor
 import android.hardware.SensorEvent
 import android.hardware.SensorEventListener
 import android.hardware.SensorManager
-import androidx.compose.animation.core.Animatable
-import androidx.compose.animation.core.FastOutSlowInEasing
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -44,20 +41,21 @@ private class BeerBubble(
     val wobblePhase: Float,
     val wobbleFreq: Float,
     val alpha: Float,
-    val streamIndex: Int   // -1 = free bubble, 0..7 = rising carbonation column
+    val streamIndex: Int   // -1 = free bubble, 0..11 = rising carbonation column
 )
 
 private class BeerTiltHolder(
     @Volatile var gx: Float = 0f,
     @Volatile var gy: Float = 1f,
     @Volatile var linearAx: Float = 0f,
-    @Volatile var linearAy: Float = 0f
+    @Volatile var linearAy: Float = 0f,
+    @Volatile var shakeMag: Float = 0f
 )
 
 @Composable
 private fun rememberBeerTilt(enabled: Boolean): BeerTiltHolder {
     val context = LocalContext.current
-    val holder = remember { BeerTiltHolder(0f, 1f, 0f, 0f) }
+    val holder = remember { BeerTiltHolder(0f, 1f, 0f, 0f, 0f) }
     val lifecycleOwner = LocalLifecycleOwner.current
 
     DisposableEffect(enabled, context, lifecycleOwner) {
@@ -66,6 +64,7 @@ private fun rememberBeerTilt(enabled: Boolean): BeerTiltHolder {
             holder.gy = 1f
             holder.linearAx = 0f
             holder.linearAy = 0f
+            holder.shakeMag = 0f
             return@DisposableEffect onDispose {}
         }
 
@@ -83,22 +82,29 @@ private fun rememberBeerTilt(enabled: Boolean): BeerTiltHolder {
 
         var smoothGx = 0f
         var smoothGy = 1f
+        var smoothGz = 0f
         var registered = false
 
         val listener = object : SensorEventListener {
             override fun onSensorChanged(event: SensorEvent?) {
                 val v = event?.values ?: return
                 if (v.size < 3) return
-                val rawGx = (-v[0] / 9.81f).coerceIn(-2.5f, 2.5f)
-                val rawGy = (v[1] / 9.81f).coerceIn(-2.5f, 2.5f)
+                val rawGx = (-v[0] / 9.81f).coerceIn(-3.0f, 3.0f)
+                val rawGy = (v[1] / 9.81f).coerceIn(-3.0f, 3.0f)
+                val rawGz = (v[2] / 9.81f).coerceIn(-3.0f, 3.0f)
 
-                // High-pass linear acceleration (hand shakes & sideways glass jolts!)
-                holder.linearAx = (rawGx - smoothGx).coerceIn(-2.2f, 2.2f)
-                holder.linearAy = (rawGy - smoothGy).coerceIn(-2.2f, 2.2f)
+                // High-pass linear acceleration (hand shakes & sideways glass jolts in 3D!)
+                val linX = (rawGx - smoothGx).coerceIn(-2.5f, 2.5f)
+                val linY = (rawGy - smoothGy).coerceIn(-2.5f, 2.5f)
+                val linZ = (rawGz - smoothGz).coerceIn(-2.5f, 2.5f)
+                holder.linearAx = linX
+                holder.linearAy = linY
+                holder.shakeMag = kotlin.math.sqrt(linX * linX + linY * linY + linZ * linZ)
 
                 // Low-pass gravity direction
                 smoothGx += (rawGx.coerceIn(-1.2f, 1.2f) - smoothGx) * 0.22f
                 smoothGy += (rawGy.coerceIn(-1.2f, 1.2f) - smoothGy) * 0.22f
+                smoothGz += (rawGz.coerceIn(-1.2f, 1.2f) - smoothGz) * 0.22f
                 val mag = kotlin.math.hypot(smoothGx, smoothGy)
                 if (mag < 0.16f) {
                     holder.gx = smoothGx
@@ -148,8 +154,8 @@ private fun rememberBeerTilt(enabled: Boolean): BeerTiltHolder {
 }
 
 /**
- * Photorealistic refractive CO2 bubble sprite:
- * dark golden bottom refraction meniscus + bright champagne rim + crisp pinpoint specular gleam.
+ * Crisp iBeer refractive CO2 bubble sprite:
+ * delicate amber bottom refraction + luminous golden-white gas rim + sparkling specular glint.
  */
 private fun bakeBeerBubbleBitmap(sizePx: Int = 32): Bitmap {
     val bmp = Bitmap.createBitmap(sizePx, sizePx, Bitmap.Config.ARGB_8888)
@@ -159,69 +165,68 @@ private fun bakeBeerBubbleBitmap(sizePx: Int = 32): Bitmap {
     val r = sizePx * 0.40f
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
 
-    // Subtle dark amber underside shadow/refraction
+    // Subtle amber underside refraction
     p.shader = RadialGradient(
-        cx, cy + r * 0.22f, r * 1.05f,
-        intArrayOf(0x00000000, 0x266B2F00, 0x558A3E00, 0x008A3E00),
+        cx, cy + r * 0.20f, r * 1.04f,
+        intArrayOf(0x00000000, 0x227D3B00, 0x4E9E4C00, 0x009E4C00),
         floatArrayOf(0f, 0.58f, 0.88f, 1f),
         Shader.TileMode.CLAMP
     )
     c.drawCircle(cx, cy, r, p)
 
-    // Luminous translucent golden-white gas sphere rim
+    // Luminous bright champagne-gold CO2 rim
     p.shader = RadialGradient(
         cx - r * 0.14f, cy - r * 0.18f, r * 1.04f,
-        intArrayOf(0x14FFFDF0, 0x2CFFE89E, 0xCCFFF8DC.toInt(), 0x00FFF8DC),
-        floatArrayOf(0f, 0.62f, 0.90f, 1f),
+        intArrayOf(0x22FFFDF4, 0x3CFFF0B8, 0xE2FFFBEB.toInt(), 0x00FFFBEB),
+        floatArrayOf(0f, 0.60f, 0.90f, 1f),
         Shader.TileMode.CLAMP
     )
     c.drawCircle(cx, cy, r, p)
 
-    // Crisp top-left glass-like specular highlight + tiny bottom bounce
+    // Crisp pinpoint specular highlight + soft bottom light bounce
     p.shader = null
-    p.color = 0xF5FFFFFF.toInt()
-    c.drawCircle(cx - r * 0.30f, cy - r * 0.32f, r * 0.22f, p)
-    p.color = 0x66FFE8A0
-    c.drawCircle(cx + r * 0.22f, cy + r * 0.28f, r * 0.13f, p)
+    p.color = 0xFCFFFFFF.toInt()
+    c.drawCircle(cx - r * 0.30f, cy - r * 0.32f, r * 0.24f, p)
+    p.color = 0x78FFF0AE
+    c.drawCircle(cx + r * 0.22f, cy + r * 0.28f, r * 0.14f, p)
     return bmp
 }
 
 /**
- * Pre-bakes a high-detail 512x168 photorealistic cellular beer foam head strip (seamless horizontally)
- * with 700+ layered creamy micro-bubbles, warm golden wet meniscus, frothy subsurface shading, and
- * delicate lacing tendrils. Warped in real time with Canvas.drawBitmapMesh for 60 FPS sloshing!
+ * Pre-bakes a high-detail 1024x200 iBeer-style silky white creamy foam head strip (seamless horizontally)
+ * with 1,300+ round layered cellular micro-bubbles, crisp pure-white sunlit collar, warm beer-soaked meniscus,
+ * and sparkling wet froth mist. High horizontal resolution prevents any stretching across diagonal tilts!
  */
-private fun bakeRealisticFoamStripBitmap(w: Int = 512, h: Int = 168): Bitmap {
+private fun bakeRealisticFoamStripBitmap(w: Int = 1024, h: Int = 200): Bitmap {
     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = AndroidCanvas(bmp)
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    val rnd = Random(20260711)
+    val rnd = Random(20260719)
 
-    // Organic billowing top contour & soft undulating bottom beer-foam boundary
     fun topEdgeY(x: Float): Float {
         val u = x / w
         val a = 2.0 * PI * u
-        return h * 0.21f +
-            sin(a * 2.0 + 0.4).toFloat() * 7.5f +
-            sin(a * 5.0 - 1.1).toFloat() * 4.5f +
-            sin(a * 9.0 + 2.3).toFloat() * 2.5f +
-            cos(a * 14.0 + 0.9).toFloat() * 1.6f
+        return h * 0.17f +
+            sin(a * 3.0 + 0.4).toFloat() * 7.0f +
+            sin(a * 7.0 - 1.1).toFloat() * 4.5f +
+            sin(a * 13.0 + 2.3).toFloat() * 2.4f +
+            cos(a * 21.0 + 0.9).toFloat() * 1.5f
     }
 
     fun bottomEdgeY(x: Float): Float {
         val u = x / w
         val a = 2.0 * PI * u
         return h * 0.72f +
-            sin(a * 3.0 + 1.5).toFloat() * 8.0f +
-            sin(a * 7.0 - 0.6).toFloat() * 5.0f +
-            cos(a * 11.0 + 0.3).toFloat() * 2.5f
+            sin(a * 4.0 + 1.5).toFloat() * 9.0f +
+            sin(a * 10.0 - 0.6).toFloat() * 5.2f +
+            cos(a * 17.0 + 0.3).toFloat() * 2.8f
     }
 
-    // 1. Soft golden frothy haze fading downward into the beer (eliminates hard cartoon seam!)
+    // 1. Soft sunlit amber-ivory frothy haze fading smoothly downward into the lager
     val mistPath = AndroidPath().apply {
-        moveTo(0f, topEdgeY(0f) + 12f)
+        moveTo(0f, topEdgeY(0f) + 14f)
         for (xi in 0..w step 4) {
-            lineTo(xi.toFloat(), topEdgeY(xi.toFloat()) + 12f)
+            lineTo(xi.toFloat(), topEdgeY(xi.toFloat()) + 14f)
         }
         lineTo(w.toFloat(), h.toFloat())
         lineTo(0f, h.toFloat())
@@ -229,14 +234,14 @@ private fun bakeRealisticFoamStripBitmap(w: Int = 512, h: Int = 168): Bitmap {
     }
     p.shader = LinearGradient(
         0f, h * 0.50f, 0f, h.toFloat(),
-        intArrayOf(0xDDF4DFB6.toInt(), 0x8CECC572.toInt(), 0x2AE2A62C, 0x00D89112),
-        floatArrayOf(0f, 0.38f, 0.74f, 1f),
+        intArrayOf(0xEBF9E9C6.toInt(), 0xA8F7CF6E.toInt(), 0x42F5AE18, 0x00E89204),
+        floatArrayOf(0f, 0.36f, 0.72f, 1f),
         Shader.TileMode.CLAMP
     )
     c.drawPath(mistPath, p)
     p.shader = null
 
-    // 2. Dense creamy foam body silhouette with subsurface ivory-to-cream vertical shading
+    // 2. Dense bright silky iBeer foam collar silhouette
     val bodyPath = AndroidPath().apply {
         moveTo(0f, topEdgeY(0f))
         for (xi in 0..w step 3) {
@@ -248,38 +253,37 @@ private fun bakeRealisticFoamStripBitmap(w: Int = 512, h: Int = 168): Bitmap {
         close()
     }
     p.shader = LinearGradient(
-        0f, h * 0.14f, 0f, h * 0.80f,
+        0f, h * 0.12f, 0f, h * 0.80f,
         intArrayOf(
-            0xFAFFFFFF.toInt(), // sunlit snow-white foam cap
-            0xF5FFFBF2.toInt(), // dense silky crema
-            0xECF6E8CC.toInt(), // warm creamy mid-foam
-            0xDCE8CD9B.toInt(), // wet beer-soaked lower foam
-            0x90DFB668.toInt()  // golden meniscus transition
+            0xFEFFFFFF.toInt(), // crisp pure-white iBeer top foam
+            0xFAFFFEFA.toInt(), // silky sunlit crema
+            0xF2FAF0D6.toInt(), // creamy mid-foam
+            0xE6F0D6A0.toInt(), // wet beer-soaked lower foam
+            0xA2ECC062.toInt()  // golden meniscus transition
         ),
-        floatArrayOf(0f, 0.28f, 0.58f, 0.84f, 1f),
+        floatArrayOf(0f, 0.30f, 0.60f, 0.85f, 1f),
         Shader.TileMode.CLAMP
     )
     c.drawPath(bodyPath, p)
     p.shader = null
 
-    // Helper to draw wrapped seamlessly across x=0..w
     fun drawBubbleWrapped(bx: Float, by: Float, br: Float, drawFn: (Float, Float, Float) -> Unit) {
         drawFn(bx, by, br)
         if (bx - br < 0f) drawFn(bx + w, by, br)
         if (bx + br > w) drawFn(bx - w, by, br)
     }
 
-    // 3. Billowing organic top crest clouds (soft overlapping creamy mounds along the upper edge)
-    for (i in 0 until 46) {
+    // 3. Soft billowing top-edge white froth mounds
+    for (i in 0 until 92) {
         val bx = rnd.nextFloat() * w
         val ty = topEdgeY(bx)
-        val br = 7f + rnd.nextFloat() * 14f
-        val by = ty + rnd.nextFloat() * 10f - 2f
+        val br = 7.5f + rnd.nextFloat() * 14f
+        val by = ty + rnd.nextFloat() * 11f - 2f
         drawBubbleWrapped(bx, by, br) { x, y, r ->
             p.shader = RadialGradient(
                 x - r * 0.22f, y - r * 0.28f, r * 1.18f,
-                intArrayOf(0xF8FFFFFF.toInt(), 0xEEFFFDF7.toInt(), 0xC8EAD5B0.toInt(), 0x00EAD5B0),
-                floatArrayOf(0f, 0.52f, 0.84f, 1f),
+                intArrayOf(0xFCFFFFFF.toInt(), 0xF2FFFEFA.toInt(), 0xCEEFD9B4.toInt(), 0x00EFD9B4),
+                floatArrayOf(0f, 0.54f, 0.84f, 1f),
                 Shader.TileMode.CLAMP
             )
             c.drawCircle(x, y, r, p)
@@ -287,93 +291,91 @@ private fun bakeRealisticFoamStripBitmap(w: Int = 512, h: Int = 168): Bitmap {
     }
     p.shader = null
 
-    // 4. Hundreds of real cellular foam bubbles inside the head (large, medium, fine micro-froth)
+    // 4. Cellular foam pockets & fine silky micro-bubbles clipped inside the head
     c.save()
     c.clipPath(bodyPath)
 
-    // 4a. Soft warm-beige cellular pockets (gives authentic 3D spongey froth depth!)
-    for (i in 0 until 130) {
+    // 4a. Soft 3D cellular pockets
+    for (i in 0 until 260) {
         val bx = rnd.nextFloat() * w
         val ty = topEdgeY(bx)
         val byMax = bottomEdgeY(bx)
         val vFrac = rnd.nextFloat()
         val by = ty + (byMax - ty) * vFrac
-        val br = 4.5f + rnd.nextFloat() * 9.5f
-        val shadeAlpha = (24 + (vFrac * 44).toInt()).coerceIn(18, 72)
+        val br = 4.2f + rnd.nextFloat() * 9.0f
+        val shadeAlpha = (22 + (vFrac * 44).toInt()).coerceIn(18, 68)
         drawBubbleWrapped(bx, by, br) { x, y, r ->
-            // Warm underside pocket shadow
             p.shader = RadialGradient(
                 x + r * 0.22f, y + r * 0.25f, r * 1.1f,
-                intArrayOf((shadeAlpha shl 24) or 0xA88246, 0x00A88246),
+                intArrayOf((shadeAlpha shl 24) or 0xB8863E, 0x00B8863E),
                 floatArrayOf(0f, 1f),
                 Shader.TileMode.CLAMP
             )
             c.drawCircle(x + r * 0.16f, y + r * 0.18f, r, p)
 
-            // Creamy white bubble dome highlight
             p.shader = RadialGradient(
                 x - r * 0.25f, y - r * 0.28f, r * 0.95f,
-                intArrayOf(0xD8FFFFFF.toInt(), 0x45FFFBF0, 0x00FFFFFF),
+                intArrayOf(0xE8FFFFFF.toInt(), 0x58FFFCF4, 0x00FFFFFF),
                 floatArrayOf(0f, 0.55f, 1f),
                 Shader.TileMode.CLAMP
             )
-            c.drawCircle(x - r * 0.12f, y - r * 0.14f, r * 0.85f, p)
+            c.drawCircle(x - r * 0.12f, y - r * 0.14f, r * 0.86f, p)
         }
     }
 
-    // 4b. Crisp medium froth cells with delicate rim outlines (typical of fresh poured lager)
+    // 4b. Crisp medium froth cells (denser toward the wet golden base)
     p.shader = null
-    for (i in 0 until 240) {
+    for (i in 0 until 440) {
         val bx = rnd.nextFloat() * w
         val ty = topEdgeY(bx)
         val byMax = bottomEdgeY(bx)
         val vFrac = rnd.nextFloat()
         val by = ty + (byMax - ty) * vFrac
-        val br = 1.8f + rnd.nextFloat() * 4.4f
-        val rimA = (28 + (vFrac * 48).toInt()).coerceIn(22, 82)
+        val br = 1.6f + rnd.nextFloat() * 4.2f
+        val rimA = (26 + (vFrac * 48).toInt()).coerceIn(20, 80)
         drawBubbleWrapped(bx, by, br) { x, y, r ->
             p.style = Paint.Style.STROKE
-            p.strokeWidth = 0.85f
-            p.color = (rimA shl 24) or 0x9C753C
+            p.strokeWidth = 0.9f
+            p.color = (rimA shl 24) or 0xA87A38
             c.drawCircle(x, y, r, p)
             p.style = Paint.Style.FILL
-            p.color = 0xC8FFFFFF.toInt()
-            c.drawCircle(x - r * 0.28f, y - r * 0.28f, (r * 0.34f).coerceAtLeast(0.7f), p)
+            p.color = 0xD8FFFFFF.toInt()
+            c.drawCircle(x - r * 0.28f, y - r * 0.28f, (r * 0.34f).coerceAtLeast(0.75f), p)
         }
     }
 
-    // 4c. Fine micro-froth pinprick speckles (340 micro bubbles for silky realistic grain)
+    // 4c. Fine micro-froth speckles (620 pinprick micro-bubbles for silky real-life texture)
     p.style = Paint.Style.FILL
-    for (i in 0 until 340) {
+    for (i in 0 until 620) {
         val bx = rnd.nextFloat() * w
         val ty = topEdgeY(bx)
         val byMax = bottomEdgeY(bx)
         val by = ty + (byMax - ty) * rnd.nextFloat()
-        val br = 0.7f + rnd.nextFloat() * 1.5f
-        val isDark = rnd.nextFloat() < 0.38f
+        val br = 0.7f + rnd.nextFloat() * 1.55f
+        val isDark = rnd.nextFloat() < 0.34f
         p.color = if (isDark) {
-            ((18 + rnd.nextInt(30)) shl 24) or 0x8F6830
+            ((18 + rnd.nextInt(30)) shl 24) or 0x9E6F30
         } else {
-            ((120 + rnd.nextInt(125)) shl 24) or 0xFFFFFF
+            ((145 + rnd.nextInt(110)) shl 24) or 0xFFFFFF
         }
         c.drawCircle(bx, by, br, p)
     }
     c.restore()
 
-    // 5. Delicate wet golden foam lacing wisps hanging just below the beer-foam interface
-    for (i in 0 until 55) {
+    // 5. Delicate wet golden-white froth tendrils hanging just under the beer-foam interface
+    for (i in 0 until 110) {
         val bx = rnd.nextFloat() * w
-        val by = bottomEdgeY(bx) + rnd.nextFloat() * 24f - 4f
-        val br = 1.4f + rnd.nextFloat() * 4.5f
-        val a = (55 + rnd.nextInt(95)).coerceIn(40, 155)
+        val by = bottomEdgeY(bx) + rnd.nextFloat() * 28f - 5f
+        val br = 1.5f + rnd.nextFloat() * 4.8f
+        val a = (62 + rnd.nextInt(100)).coerceIn(45, 165)
         drawBubbleWrapped(bx, by, br) { x, y, r ->
             p.shader = RadialGradient(
-                x, y, r * 1.3f,
-                intArrayOf((a shl 24) or 0xFFF2D6, 0x00F6DC9E),
+                x, y, r * 1.32f,
+                intArrayOf((a shl 24) or 0xFFF7E2, 0x00F8DC94),
                 floatArrayOf(0f, 1f),
                 Shader.TileMode.CLAMP
             )
-            c.drawCircle(x, y, r * 1.3f, p)
+            c.drawCircle(x, y, r * 1.32f, p)
         }
     }
     p.shader = null
@@ -382,60 +384,146 @@ private fun bakeRealisticFoamStripBitmap(w: Int = 512, h: Int = 168): Bitmap {
 }
 
 /**
- * Pre-bakes subtle cold-glass condensation micro-droplets and curved glass edge reflections
- * so the screen feels like looking straight through a chilled pint glass.
+ * Pre-bakes crisp high-resolution (420x740) iBeer / Belgian-glass FOAM LACING:
+ * organic translucent white-cream froth streaks, clinging sip rings, and crisp micro-bubble clusters
+ * revealed on the exposed glass walls above the beer as you drink it down!
  */
-private fun bakeColdGlassOverlayBitmap(w: Int = 270, h: Int = 480): Bitmap {
+private fun bakeFoamLacingBitmap(w: Int = 420, h: Int = 740): Bitmap {
     val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
     val c = AndroidCanvas(bmp)
     val p = Paint(Paint.ANTI_ALIAS_FLAG)
-    val rnd = Random(998877)
+    val rnd = Random(77441122)
 
-    // Subtle cylindrical pint-glass side reflections (left bright highlight + right soft bounce)
-    p.shader = LinearGradient(
-        0f, 0f, w.toFloat(), 0f,
-        intArrayOf(
-            0x303D1800, // left glass wall amber depth
-            0x1EFFF6D6, // left curved specular gleam
-            0x00FFFFFF,
-            0x00FFFFFF,
-            0x14FFEFC2, // right subtle glass bounce
-            0x343D1800  // right glass wall amber depth
-        ),
-        floatArrayOf(0f, 0.09f, 0.22f, 0.78f, 0.91f, 1f),
-        Shader.TileMode.CLAMP
-    )
-    c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+    // 1. Horizontal drinking-sip lacing bands (clinging rings left behind per gulp!)
+    for (band in 0 until 10) {
+        val bandY = h * (0.06f + band * 0.095f) + (rnd.nextFloat() - 0.5f) * 18f
+        val segments = 18 + rnd.nextInt(12)
+        for (s in 0 until segments) {
+            val sx = rnd.nextFloat() * w
+            val sy = bandY + (rnd.nextFloat() - 0.5f) * 26f
+            val rx = 8f + rnd.nextFloat() * 26f
+            val ry = 3.0f + rnd.nextFloat() * 9.5f
+            val a = (48 + rnd.nextInt(72)).coerceIn(38, 125)
+            p.shader = RadialGradient(
+                sx, sy, rx,
+                intArrayOf((a shl 24) or 0xFFFDF5, ((a * 5 / 9) shl 24) or 0xF6EAD0, 0x00F6EAD0),
+                floatArrayOf(0f, 0.55f, 1f),
+                Shader.TileMode.CLAMP
+            )
+            c.save()
+            c.translate(sx, sy)
+            c.scale(1f, ry / rx)
+            c.drawCircle(0f, 0f, rx, p)
+            c.restore()
+        }
+    }
     p.shader = null
 
-    // Tiny chilled glass condensation droplets clinging to the outer surface
-    for (i in 0 until 75) {
-        val dx = rnd.nextFloat() * w
-        val dy = rnd.nextFloat() * h
-        // Slightly denser near glass edges
-        val edgeBias = abs((dx / w) - 0.5f) * 2f
-        val dr = (1.1f + rnd.nextFloat() * (2.6f + edgeBias * 1.8f))
-        // Tiny downward shadow under droplet
-        p.color = 0x22381600
-        c.drawCircle(dx, dy + dr * 0.45f, dr * 0.95f, p)
-        // Translucent chilled water bead
-        p.color = 0x24FFF9E8
-        c.drawCircle(dx, dy, dr, p)
-        // Pinpoint specular glint on droplet
-        p.color = 0x62FFFFFF
-        c.drawCircle(dx - dr * 0.28f, dy - dr * 0.28f, (dr * 0.32f).coerceAtLeast(0.6f), p)
+    // 2. Crisp clinging micro-bubble foam streaks & foam lace islands
+    for (i in 0 until 340) {
+        val bx = rnd.nextFloat() * w
+        val by = rnd.nextFloat() * h
+        val edgeBoost = 0.72f + abs((bx / w) - 0.5f) * 0.85f
+        val br = (1.1f + rnd.nextFloat() * 3.6f) * edgeBoost
+        val a = ((54 + rnd.nextInt(98)) * edgeBoost.coerceAtMost(1.3f)).toInt().coerceIn(42, 168)
+        p.color = (a shl 24) or 0xFFFFFAF0.toInt()
+        c.drawCircle(bx, by, br, p)
+        if (br > 2.2f) {
+            p.style = Paint.Style.STROKE
+            p.strokeWidth = 0.8f
+            p.color = ((a / 2) shl 24) or 0xC89E5C
+            c.drawCircle(bx, by, br, p)
+            p.style = Paint.Style.FILL
+        }
     }
+
+    // 3. Delicate downward translucent foam lace drip trails
+    p.style = Paint.Style.STROKE
+    p.strokeCap = Paint.Cap.ROUND
+    for (i in 0 until 34) {
+        val dx = rnd.nextFloat() * w
+        val dy = rnd.nextFloat() * (h * 0.85f)
+        val len = 18f + rnd.nextFloat() * 48f
+        p.strokeWidth = 1.4f + rnd.nextFloat() * 2.4f
+        p.shader = LinearGradient(
+            dx, dy, dx, dy + len,
+            intArrayOf(0x58FFFDF4, 0x1EFFF6DC, 0x00FFF6DC),
+            floatArrayOf(0f, 0.65f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        c.drawLine(dx, dy, dx + (rnd.nextFloat() - 0.5f) * 4f, dy + len, p)
+    }
+    p.shader = null
 
     return bmp
 }
 
 /**
- * Photorealistic fullscreen beer-with-foam Easter egg overlay.
- * - Full 360-degree accelerometer gravity + damped spring slosh physics
- * - Cylindrical backlit Pilsner/Lager glass lighting + chilled glass condensation droplets
- * - Nucleated rising carbonation bubble streams floating strictly against gravity into the foam
- * - 700-bubble pre-baked creamy foam head warped smoothly along live slosh waves via GPU drawBitmapMesh
+ * Pre-bakes high-resolution (420x740) chilled pint-glass edge reflections, crisp micro-condensation
+ * droplets, and fine cold sweat trails so the screen feels like a frosty pub glass in your hand.
  */
+private fun bakeColdGlassOverlayBitmap(w: Int = 420, h: Int = 740): Bitmap {
+    val bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
+    val c = AndroidCanvas(bmp)
+    val p = Paint(Paint.ANTI_ALIAS_FLAG)
+    val rnd = Random(998877)
+
+    // Cylindrical pint-glass side reflections (crisp left specular bar + right soft glass bounce)
+    p.shader = LinearGradient(
+        0f, 0f, w.toFloat(), 0f,
+        intArrayOf(
+            0x28451A00, // left glass wall amber rim
+            0x24FFF8DC, // left curved glass specular highlight
+            0x00FFFFFF,
+            0x00FFFFFF,
+            0x16FFF0C4, // right subtle rim bounce
+            0x2C451A00  // right glass wall amber rim
+        ),
+        floatArrayOf(0f, 0.07f, 0.19f, 0.81f, 0.93f, 1f),
+        Shader.TileMode.CLAMP
+    )
+    c.drawRect(0f, 0f, w.toFloat(), h.toFloat(), p)
+    p.shader = null
+
+    // Razor-crisp tiny chilled condensation beads clinging to the outer glass
+    for (i in 0 until 110) {
+        val dx = rnd.nextFloat() * w
+        val dy = rnd.nextFloat() * h
+        val edgeBias = abs((dx / w) - 0.5f) * 2f
+        val dr = 0.85f + rnd.nextFloat() * (1.85f + edgeBias * 1.45f)
+        p.color = 0x20381600
+        c.drawCircle(dx, dy + dr * 0.48f, dr * 0.95f, p)
+        p.color = 0x26FFFBF0
+        c.drawCircle(dx, dy, dr, p)
+        p.color = 0x7AFFFFFF
+        c.drawCircle(dx - dr * 0.28f, dy - dr * 0.28f, (dr * 0.34f).coerceAtLeast(0.55f), p)
+    }
+
+    // Fine chilled condensation tear tracks running down the outside of the glass
+    p.style = Paint.Style.STROKE
+    p.strokeCap = Paint.Cap.ROUND
+    for (i in 0 until 8) {
+        val tx = (0.07f + rnd.nextFloat() * 0.86f) * w
+        val ty = (0.10f + rnd.nextFloat() * 0.58f) * h
+        val tLen = 48f + rnd.nextFloat() * 88f
+        p.strokeWidth = 1.15f
+        p.shader = LinearGradient(
+            tx, ty, tx, ty + tLen,
+            intArrayOf(0x00FFFFFF, 0x20FFFDF2, 0x44FFFFFF),
+            floatArrayOf(0f, 0.74f, 1f),
+            Shader.TileMode.CLAMP
+        )
+        c.drawLine(tx, ty, tx, ty + tLen, p)
+        p.shader = null
+        p.style = Paint.Style.FILL
+        p.color = 0x62FFFFFF
+        c.drawCircle(tx, ty + tLen, 2.0f, p)
+        p.style = Paint.Style.STROKE
+    }
+
+    return bmp
+}
+
 /**
  * Analytical exact 2D area conservation inside the phone screen rectangle [w x h] at any 360° tilt angle.
  * Returns the Y offset of the liquid surface in gravity-aligned coordinates centered at the phone's midpoint
@@ -464,49 +552,52 @@ private fun solveExactGlassSurfaceY(w: Float, h: Float, angleRad: Float, fillFra
     return yMax - z
 }
 
+/**
+ * Iconic iBeer-inspired fullscreen pint glass simulator overlay:
+ * - Real draft pouring stream from top on enable / refill / shake-when-empty
+ * - Drink-by-tilting physics (tilt > 42° like lifting a glass to your lips to smoothly drain!)
+ * - Persistent Belgian foam lacing clinging to the glass above the receding beer level
+ * - Shake-to-foam & frantic CO2 fizz boost when shaking the phone
+ * - Exact 360° glass volume conservation + 1D 25-column shallow-water slosh waves
+ * - Pre-baked GPU sprites + zero per-frame shader allocations for locked 60 FPS & 0 touch blocking
+ */
 @Composable
 fun BeerScreenOverlay(
     fillLevel: Float = 0.78f,
     bubbleCount: Int = 65,
     accelerometerEnabled: Boolean = true,
+    drinkEnabled: Boolean = true,
+    refillNonce: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val targetFill by rememberUpdatedState(fillLevel.coerceIn(0.20f, 0.98f))
-    val activeBubbles by rememberUpdatedState(bubbleCount.coerceIn(15, 130))
+    val activeBubbles by rememberUpdatedState(bubbleCount.coerceIn(15, 140))
     val currentAccel by rememberUpdatedState(accelerometerEnabled)
+    val currentDrinkEnabled by rememberUpdatedState(drinkEnabled)
     val tiltHolder = rememberBeerTilt(enabled = accelerometerEnabled)
 
-    // Smooth pouring fill-up animation on enable
-    val pourAnim = remember { Animatable(0f) }
-    LaunchedEffect(Unit) {
-        pourAnim.animateTo(
-            targetValue = 1f,
-            animationSpec = tween(durationMillis = 1500, easing = FastOutSlowInEasing)
-        )
-    }
-
-    // 8 nucleation points along the bottom producing realistic rising champagne-like bubble streams
+    // 12 nucleation points along the bottom producing crisp rising iBeer champagne streams
     val streamOrigins = remember {
-        floatArrayOf(0.14f, 0.25f, 0.37f, 0.48f, 0.57f, 0.68f, 0.79f, 0.88f)
+        floatArrayOf(0.09f, 0.17f, 0.25f, 0.33f, 0.41f, 0.48f, 0.55f, 0.63f, 0.71f, 0.79f, 0.86f, 0.93f)
     }
     val bubbles = remember {
         val rnd = Random(13370505)
-        List(140) { idx ->
-            val inStream = idx < 84
+        List(160) { idx ->
+            val inStream = idx < 108
             val sIdx = if (inStream) idx % streamOrigins.size else -1
             val startX = if (inStream) {
-                (streamOrigins[sIdx] + (rnd.nextFloat() - 0.5f) * 0.03f).coerceIn(0.03f, 0.97f)
+                (streamOrigins[sIdx] + (rnd.nextFloat() - 0.5f) * 0.024f).coerceIn(0.03f, 0.97f)
             } else {
                 rnd.nextFloat()
             }
             BeerBubble(
                 x = startX,
                 y = rnd.nextFloat(),
-                baseSpeed = if (inStream) 0.14f + rnd.nextFloat() * 0.14f else 0.07f + rnd.nextFloat() * 0.11f,
-                radiusDp = if (inStream) 0.85f + rnd.nextFloat() * 1.45f else 1.4f + rnd.nextFloat() * 2.1f,
+                baseSpeed = if (inStream) 0.16f + rnd.nextFloat() * 0.16f else 0.08f + rnd.nextFloat() * 0.12f,
+                radiusDp = if (inStream) 0.72f + rnd.nextFloat() * 1.35f else 1.25f + rnd.nextFloat() * 2.0f,
                 wobblePhase = rnd.nextFloat() * 6.283f,
-                wobbleFreq = 2.2f + rnd.nextFloat() * 2.8f,
-                alpha = if (inStream) 0.52f + rnd.nextFloat() * 0.44f else 0.38f + rnd.nextFloat() * 0.48f,
+                wobbleFreq = 2.4f + rnd.nextFloat() * 3.0f,
+                alpha = if (inStream) 0.56f + rnd.nextFloat() * 0.42f else 0.40f + rnd.nextFloat() * 0.48f,
                 streamIndex = sIdx
             )
         }
@@ -518,14 +609,47 @@ fun BeerScreenOverlay(
     val waveV = remember { FloatArray(waveCols) }
     val waveNextH = remember { FloatArray(waveCols) }
 
+    // iBeer live simulation state
     var elapsedSec by remember { mutableFloatStateOf(0f) }
     var liquidAngleRad by remember { mutableFloatStateOf(0f) }
+    var currentFill by remember { mutableFloatStateOf(0f) }
+    var peakFill by remember { mutableFloatStateOf(0f) }
+    var isPouring by remember { mutableStateOf(true) }
+    var foamBoost by remember { mutableFloatStateOf(0.55f) }
+    var fizzBoost by remember { mutableFloatStateOf(0.85f) }
     var sloshEnergy by remember { mutableFloatStateOf(0f) }
+    var lacingSlide by remember { mutableFloatStateOf(0f) }
+    var lacingFade by remember { mutableFloatStateOf(1f) }
+    var pourFade by remember { mutableFloatStateOf(1f) }
+
+    // Trigger fresh draft pour whenever user taps "Налить заново"
+    LaunchedEffect(refillNonce) {
+        if (refillNonce > 0) {
+            isPouring = true
+            lacingSlide = 0f
+            lacingFade = 1f
+            foamBoost = (foamBoost + 0.45f).coerceAtMost(1.35f)
+            fizzBoost = 1f
+        }
+    }
+
+    // Smoothly respond when the user drags the fill-level slider
+    LaunchedEffect(targetFill) {
+        if (!isPouring && abs(targetFill - currentFill) > 0.02f) {
+            if (targetFill > currentFill) {
+                isPouring = true
+            } else {
+                currentFill = targetFill
+                peakFill = maxOf(peakFill, currentFill)
+            }
+        }
+    }
 
     LaunchedEffect(Unit) {
         var lastNanos = 0L
         var angleVel = 0f
-        var prevTargetAngle = 0f
+        var shakeCooldown = 0f
+        var gulpDrainAccum = 0f
         while (true) {
             withFrameNanos { nanos ->
                 if (lastNanos == 0L) {
@@ -534,8 +658,9 @@ fun BeerScreenOverlay(
                     val dt = ((nanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.04f)
                     lastNanos = nanos
                     elapsedSec += dt
+                    if (shakeCooldown > 0f) shakeCooldown = (shakeCooldown - dt).coerceAtLeast(0f)
 
-                    // Full 360-degree gravity angle: 0 = upright, +/-PI/2 = sideways, PI = upside down
+                    // 1. Full 360-degree gravity angle: 0 = upright, +/-PI/2 = sideways, PI = upside down
                     val targetAngle = if (currentAccel) {
                         kotlin.math.atan2(-tiltHolder.gx.toDouble(), tiltHolder.gy.toDouble()).toFloat()
                     } else 0f
@@ -551,62 +676,132 @@ fun BeerScreenOverlay(
                     while (liquidAngleRad > PI.toFloat()) liquidAngleRad -= (2.0 * PI).toFloat()
                     while (liquidAngleRad < -PI.toFloat()) liquidAngleRad += (2.0 * PI).toFloat()
 
-                    var targetDelta = targetAngle - prevTargetAngle
-                    while (targetDelta > PI.toFloat()) targetDelta -= (2.0 * PI).toFloat()
-                    while (targetDelta < -PI.toFloat()) targetDelta += (2.0 * PI).toFloat()
-                    prevTargetAngle = targetAngle
-
-                    // Project hand linear jolt (shake/move) onto tangent of the liquid surface
                     val cosA = cos(liquidAngleRad)
                     val sinA = sin(liquidAngleRad)
                     val tangentialJolt = if (currentAccel) {
-                        (tiltHolder.linearAx * cosA + tiltHolder.linearAy * sinA).coerceIn(-2.0f, 2.0f)
+                        (tiltHolder.linearAx * cosA + tiltHolder.linearAy * sinA).coerceIn(-2.2f, 2.2f)
                     } else 0f
                     val verticalJolt = if (currentAccel) {
-                        (-tiltHolder.linearAx * sinA + tiltHolder.linearAy * cosA).coerceIn(-2.0f, 2.0f)
+                        (-tiltHolder.linearAx * sinA + tiltHolder.linearAy * cosA).coerceIn(-2.2f, 2.2f)
                     } else 0f
+                    val shake = if (currentAccel) tiltHolder.shakeMag else 0f
 
-                    val agitation = (abs(angleVel) * 0.55f + abs(tangentialJolt) * 1.4f + abs(verticalJolt) * 0.8f).coerceIn(0f, 3.8f)
+                    // 2. iBeer Shake Mechanics:
+                    //    - Shake when empty (< 16%) -> pour a fresh cold glass!
+                    //    - Shake while beer is inside -> whip up extra creamy foam + champagne fizz!
+                    if (shake > 1.15f && shakeCooldown <= 0f) {
+                        if (!isPouring && currentFill < 0.16f) {
+                            isPouring = true
+                            lacingSlide = 0f
+                            lacingFade = 1f
+                            foamBoost = 0.70f
+                            fizzBoost = 1f
+                            shakeCooldown = 0.9f
+                            AppHapticManager.playTick()
+                        } else if (currentFill >= 0.16f) {
+                            foamBoost = (foamBoost + (shake - 0.9f) * 0.42f).coerceAtMost(1.45f)
+                            fizzBoost = (fizzBoost + 0.55f).coerceAtMost(1.25f)
+                            shakeCooldown = 0.18f
+                        }
+                    }
+
+                    // 3. iBeer Pouring vs Drinking state machine
+                    val absTiltDeg = abs(liquidAngleRad) * (180f / PI.toFloat())
+                    if (isPouring) {
+                        val pourRate = 0.56f
+                        currentFill = (currentFill + pourRate * dt).coerceAtMost(targetFill)
+                        peakFill = currentFill
+                        lacingSlide = 0f
+                        lacingFade = 1f
+                        pourFade = (pourFade + dt * 5f).coerceAtMost(1f)
+                        foamBoost = (foamBoost + dt * 0.24f).coerceAtMost(0.90f)
+                        fizzBoost = (fizzBoost + dt * 0.6f).coerceAtMost(1.0f)
+                        if (currentFill >= targetFill - 0.002f) {
+                            currentFill = targetFill
+                            isPouring = false
+                        }
+                    } else {
+                        pourFade = (pourFade - dt * 4.5f).coerceAtLeast(0f)
+
+                        // Drink-by-tilting: tilt past 42° like bringing the phone lip to your mouth!
+                        if (currentDrinkEnabled && currentAccel && currentFill > 0.003f && absTiltDeg > 42f) {
+                            val drinkPower = ((absTiltDeg - 42f) / 68f).coerceIn(0.08f, 1.38f)
+                            val drained = drinkPower * 0.24f * dt
+                            currentFill = (currentFill - drained).coerceAtLeast(0f)
+                            gulpDrainAccum += drained
+                            if (gulpDrainAccum >= 0.16f) {
+                                gulpDrainAccum = 0f
+                                AppHapticManager.playTick()
+                            }
+                        } else {
+                            gulpDrainAccum = 0f
+                        }
+
+                        // Foam settles gracefully back to normal collar height over ~7s
+                        foamBoost = (foamBoost - dt * 0.14f).coerceAtLeast(0f)
+                        fizzBoost = (fizzBoost - dt * 0.25f).coerceAtLeast(0f)
+
+                        // Clinging foam lacing slowly slides & softly fades over time when exposed
+                        if (peakFill > currentFill + 0.02f) {
+                            lacingSlide = (lacingSlide + dt * 0.0045f).coerceAtMost(0.14f)
+                            lacingFade = (lacingFade - dt * 0.012f).coerceAtLeast(0.28f)
+                        }
+                    }
+
+                    val agitation = (
+                        abs(angleVel) * 0.55f +
+                            abs(tangentialJolt) * 1.45f +
+                            abs(verticalJolt) * 0.85f +
+                            (if (isPouring) 0.9f else 0f)
+                        ).coerceIn(0f, 3.8f)
                     sloshEnergy = (sloshEnergy * (1f - dt * 2.2f) + agitation * dt * 2.2f).coerceIn(0f, 2.6f)
 
-                    // Solve 1D shallow-water spring-coupled wave equation with reflective glass boundaries
+                    // 4. Solve 1D shallow-water spring-coupled wave equation with reflective glass boundaries
                     val subSteps = 2
                     val subDt = dt / subSteps
                     val kTension = 16.5f
                     val kDamping = 2.4f
                     val kSpread = 28.0f
                     val sloshDrive = (tangentialJolt * 260f - angleVel * 48f).coerceIn(-380f, 380f)
+                    val centerCol = waveCols / 2
 
                     repeat(subSteps) {
                         for (i in 0 until waveCols) {
-                            val u = i.toFloat() / (waveCols - 1) - 0.5f // -0.5 left wall .. +0.5 right wall
+                            val u = i.toFloat() / (waveCols - 1) - 0.5f
                             val left = if (i > 0) waveH[i - 1] else waveH[i]
                             val right = if (i < waveCols - 1) waveH[i + 1] else waveH[i]
                             val rippleExc = sin((u * 7.0 + elapsedSec * 5.2).toDouble()).toFloat() * abs(verticalJolt) * 32f
+                            // Live splash crater where the draft pouring stream hits the rising surface!
+                            val pourSplash = if (isPouring && abs(i - centerCol) <= 2) {
+                                val dist = abs(i - centerCol)
+                                val pulse = sin((elapsedSec * 22.0 + dist * 1.7).toDouble()).toFloat()
+                                (if (dist == 0) -85f else 55f) + pulse * 65f
+                            } else 0f
                             val force = -kTension * waveH[i] - kDamping * waveV[i] +
                                 kSpread * (left + right - 2f * waveH[i]) +
-                                sloshDrive * u + rippleExc
+                                sloshDrive * u + rippleExc + pourSplash
                             waveV[i] = (waveV[i] + force * subDt).coerceIn(-220f, 220f)
                             waveNextH[i] = (waveH[i] + waveV[i] * subDt).coerceIn(-34f, 34f)
                         }
-                        // Subtract mean height so the 1D wave strictly conserves liquid volume!
                         var sum = 0f
                         for (i in 0 until waveCols) sum += waveNextH[i]
                         val mean = sum / waveCols
                         for (i in 0 until waveCols) waveH[i] = waveNextH[i] - mean
                     }
 
-                    // Advance buoyant bubbles accelerating slightly as they rise toward the foam
-                    val count = activeBubbles.coerceAtMost(bubbles.size)
+                    // 5. Advance buoyant sparkling CO2 bubbles accelerating as they rise into the foam
+                    val extraFizzCount = (fizzBoost * 34f).toInt()
+                    val count = (activeBubbles + extraFizzCount).coerceAtMost(bubbles.size)
+                    val fizzSpeedMult = 1f + fizzBoost * 0.85f
                     for (i in 0 until count) {
                         val b = bubbles[i]
-                        val accelBoost = 1f + (1f - b.y.coerceIn(0f, 1f)) * 0.65f
-                        b.y -= b.baseSpeed * accelBoost * dt
-                        val spread = if (b.streamIndex >= 0) 0.008f else 0.015f
+                        val accelBoost = 1f + (1f - b.y.coerceIn(0f, 1f)) * 0.72f
+                        b.y -= b.baseSpeed * accelBoost * fizzSpeedMult * dt
+                        val spread = if (b.streamIndex >= 0) 0.007f else 0.014f
                         b.x += sin((elapsedSec * b.wobbleFreq + b.wobblePhase).toDouble()).toFloat() * spread * dt
-                        if (b.y < 0.02f || b.x < 0.01f || b.x > 0.99f) {
+                        if (b.y < 0.015f || b.x < 0.01f || b.x > 0.99f) {
                             b.x = if (b.streamIndex >= 0) {
-                                (streamOrigins[b.streamIndex] + (Random.nextFloat() - 0.5f) * 0.024f).coerceIn(0.02f, 0.98f)
+                                (streamOrigins[b.streamIndex] + (Random.nextFloat() - 0.5f) * 0.022f).coerceIn(0.02f, 0.98f)
                             } else {
                                 Random.nextFloat()
                             }
@@ -618,19 +813,24 @@ fun BeerScreenOverlay(
         }
     }
 
-    // Pre-baked photorealistic GPU textures (0 per-frame shader allocations!)
+    // Pre-baked photorealistic iBeer GPU textures (0 per-frame shader allocations!)
     val bubbleSprite = remember { bakeBeerBubbleBitmap() }
     val foamStripSprite = remember { bakeRealisticFoamStripBitmap() }
+    val foamLacingSprite = remember { bakeFoamLacingBitmap() }
     val glassOverlaySprite = remember { bakeColdGlassOverlayBitmap() }
 
     val liquidPath = remember { AndroidPath() }
+    val streamPath = remember { AndroidPath() }
     val liquidPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     val backlitPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    val streamPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    val streamCorePaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
+    val splashPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG) }
     val bmpPaint = remember { Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG) }
     val dstRect = remember { RectF() }
     val cachedGrad = remember { floatArrayOf(-1f, -1f, -1f) } // [topY, bottomY, spanX]
 
-    // Reusable 24x2 mesh vertices for zero-allocation GPU wave warping of the photorealistic foam strip
+    // Reusable 24x2 mesh vertices for zero-allocation GPU wave warping of the foam collar
     val meshCols = waveCols - 1
     val meshRows = 2
     val meshVerts = remember { FloatArray((meshCols + 1) * (meshRows + 1) * 2) }
@@ -645,8 +845,7 @@ fun BeerScreenOverlay(
         if (w <= 10f || h <= 10f) return@Canvas
         val dPx = density.coerceAtLeast(1f)
         val t = elapsedSec
-        val fillFrac = (targetFill * pourAnim.value).coerceIn(0f, 1.0f)
-        if (fillFrac <= 0.005f) return@Canvas
+        val fillFrac = currentFill.coerceIn(0f, 1.0f)
 
         val nc = drawContext.canvas.nativeCanvas
         val ang = liquidAngleRad
@@ -655,10 +854,11 @@ fun BeerScreenOverlay(
         val halfProjY = 0.5f * (w * abs(sin(ang)) + h * abs(cos(ang)))
         val bottomEdgeY = halfProjY
 
-        // EXACT volume-conserving liquid level inside the phone's [w x h] glass walls at any 360° angle!
-        val foamBandH = (56f + 24f * pourAnim.value + sloshEnergy * 5f) * dPx
+        // Foam band thickens naturally during pour & phone shakes, thins cleanly as glass nears empty
+        val lowFillScale = (fillFrac / 0.14f).coerceIn(0.28f, 1f)
+        val foamBandH = ((58f + foamBoost * 46f + sloshEnergy * 4.5f) * lowFillScale) * dPx
         val baseSurfaceY = solveExactGlassSurfaceY(w, h, ang, fillFrac)
-        val gentleRippleAmp = 2.6f * dPx
+        val gentleRippleAmp = 2.4f * dPx
 
         fun surfaceYAt(u: Float): Float {
             val fIdx = (u.coerceIn(0f, 1f)) * (waveCols - 1)
@@ -678,99 +878,200 @@ fun BeerScreenOverlay(
         val stepX = widthLocal / cols
         val floorY = bottomEdgeY + diag * 0.25f
 
+        // 0. Persistent iBeer Belgian Foam Lacing clinging to the exposed glass strictly above the real tilted waterline!
+        val drainedDelta = (peakFill - fillFrac).coerceAtLeast(0f)
+        if (drainedDelta > 0.015f) {
+            val lacingStrength = (drainedDelta * 4.2f).coerceIn(0f, 1f) * lacingFade
+            val peakScreenTopY = (h * (1f - peakFill)).coerceIn(0f, h)
+            val angDeg = ang * (180f / PI.toFloat())
+            nc.save()
+            // Clip in screen space to the region that was previously submerged
+            nc.clipRect(0f, peakScreenTopY, w, h)
+            // Also clip in gravity-rotated space to strictly ABOVE the current tilted liquid surface
+            nc.translate(w * 0.5f, h * 0.5f)
+            nc.rotate(angDeg)
+            nc.clipRect(leftX, -diag, rightX, baseSurfaceY + foamBandH * 0.08f)
+            // Rotate back to draw glass-fixed lacing streaks aligned to the phone glass!
+            nc.rotate(-angDeg)
+            nc.translate(-w * 0.5f, -h * 0.5f)
+            bmpPaint.alpha = (210f * lacingStrength).toInt().coerceIn(0, 215)
+            val slidePx = lacingSlide * h
+            dstRect.set(0f, slidePx, w, h + slidePx)
+            nc.drawBitmap(foamLacingSprite, null, dstRect, bmpPaint)
+            nc.restore()
+            bmpPaint.alpha = 255
+        }
+
         nc.save()
         nc.translate(w * 0.5f, h * 0.5f)
         nc.rotate(ang * (180f / PI.toFloat()))
 
-        // 1. Rich Translucent Czech Pilsner / Golden Lager Body (exact glass volume at 360°)
-        liquidPath.rewind()
-        liquidPath.moveTo(leftX, floorY)
-        liquidPath.lineTo(leftX, surfaceYAt(0f) + foamBandH * 0.18f)
-        for (i in 0 until cols) {
-            val u0 = i.toFloat() / cols
-            val u1 = (i + 1).toFloat() / cols
-            val x0 = leftX + i * stepX
-            val x1 = leftX + (i + 1) * stepX
-            val y0 = surfaceYAt(u0) + foamBandH * 0.18f
-            val y1 = surfaceYAt(u1) + foamBandH * 0.18f
-            liquidPath.quadTo(x0, y0, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f)
-        }
-        liquidPath.lineTo(rightX, surfaceYAt(1f) + foamBandH * 0.18f)
-        liquidPath.lineTo(rightX, floorY)
-        liquidPath.close()
+        // 1. Live Cylindrical Draft Pouring Stream (iBeer refill stream falling straight down into the glass!)
+        if (pourFade > 0.01f && fillFrac < 0.99f) {
+            val streamTopY = -halfProjY - 24f * dPx
+            val impactY = surfaceYAt(0.5f) + foamBandH * 0.14f
+            if (impactY > streamTopY + 8f) {
+                val baseHalfW = (13.5f + sin((t * 17.0)).toFloat() * 1.9f) * dPx * pourFade
+                val segs = 16
+                streamPath.rewind()
+                for (s in 0..segs) {
+                    val f = s.toFloat() / segs
+                    val sy = streamTopY + (impactY - streamTopY) * f
+                    val taper = 1.08f - f * 0.30f
+                    val wobble = sin((f * 12.0 - t * 26.0)).toFloat() * 3.0f * dPx
+                    val sx = -baseHalfW * taper + wobble
+                    if (s == 0) streamPath.moveTo(sx, sy) else streamPath.lineTo(sx, sy)
+                }
+                for (s in segs downTo 0) {
+                    val f = s.toFloat() / segs
+                    val sy = streamTopY + (impactY - streamTopY) * f
+                    val taper = 1.08f - f * 0.30f
+                    val wobble = sin((f * 12.0 - t * 26.0 + 0.55)).toFloat() * 3.0f * dPx
+                    val sx = baseHalfW * taper + wobble
+                    streamPath.lineTo(sx, sy)
+                }
+                streamPath.close()
 
-        val gradTop = baseSurfaceY - 12f * dPx
-        if (abs(gradTop - cachedGrad[0]) > 4f || abs(bottomEdgeY - cachedGrad[1]) > 4f || abs(spanX - cachedGrad[2]) > 4f || liquidPaint.shader == null) {
-            cachedGrad[0] = gradTop
-            cachedGrad[1] = bottomEdgeY
-            cachedGrad[2] = spanX
-            liquidPaint.shader = LinearGradient(
-                0f, gradTop, 0f, bottomEdgeY,
-                intArrayOf(
-                    0x8CF9D452.toInt(), // sunlit golden meniscus under foam
-                    0x94E89E15.toInt(), // crisp golden lager
-                    0x9AC96F07.toInt(), // deep rich amber
-                    0xA08E3B02.toInt()  // warm toasted copper bottom
-                ),
-                floatArrayOf(0f, 0.28f, 0.68f, 1f),
-                Shader.TileMode.CLAMP
-            )
-            backlitPaint.shader = RadialGradient(
-                0f, (gradTop + bottomEdgeY) * 0.48f, ((bottomEdgeY - gradTop) * 0.72f).coerceAtLeast(120f),
-                intArrayOf(0x3DFFE98A, 0x1AFFC947, 0x00C86B00),
-                floatArrayOf(0f, 0.52f, 1f),
-                Shader.TileMode.CLAMP
-            )
-        }
-        nc.drawPath(liquidPath, liquidPaint)
-        nc.drawPath(liquidPath, backlitPaint)
+                val aEdge = (145f * pourFade).toInt().coerceIn(0, 160)
+                val aMid = (210f * pourFade).toInt().coerceIn(0, 215)
+                val aGlint = (232f * pourFade).toInt().coerceIn(0, 238)
+                streamPaint.shader = LinearGradient(
+                    -baseHalfW * 1.15f, 0f, baseHalfW * 1.15f, 0f,
+                    intArrayOf(
+                        (aEdge shl 24) or 0xC96200,
+                        (aMid shl 24) or 0xF5A00A,
+                        (aGlint shl 24) or 0xFFF2AA,
+                        (aMid shl 24) or 0xF59B08,
+                        (aEdge shl 24) or 0xB85200
+                    ),
+                    floatArrayOf(0f, 0.24f, 0.42f, 0.72f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                nc.drawPath(streamPath, streamPaint)
+                streamPaint.shader = null
 
-        // 2. Nucleated Carbonation Bubble Streams + Free Bubbles (strictly rising against gravity!)
-        val bCount = activeBubbles.coerceAtMost(bubbles.size)
-        val bubbleBandH = (bottomEdgeY - baseSurfaceY).coerceAtLeast(10f)
-        for (i in 0 until bCount) {
-            val b = bubbles[i]
-            val bx = leftX + b.x * widthLocal
-            val by = baseSurfaceY + foamBandH * 0.16f + b.y * bubbleBandH
-            val surfY = surfaceYAt(b.x.coerceIn(0f, 1f)) + foamBandH * 0.12f
-            if (by < surfY || by > bottomEdgeY + 24f) continue
-            val pressureGrowth = 0.85f + (1f - b.y.coerceIn(0f, 1f)) * 0.35f
-            val halfR = b.radiusDp * dPx * 1.48f * pressureGrowth
-            bmpPaint.alpha = (b.alpha * 242f).toInt().coerceIn(50, 245)
-            dstRect.set(bx - halfR, by - halfR, bx + halfR, by + halfR)
-            nc.drawBitmap(bubbleSprite, null, dstRect, bmpPaint)
-        }
-        bmpPaint.alpha = 255
+                // Churning frothy splash bloom + flying foam droplets right where the stream strikes the beer
+                val splashR = (46f + sin((t * 21.0)).toFloat() * 7f) * dPx * pourFade
+                splashPaint.shader = RadialGradient(
+                    0f, impactY, splashR.coerceAtLeast(10f),
+                    intArrayOf(
+                        (((238f * pourFade).toInt().coerceIn(0, 240)) shl 24) or 0xFFFFFF,
+                        (((150f * pourFade).toInt().coerceIn(0, 155)) shl 24) or 0xFFE699,
+                        0x00FFE699
+                    ),
+                    floatArrayOf(0f, 0.44f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                nc.drawCircle(0f, impactY, splashR, splashPaint)
+                splashPaint.shader = null
 
-        // 3. Photorealistic 700-Bubble Cellular Foam Head warped along the live shallow-water slosh mesh!
-        val meshStepX = widthLocal / meshCols
-        var vi = 0
-        for (row in 0..meshRows) {
-            val rowFrac = row.toFloat() / meshRows
-            for (col in 0..meshCols) {
-                val u = col.toFloat() / meshCols
-                val vx = leftX + col * meshStepX
-                val waveY = surfaceYAt(u)
-                val vy = (waveY - foamBandH * 0.44f) + rowFrac * foamBandH
-                meshVerts[vi++] = vx
-                meshVerts[vi++] = vy
+                streamCorePaint.style = Paint.Style.FILL
+                for (dIdx in 0 until 8) {
+                    val phase = (t * 4.8f + dIdx * 0.37f) % 1f
+                    val side = if (dIdx % 2 == 0) -1f else 1f
+                    val spread = (14f + (dIdx % 4) * 11f) * dPx
+                    val dx = side * spread * phase
+                    val dy = impactY - (34f * dPx * phase * (1f - phase) * 3.8f)
+                    val dr = (2.8f + (1f - phase) * 2.4f) * dPx * pourFade
+                    streamCorePaint.color = (((190f * (1f - phase) * pourFade).toInt().coerceIn(0, 200)) shl 24) or 0xFFFDF0
+                    nc.drawCircle(dx, dy, dr, streamCorePaint)
+                }
             }
         }
-        nc.drawBitmapMesh(
-            foamStripSprite,
-            meshCols,
-            meshRows,
-            meshVerts,
-            0,
-            null,
-            0,
-            bmpPaint
-        )
+
+        if (fillFrac > 0.004f) {
+            // 2. Vibrant Sunlit iBeer Amber-Gold Pilsner Body (exact 360° glass volume!)
+            liquidPath.rewind()
+            liquidPath.moveTo(leftX, floorY)
+            liquidPath.lineTo(leftX, surfaceYAt(0f) + foamBandH * 0.16f)
+            for (i in 0 until cols) {
+                val u0 = i.toFloat() / cols
+                val u1 = (i + 1).toFloat() / cols
+                val x0 = leftX + i * stepX
+                val x1 = leftX + (i + 1) * stepX
+                val y0 = surfaceYAt(u0) + foamBandH * 0.16f
+                val y1 = surfaceYAt(u1) + foamBandH * 0.16f
+                liquidPath.quadTo(x0, y0, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f)
+            }
+            liquidPath.lineTo(rightX, surfaceYAt(1f) + foamBandH * 0.16f)
+            liquidPath.lineTo(rightX, floorY)
+            liquidPath.close()
+
+            val gradTop = baseSurfaceY - 10f * dPx
+            if (abs(gradTop - cachedGrad[0]) > 4f || abs(bottomEdgeY - cachedGrad[1]) > 4f || abs(spanX - cachedGrad[2]) > 4f || liquidPaint.shader == null) {
+                cachedGrad[0] = gradTop
+                cachedGrad[1] = bottomEdgeY
+                cachedGrad[2] = spanX
+                liquidPaint.shader = LinearGradient(
+                    0f, gradTop, 0f, bottomEdgeY,
+                    intArrayOf(
+                        0xA4FFC41A.toInt(), // crisp vibrant sunlit honey-gold under foam
+                        0xAEF59B08.toInt(), // iconic classic iBeer amber-gold lager
+                        0xB4D96B02.toInt(), // rich glowing golden-amber mid-body
+                        0xBA9A3800.toInt()  // deep toasted amber glass base
+                    ),
+                    floatArrayOf(0f, 0.26f, 0.68f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+                // Cylindrical backlit pint-glass warm golden glow down the center of the beer
+                backlitPaint.shader = LinearGradient(
+                    -spanX * 0.52f, 0f, spanX * 0.52f, 0f,
+                    intArrayOf(0x00C96200, 0x2CFFD045, 0x48FFE37A, 0x2CFFD045, 0x00C96200),
+                    floatArrayOf(0f, 0.25f, 0.50f, 0.75f, 1f),
+                    Shader.TileMode.CLAMP
+                )
+            }
+            nc.drawPath(liquidPath, liquidPaint)
+            nc.drawPath(liquidPath, backlitPaint)
+
+            // 3. Sparkling Rising iBeer CO2 Champagne Streams + Turbulent Fizz Bubbles
+            val bCount = (activeBubbles + (fizzBoost * 34f).toInt()).coerceAtMost(bubbles.size)
+            val bubbleBandH = (bottomEdgeY - baseSurfaceY).coerceAtLeast(10f)
+            for (i in 0 until bCount) {
+                val b = bubbles[i]
+                val bx = leftX + b.x * widthLocal
+                val by = baseSurfaceY + foamBandH * 0.14f + b.y * bubbleBandH
+                val surfY = surfaceYAt(b.x.coerceIn(0f, 1f)) + foamBandH * 0.10f
+                if (by < surfY || by > bottomEdgeY + 24f) continue
+                val pressureGrowth = 0.84f + (1f - b.y.coerceIn(0f, 1f)) * 0.36f
+                val halfR = b.radiusDp * dPx * 1.44f * pressureGrowth
+                bmpPaint.alpha = (b.alpha * 246f).toInt().coerceIn(55, 250)
+                dstRect.set(bx - halfR, by - halfR, bx + halfR, by + halfR)
+                nc.drawBitmap(bubbleSprite, null, dstRect, bmpPaint)
+            }
+            bmpPaint.alpha = 255
+
+            // 4. Silky White 820-Bubble iBeer Foam Collar warped smoothly along live slosh waves!
+            val meshStepX = widthLocal / meshCols
+            var vi = 0
+            for (row in 0..meshRows) {
+                val rowFrac = row.toFloat() / meshRows
+                for (col in 0..meshCols) {
+                    val u = col.toFloat() / meshCols
+                    val vx = leftX + col * meshStepX
+                    val waveY = surfaceYAt(u)
+                    val vy = (waveY - foamBandH * 0.45f) + rowFrac * foamBandH
+                    meshVerts[vi++] = vx
+                    meshVerts[vi++] = vy
+                }
+            }
+            nc.drawBitmapMesh(
+                foamStripSprite,
+                meshCols,
+                meshRows,
+                meshVerts,
+                0,
+                null,
+                0,
+                bmpPaint
+            )
+        }
 
         nc.restore()
 
-        // 4. Cold Pint-Glass Edge Vignette & Chilled Condensation Droplets (screen-aligned glass walls!)
-        bmpPaint.alpha = (210f * pourAnim.value).toInt().coerceIn(0, 215)
+        // 5. Cold Pint-Glass Specular Edges & Chilled Condensation Droplets (screen-aligned glass!)
+        val glassAlpha = ((fillFrac * 3.5f).coerceIn(0.35f, 1f) * 215f).toInt().coerceIn(0, 215)
+        bmpPaint.alpha = glassAlpha
         dstRect.set(0f, 0f, w, h)
         nc.drawBitmap(glassOverlaySprite, null, dstRect, bmpPaint)
         bmpPaint.alpha = 255

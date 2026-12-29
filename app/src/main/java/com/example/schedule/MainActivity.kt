@@ -1727,6 +1727,8 @@ fun MinimalistApp() {
     var beerFillLevel by remember { mutableStateOf(sharedPreferences.getFloat("beer_fill_level", 0.78f)) }
     var beerBubbles by remember { mutableStateOf(sharedPreferences.getFloat("beer_bubbles", 65f)) }
     var beerAccel by remember { mutableStateOf(sharedPreferences.getBoolean("beer_accel", true)) }
+    var beerDrinkEnabled by remember { mutableStateOf(sharedPreferences.getBoolean("beer_drink_enabled", true)) }
+    var beerRefillNonce by remember { mutableIntStateOf(sharedPreferences.getInt("beer_refill_nonce", 0)) }
     var driedFishEnabled by remember { mutableStateOf(sharedPreferences.getBoolean("dried_fish_enabled", false)) }
     var driedFishSize by remember { mutableStateOf(sharedPreferences.getFloat("dried_fish_size", 1.0f)) }
 
@@ -1769,6 +1771,8 @@ fun MinimalistApp() {
                 "beer_fill_level" -> beerFillLevel = sp.getFloat("beer_fill_level", 0.78f)
                 "beer_bubbles" -> beerBubbles = sp.getFloat("beer_bubbles", 65f)
                 "beer_accel" -> beerAccel = sp.getBoolean("beer_accel", true)
+                "beer_drink_enabled" -> beerDrinkEnabled = sp.getBoolean("beer_drink_enabled", true)
+                "beer_refill_nonce" -> beerRefillNonce = sp.getInt("beer_refill_nonce", 0)
                 "dried_fish_enabled" -> driedFishEnabled = sp.getBoolean("dried_fish_enabled", false)
                 "dried_fish_size" -> driedFishSize = sp.getFloat("dried_fish_size", 1.0f)
             }
@@ -2323,6 +2327,8 @@ fun MinimalistApp() {
                 fillLevel = beerFillLevel,
                 bubbleCount = beerBubbles.toInt(),
                 accelerometerEnabled = beerAccel,
+                drinkEnabled = beerDrinkEnabled,
+                refillNonce = beerRefillNonce,
                 modifier = Modifier.fillMaxSize().zIndex(198f)
             )
         }
