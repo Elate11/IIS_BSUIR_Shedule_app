@@ -118,6 +118,8 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.shrinkVertically
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.lazy.items
 import androidx.compose.ui.text.style.TextAlign
@@ -3216,13 +3218,15 @@ fun ColorWheel(modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modi
 
 @Composable
 fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTextSecondary: Color, isDarkTheme: Boolean, onLoginSuccess: (String, String) -> Unit) {
-    val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
-
     var gradebookNumber by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var isLoading by remember { mutableStateOf(false) }
     var errorMessage by remember { mutableStateOf<String?>(null) }
     var passwordVisible by remember { mutableStateOf(false) }
+    var loginFocused by remember { mutableStateOf(false) }
+    var passwordFocused by remember { mutableStateOf(false) }
+    val passwordFocusRequester = remember { androidx.compose.ui.focus.FocusRequester() }
+    val focusManager = androidx.compose.ui.platform.LocalFocusManager.current
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
     val view = androidx.compose.ui.platform.LocalView.current
@@ -3241,202 +3245,591 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
             }
         }
     }
+
+    val submitLogin: () -> Unit = submit@{
+        if (isLoading) return@submit
+        focusManager.clearFocus()
+        AppHapticManager.playClick()
+        val prefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
+        if (gradebookNumber.isBlank() || password.isBlank()) {
+            errorMessage = "Введите номер зачётки и пароль"
+            return@submit
+        }
+        isLoading = true
+        errorMessage = null
+        scope.launch(Dispatchers.IO) {
+            try {
+                NetworkClient.init(context)
+                val loginJson = org.json.JSONObject()
+                loginJson.put("username", gradebookNumber.trim())
+                loginJson.put("password", password)
+                val body = loginJson.toString().toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull())
+                val request = Request.Builder()
+                    .url("https://iis.bsuir.by/api/v1/auth/login")
+                    .addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
+                    .addHeader("Accept", "application/json, text/plain, */*")
+                    .post(body)
+                    .build()
+                NetworkClient.client.newCall(request).execute().use { response ->
+                    val responseBody = response.body?.string()
+                    withContext(Dispatchers.Main) {
+                        isLoading = false
+                        if (response.isSuccessful) {
+                            var extractedToken = ""
+                            if (responseBody != null) {
+                                try {
+                                    val json = org.json.JSONObject(responseBody)
+                                    val lgGroup = json.optString("group", "").ifBlank {
+                                        json.optJSONObject("studentGroup")?.optString("name", "") ?: ""
+                                    }
+                                    prefs.edit().apply {
+                                        putString("login_fio", json.optString("fio"))
+                                        if (lgGroup.isNotBlank()) {
+                                            putString("login_group", lgGroup)
+                                            putString("selectedGroup", lgGroup)
+                                        }
+                                        putString("login_photo", json.optString("photoUrl"))
+                                    }.apply()
+                                } catch (_: Exception) {}
+                            }
+                            val cookies = response.headers("Set-Cookie")
+                            for (cookie in cookies) {
+                                if (cookie.contains("SESSION") || cookie.contains("JSESSIONID") || cookie.contains("jwt") || cookie.contains("token")) {
+                                    extractedToken = cookie.substringBefore(";")
+                                    break
+                                }
+                            }
+                            if (extractedToken.isEmpty()) extractedToken = responseBody ?: ""
+                            SecureAuthStorage.setSavedPassword(context, password)
+                            SecureAuthStorage.setAuthToken(context, extractedToken)
+                            prefs.edit()
+                                .remove("saved_password")
+                                .remove("auth_token")
+                                .putString("gradebook_number", gradebookNumber.trim())
+                                .apply()
+                            fetchAndStoreStudentProfile(context)
+                            onLoginSuccess(gradebookNumber.trim(), extractedToken)
+                        } else {
+                            when (response.code) {
+                                400, 401, 403, 404 -> errorMessage = "Неверный логин или пароль"
+                                500, 502, 503 -> errorMessage = "Ошибка сервера (${response.code})"
+                                else -> errorMessage = "Ошибка: ${response.code}"
+                            }
+                        }
+                    }
+                }
+            } catch (_: java.io.IOException) {
+                withContext(Dispatchers.Main) {
+                    isLoading = false
+                    errorMessage = "Отсутствует подключение к сети"
+                }
+            } catch (e: Exception) {
+                withContext(Dispatchers.Main) {
+                    isLoading = false
+                    errorMessage = "Ошибка: ${e.localizedMessage}"
+                }
+            }
+        }
+    }
+
+    val canvasBg = if (isDarkTheme) Color(0xFF000000) else Color(0xFFF5F5F7)
+    val cardBg = if (isDarkTheme) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
+    val glassCardBg = if (isDarkTheme) Color(0xBA1C1C1E) else Color(0xB8FFFFFF)
+    val elevatedBg = if (isDarkTheme) Color(0xFF2C2C2E) else Color(0xFFF5F5F7)
+    val hairlineBorder = if (isDarkTheme) Color(0x1FFFFFFF) else Color(0x14000000)
+    val headingColor = if (isDarkTheme) Color(0xFFF5F5F7) else Color(0xFF1D1D1F)
+    val secondaryColor = Color(0xFF86868B)
+    val systemBlue = if (isDarkTheme) Color(0xFF007AFF) else Color(0xFF0071E3)
+    val appleEase = remember { androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
+    val hazeState = remember { HazeState() }
+
+    val loginInputColors = LocalAppInputColors.current
+    val inputBg = if (loginInputColors.containerColor != Color.Unspecified) loginInputColors.containerColor else elevatedBg
+    val inputTextColor = if (loginInputColors.textColor != Color.Unspecified) loginInputColors.textColor else headingColor
+
+    val loginBorderColor by animateColorAsState(
+        targetValue = if (loginFocused) systemBlue else hairlineBorder,
+        animationSpec = tween(220, easing = appleEase),
+        label = "appleLoginBorder"
+    )
+    val passBorderColor by animateColorAsState(
+        targetValue = if (passwordFocused) systemBlue else hairlineBorder,
+        animationSpec = tween(220, easing = appleEase),
+        label = "applePassBorder"
+    )
     val scrollState = rememberScrollState()
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(if (isDarkTheme) AppleTokens.Tile1 else AppleTokens.Parchment)
-            .statusBarsPadding()
-            .navigationBarsPadding()
-            .imePadding()
+            .background(canvasBg)
     ) {
-        Column(
+        // Subtle monochrome top light source so frosted glass cards catch authentic Apple depth
+        Box(
             modifier = Modifier
                 .fillMaxSize()
-                .verticalScroll(scrollState)
-                .padding(horizontal = 28.dp, vertical = 32.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.Center
+                .haze(state = hazeState)
+                .drawBehind {
+                    drawRect(
+                        brush = androidx.compose.ui.graphics.Brush.radialGradient(
+                            colors = if (isDarkTheme) listOf(
+                                Color(0xFF1A2233).copy(alpha = 0.42f),
+                                Color(0xFF0B0E14).copy(alpha = 0.18f),
+                                Color.Transparent
+                            ) else listOf(
+                                Color(0xFF0071E3).copy(alpha = 0.08f),
+                                Color.Transparent
+                            ),
+                            center = Offset(size.width * 0.5f, size.height * 0.14f),
+                            radius = size.width * 0.85f
+                        )
+                    )
+                }
+        )
+
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .navigationBarsPadding()
+                .imePadding()
         ) {
-            Text(
-                "ИИС БГУИР",
-                style = AppleTypography.captionStrong(),
-                color = if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue,
-                letterSpacing = 1.sp
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                "Личный кабинет",
-                style = AppleTypography.displayLg(),
-                color = if (isDarkTheme) AppleTokens.BodyOnDark else AppleTokens.Ink,
-                textAlign = androidx.compose.ui.text.style.TextAlign.Center
-            )
-            Spacer(modifier = Modifier.height(36.dp))
+            val viewportHeight = maxHeight
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .verticalScroll(scrollState)
+                    .heightIn(min = viewportHeight)
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalAlignment = Alignment.CenterHorizontally
+                ) {
+                    Spacer(modifier = Modifier.height(34.dp))
 
-            val loginInputColors = LocalAppInputColors.current
-            val loginFieldBg = if (loginInputColors.containerColor != Color.Unspecified) loginInputColors.containerColor else if (isDarkTheme) AppleTokens.Tile2 else AppleTokens.CanvasWhite
-            val loginFieldText = if (loginInputColors.textColor != Color.Unspecified) loginInputColors.textColor else if (isDarkTheme) AppleTokens.BodyOnDark else AppleTokens.Ink
-
-            OutlinedTextField(
-                value = gradebookNumber,
-                onValueChange = { gradebookNumber = it },
-                label = { Text("Номер зачетки", style = AppleTypography.caption()) },
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                textStyle = AppleTypography.bodyStrong().copy(fontSize = 18.sp, color = loginFieldText),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = loginFieldText,
-                    unfocusedTextColor = loginFieldText,
-                    focusedBorderColor = if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue,
-                    unfocusedBorderColor = if (isDarkTheme) AppleTokens.HairlineDark else AppleTokens.HairlineLight,
-                    focusedContainerColor = loginFieldBg,
-                    unfocusedContainerColor = loginFieldBg,
-                    focusedLabelColor = if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue,
-                    unfocusedLabelColor = if (isDarkTheme) AppleTokens.InkSecondary else AppleTokens.InkMuted48
-                ),
-                singleLine = true,
-                shape = RoundedCornerShape(AppleTokens.RadiusLg)
-            )
-            Spacer(modifier = Modifier.height(14.dp))
-
-            OutlinedTextField(
-                value = password,
-                onValueChange = { password = it },
-                label = { Text("Пароль", style = AppleTypography.caption()) },
-                visualTransformation = if (passwordVisible) androidx.compose.ui.text.input.VisualTransformation.None else androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp),
-                trailingIcon = {
-                    val icon = if (passwordVisible) androidx.compose.material.icons.Icons.Outlined.Visibility else androidx.compose.material.icons.Icons.Outlined.VisibilityOff
-                    androidx.compose.material3.IconButton(onClick = {
-                        AppHapticManager.playClick()
-                        passwordVisible = !passwordVisible
-                    }) {
-                        androidx.compose.material3.Icon(icon, contentDescription = null, tint = if (isDarkTheme) AppleTokens.InkSecondary else AppleTokens.InkMuted48)
+                    // Squircle App Icon (Apple 22.37% corner ratio: 64dp -> 15dp)
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .clip(RoundedCornerShape(15.dp))
+                            .background(Color.White)
+                            .border(0.5.dp, hairlineBorder, RoundedCornerShape(15.dp)),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        androidx.compose.foundation.Image(
+                            painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_launcher_foreground),
+                            contentDescription = "ИИС БГУИР",
+                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .scale(1.38f)
+                        )
                     }
-                },
-                textStyle = AppleTypography.bodyStrong().copy(fontSize = 18.sp, color = loginFieldText),
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedTextColor = loginFieldText,
-                    unfocusedTextColor = loginFieldText,
-                    focusedBorderColor = if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue,
-                    unfocusedBorderColor = if (isDarkTheme) AppleTokens.HairlineDark else AppleTokens.HairlineLight,
-                    focusedContainerColor = loginFieldBg,
-                    unfocusedContainerColor = loginFieldBg,
-                    focusedLabelColor = if (isDarkTheme) AppleTokens.SkyLinkBlue else AppleTokens.ActionBlue,
-                    unfocusedLabelColor = if (isDarkTheme) AppleTokens.InkSecondary else AppleTokens.InkMuted48
-                ),
-                singleLine = true,
-                shape = RoundedCornerShape(AppleTokens.RadiusLg)
-            )
-            Spacer(modifier = Modifier.height(24.dp))
 
-            errorMessage?.let { errText ->
-                Text(errText, color = Color(0xFFFF453A), style = AppleTypography.caption(), textAlign = androidx.compose.ui.text.style.TextAlign.Center)
-                Spacer(modifier = Modifier.height(16.dp))
-            }
+                    Spacer(modifier = Modifier.height(22.dp))
 
-            AppleButtonPrimary(
-                text = if (isLoading) "Вход..." else "Войти",
-                onClick = {
-                    val prefs = context.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE)
-                    if (gradebookNumber.isBlank() || password.isBlank()) {
-                        errorMessage = "Пожалуйста, заполните все поля"
-                        return@AppleButtonPrimary
-                    }
-                    isLoading = true
-                    errorMessage = null
-                    scope.launch(Dispatchers.IO) {
-                        try {
-                            NetworkClient.init(context)
-                            val loginJson = org.json.JSONObject()
-                            loginJson.put("username", gradebookNumber.trim())
-                            loginJson.put("password", password)
-                            val body = loginJson.toString().toRequestBody("application/json; charset=utf-8".toMediaTypeOrNull())
-                            val request = Request.Builder()
-                                .url("https://iis.bsuir.by/api/v1/auth/login")
-                                .addHeader("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/122.0.0.0 Safari/537.36")
-                                .addHeader("Accept", "application/json, text/plain, */*")
-                                .post(body)
-                                .build()
-                            NetworkClient.client.newCall(request).execute().use { response ->
-                                val responseBody = response.body?.string()
-                                withContext(Dispatchers.Main) {
-                                    isLoading = false
-                                    if (response.isSuccessful) {
-                                        var extractedToken = ""
-                                        if (responseBody != null) {
-                                            try {
-                                                val json = org.json.JSONObject(responseBody)
-                                                val lgGroup = json.optString("group", "").ifBlank {
-                                                    json.optJSONObject("studentGroup")?.optString("name", "") ?: ""
-                                                }
-                                                prefs.edit().apply {
-                                                    putString("login_fio", json.optString("fio"))
-                                                    if (lgGroup.isNotBlank()) {
-                                                        putString("login_group", lgGroup)
-                                                        putString("selectedGroup", lgGroup)
-                                                    }
-                                                    putString("login_photo", json.optString("photoUrl"))
-                                                }.apply()
-                                            } catch (_: Exception) {}
-                                        }
-                                        val cookies = response.headers("Set-Cookie")
-                                        for (cookie in cookies) {
-                                            if (cookie.contains("SESSION") || cookie.contains("JSESSIONID") || cookie.contains("jwt") || cookie.contains("token")) {
-                                                extractedToken = cookie.substringBefore(";")
-                                                break
+                    Text(
+                        text = "ИИС БГУИР",
+                        fontSize = 36.sp,
+                        lineHeight = 40.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = (-1.05).sp,
+                        color = headingColor,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = "Вход в личный кабинет студента",
+                        fontSize = 16.sp,
+                        lineHeight = 23.sp,
+                        color = secondaryColor,
+                        textAlign = androidx.compose.ui.text.style.TextAlign.Center
+                    )
+
+                    Spacer(modifier = Modifier.height(32.dp))
+
+                    // Frosted Glass Main Sign-In Card (28dp outer squircle, 24dp internal whitespace)
+                    val cardShape = RoundedCornerShape(28.dp)
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(cardShape)
+                            .hazeChild(
+                                state = hazeState,
+                                shape = cardShape,
+                                style = HazeStyle(
+                                    tint = glassCardBg,
+                                    blurRadius = 20.dp
+                                )
+                            )
+                            .background(glassCardBg)
+                            .border(0.75.dp, hairlineBorder, cardShape)
+                            .padding(24.dp)
+                    ) {
+                        // Field 1: Gradebook Number (14dp concentric inner radius)
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 54.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(inputBg)
+                                .border(
+                                    width = if (loginFocused) 1.5.dp else 0.75.dp,
+                                    color = loginBorderColor,
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                androidx.compose.foundation.text.BasicTextField(
+                                    value = gradebookNumber,
+                                    onValueChange = {
+                                        gradebookNumber = it
+                                        if (errorMessage != null) errorMessage = null
+                                    },
+                                    singleLine = true,
+                                    textStyle = LocalTextStyle.current.copy(
+                                        fontSize = 16.sp,
+                                        lineHeight = 23.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        color = inputTextColor
+                                    ),
+                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(systemBlue),
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                                        imeAction = ImeAction.Next
+                                    ),
+                                    keyboardActions = KeyboardActions(
+                                        onNext = { passwordFocusRequester.requestFocus() }
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .onFocusChanged { loginFocused = it.isFocused },
+                                    decorationBox = { innerTextField ->
+                                        Box(contentAlignment = Alignment.CenterStart) {
+                                            if (gradebookNumber.isEmpty()) {
+                                                Text(
+                                                    text = "Номер зачётки",
+                                                    fontSize = 16.sp,
+                                                    lineHeight = 23.sp,
+                                                    color = secondaryColor
+                                                )
                                             }
+                                            innerTextField()
                                         }
-                                        if (extractedToken.isEmpty()) extractedToken = responseBody ?: ""
-                                        SecureAuthStorage.setSavedPassword(context, password)
-                                        SecureAuthStorage.setAuthToken(context, extractedToken)
-                                        prefs.edit()
-                                            .remove("saved_password")
-                                            .remove("auth_token")
-                                            .putString("gradebook_number", gradebookNumber.trim())
-                                            .apply()
-                                        fetchAndStoreStudentProfile(context)
-                                        onLoginSuccess(gradebookNumber.trim(), extractedToken)
-                                    } else {
-                                        when (response.code) {
-                                            400, 401, 403, 404 -> errorMessage = "Неверный логин или пароль"
-                                            500, 502, 503 -> errorMessage = "Ошибка сервера (${response.code})"
-                                            else -> errorMessage = "Ошибка: ${response.code}"
-                                        }
+                                    }
+                                )
+                                if (gradebookNumber.isNotEmpty()) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .clip(CircleShape)
+                                            .background(secondaryColor.copy(alpha = 0.25f))
+                                            .clickable {
+                                                AppHapticManager.playClick()
+                                                gradebookNumber = ""
+                                            },
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Outlined.Close,
+                                            contentDescription = "Очистить",
+                                            tint = headingColor,
+                                            modifier = Modifier.size(13.dp)
+                                        )
                                     }
                                 }
                             }
-                        } catch (_: java.io.IOException) {
-                            withContext(Dispatchers.Main) {
-                                isLoading = false
-                                errorMessage = "Отсутствует подключение к сети"
+                        }
+
+                        Spacer(modifier = Modifier.height(12.dp))
+
+                        // Field 2: Password
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 54.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(inputBg)
+                                .border(
+                                    width = if (passwordFocused) 1.5.dp else 0.75.dp,
+                                    color = passBorderColor,
+                                    shape = RoundedCornerShape(14.dp)
+                                )
+                                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                            contentAlignment = Alignment.CenterStart
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                androidx.compose.foundation.text.BasicTextField(
+                                    value = password,
+                                    onValueChange = {
+                                        password = it
+                                        if (errorMessage != null) errorMessage = null
+                                    },
+                                    singleLine = true,
+                                    visualTransformation = if (passwordVisible) androidx.compose.ui.text.input.VisualTransformation.None
+                                    else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                    textStyle = LocalTextStyle.current.copy(
+                                        fontSize = 16.sp,
+                                        lineHeight = 23.sp,
+                                        fontWeight = FontWeight.Normal,
+                                        color = inputTextColor
+                                    ),
+                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(systemBlue),
+                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+                                        imeAction = ImeAction.Done
+                                    ),
+                                    keyboardActions = KeyboardActions(
+                                        onDone = { submitLogin() }
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .focusRequester(passwordFocusRequester)
+                                        .onFocusChanged { passwordFocused = it.isFocused },
+                                    decorationBox = { innerTextField ->
+                                        Box(contentAlignment = Alignment.CenterStart) {
+                                            if (password.isEmpty()) {
+                                                Text(
+                                                    text = "Пароль",
+                                                    fontSize = 16.sp,
+                                                    lineHeight = 23.sp,
+                                                    color = secondaryColor
+                                                )
+                                            }
+                                            innerTextField()
+                                        }
+                                    }
+                                )
+                                IconButton(
+                                    onClick = {
+                                        AppHapticManager.playClick()
+                                        passwordVisible = !passwordVisible
+                                    },
+                                    modifier = Modifier.size(36.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = if (passwordVisible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
+                                        contentDescription = if (passwordVisible) "Скрыть пароль" else "Показать пароль",
+                                        tint = secondaryColor,
+                                        modifier = Modifier.size(19.dp)
+                                    )
+                                }
                             }
-                        } catch (e: Exception) {
-                            withContext(Dispatchers.Main) {
-                                isLoading = false
-                                errorMessage = "Ошибка: ${e.localizedMessage}"
+                        }
+
+                        // Animated Error State
+                        AnimatedVisibility(
+                            visible = errorMessage != null,
+                            enter = expandVertically(animationSpec = tween(220, easing = appleEase)) + androidx.compose.animation.fadeIn(tween(180)),
+                            exit = shrinkVertically(animationSpec = tween(180, easing = appleEase)) + androidx.compose.animation.fadeOut(tween(140))
+                        ) {
+                            Text(
+                                text = errorMessage.orEmpty(),
+                                fontSize = 13.5.sp,
+                                lineHeight = 19.sp,
+                                color = Color(0xFFFF453A),
+                                modifier = Modifier.padding(top = 12.dp, start = 4.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.height(20.dp))
+
+                        // Primary CTA Button — single Apple System Blue accent + spring scale(0.97f)
+                        val primaryInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                        val primaryPressed by primaryInteraction.collectIsPressedAsState()
+                        val primaryScale by animateFloatAsState(
+                            targetValue = if (primaryPressed && !isLoading) 0.97f else 1f,
+                            animationSpec = spring(stiffness = 550f, dampingRatio = 0.72f),
+                            label = "applePrimaryScale"
+                        )
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .scale(primaryScale)
+                                .heightIn(min = 52.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(if (isLoading) systemBlue.copy(alpha = 0.72f) else systemBlue)
+                                .clickable(
+                                    interactionSource = primaryInteraction,
+                                    indication = null,
+                                    enabled = !isLoading
+                                ) { submitLogin() }
+                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.Center
+                            ) {
+                                if (isLoading) {
+                                    CircularProgressIndicator(
+                                        modifier = Modifier.size(18.dp),
+                                        color = Color.White,
+                                        strokeWidth = 2.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                }
+                                Text(
+                                    text = if (isLoading) "Вход..." else "Войти",
+                                    fontSize = 17.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.White
+                                )
                             }
                         }
                     }
-                },
-                enabled = !isLoading,
-                isDarkTheme = isDarkTheme,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            )
 
-            Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
-            AppleButtonSecondaryPill(
-                text = "Продолжить без входа",
-                onClick = {
-                    onLoginSuccess("310101", "")
-                },
-                isDarkTheme = isDarkTheme,
-                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp)
-            )
+                    // Apple Bento Grid: Guest Mode + Device Privacy
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        val guestInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                        val guestPressed by guestInteraction.collectIsPressedAsState()
+                        val guestScale by animateFloatAsState(
+                            targetValue = if (guestPressed) 0.97f else 1f,
+                            animationSpec = spring(stiffness = 550f, dampingRatio = 0.72f),
+                            label = "bentoGuestScale"
+                        )
+                        val bentoShape = RoundedCornerShape(24.dp)
+
+                        // Bento Tile 1: Interactive Guest Mode
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .scale(guestScale)
+                                .clip(bentoShape)
+                                .background(cardBg)
+                                .border(0.75.dp, hairlineBorder, bentoShape)
+                                .clickable(
+                                    interactionSource = guestInteraction,
+                                    indication = null
+                                ) {
+                                    AppHapticManager.playClick()
+                                    onLoginSuccess("310101", "")
+                                }
+                                .padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.CalendarMonth,
+                                    contentDescription = null,
+                                    tint = systemBlue,
+                                    modifier = Modifier.size(26.dp)
+                                )
+                                Icon(
+                                    imageVector = Icons.Outlined.ChevronRight,
+                                    contentDescription = null,
+                                    tint = secondaryColor,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    text = "Без входа",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = (-0.2).sp,
+                                    color = headingColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Только расписание",
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp,
+                                    color = secondaryColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+
+                        // Bento Tile 2: Local Encryption
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(bentoShape)
+                                .background(cardBg)
+                                .border(0.75.dp, hairlineBorder, bentoShape)
+                                .padding(20.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Outlined.Lock,
+                                contentDescription = null,
+                                tint = headingColor,
+                                modifier = Modifier.size(26.dp)
+                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(3.dp)) {
+                                Text(
+                                    text = "Приватность",
+                                    fontSize = 16.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    letterSpacing = (-0.2).sp,
+                                    color = headingColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "Шифрование данных",
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp,
+                                    color = secondaryColor,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                    }
+                }
+
+                // Bottom Frosted Capsule Tag (9999dp pill-shape)
+                Box(
+                    modifier = Modifier
+                        .padding(top = 28.dp, bottom = 8.dp)
+                        .clip(CircleShape)
+                        .hazeChild(
+                            state = hazeState,
+                            shape = CircleShape,
+                            style = HazeStyle(
+                                tint = glassCardBg,
+                                blurRadius = 20.dp
+                            )
+                        )
+                        .background(glassCardBg)
+                        .border(0.5.dp, hairlineBorder, CircleShape)
+                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                ) {
+                    Text(
+                        text = "iis.bsuir.by",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = secondaryColor
+                    )
+                }
             }
         }
     }
+}
 
 
 fun copyUriToInternalStorage(context: android.content.Context, uri: android.net.Uri, filename: String): String? {
