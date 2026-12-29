@@ -1949,7 +1949,23 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     }
                 }
             } else {
-                items(fullWeeklyRows.size) { rowIdx ->
+                items(
+                    count = fullWeeklyRows.size,
+                    key = { idx ->
+                        when (val r = fullWeeklyRows[idx]) {
+                            is FullWeeklyRow.WeekHeader -> "fw_w_${r.weekNum}"
+                            is FullWeeklyRow.DayHeader -> "fw_d_${r.weekNum}_${r.dayOfWeek}"
+                            is FullWeeklyRow.LessonRow -> "fw_l_${r.weekNum}_${r.dayOfWeek}_${r.lesson.startTime}_${r.lesson.title}_${r.lesson.subgroup}_$idx"
+                        }
+                    },
+                    contentType = { idx ->
+                        when (fullWeeklyRows[idx]) {
+                            is FullWeeklyRow.WeekHeader -> "week_hdr"
+                            is FullWeeklyRow.DayHeader -> "day_hdr"
+                            is FullWeeklyRow.LessonRow -> "lesson"
+                        }
+                    }
+                ) { rowIdx ->
                     when (val row = fullWeeklyRows[rowIdx]) {
                         is FullWeeklyRow.WeekHeader -> {
                             val weekLabel = "${row.weekNum} учебная неделя"
@@ -2113,7 +2129,25 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 }
             }
         } else if (weeklyScrollScheduleEnabled) {
-            items(weeklyRows.size) { rowIdx ->
+            items(
+                count = weeklyRows.size,
+                key = { idx ->
+                    when (val r = weeklyRows[idx]) {
+                        is WeeklyScheduleRow.WeekHeader -> "w_w_${r.dayIdx}_${r.weekNum}"
+                        is WeeklyScheduleRow.DayHeader -> "w_d_${r.dayIdx}_${r.dateFormatted}"
+                        is WeeklyScheduleRow.LessonRow -> "w_l_${r.dayIdx}_${r.lesson.startTime}_${r.lesson.title}_${r.lesson.subgroup}_$idx"
+                        is WeeklyScheduleRow.EmptyDay -> "w_e_${r.dayIdx}"
+                    }
+                },
+                contentType = { idx ->
+                    when (weeklyRows[idx]) {
+                        is WeeklyScheduleRow.WeekHeader -> "week_hdr"
+                        is WeeklyScheduleRow.DayHeader -> "day_hdr"
+                        is WeeklyScheduleRow.LessonRow -> "lesson"
+                        is WeeklyScheduleRow.EmptyDay -> "empty_day"
+                    }
+                }
+            ) { rowIdx ->
                 when (val row = weeklyRows[rowIdx]) {
                     is WeeklyScheduleRow.WeekHeader -> {
                         val weekLabel = if (row.weekNum == 0) "Каникулы" else "${row.weekNum} учебная неделя"

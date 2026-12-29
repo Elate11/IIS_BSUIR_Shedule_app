@@ -11,10 +11,7 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.runtime.*
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
@@ -286,8 +283,35 @@ private fun safeCoerce(value: Float, minVal: Float, maxVal: Float): Float {
  * (AFTER all buttons/FABs/scrollables handle their own clicks!), while the visual Canvas at zIndex(200f)
  * has ZERO pointerInput and NEVER blocks any button (like "Сессия", bottom bar, cards, or sliders).
  */
+private fun bakeSnowflakeSprite(withShadow: Boolean, isLightBg: Boolean, sizePx: Int = 28): android.graphics.Bitmap {
+    val bmp = android.graphics.Bitmap.createBitmap(sizePx, sizePx, android.graphics.Bitmap.Config.ARGB_8888)
+    val c = android.graphics.Canvas(bmp)
+    val cx = sizePx * 0.5f
+    val cy = sizePx * 0.5f
+    val r = sizePx * 0.28f
+    val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    if (withShadow) {
+        val shRgb = if (isLightBg) 0x1F2937 else 0x000000
+        p.color = (0x24 shl 24) or shRgb
+        c.drawCircle(cx, cy + 1.2f, r * 1.22f, p)
+    }
+    p.shader = android.graphics.RadialGradient(
+        cx, cy, r * 1.70f,
+        intArrayOf(0xF5FFFFFF.toInt(), 0xEEFFFFFF.toInt(), 0x3DFFFFFF.toInt(), 0x00FFFFFF),
+        floatArrayOf(0f, 0.50f, 0.72f, 1f),
+        android.graphics.Shader.TileMode.CLAMP
+    )
+    c.drawCircle(cx, cy, r * 1.70f, p)
+    return bmp
+}
+
+private class GravityHolder(
+    @Volatile var gx: Float = 0f,
+    @Volatile var gy: Float = 1f
+)
+
 private object SnowPhysicsBridge {
-    const val DRIFT_COLS = 64
+    const val DRIFT_COLS = 44
     const val MAX_SNOWBALLS = 7
 
     val lock = Any()
@@ -580,15 +604,16 @@ fun Modifier.snowTouchPassthrough(enabled: Boolean): Modifier {
 private fun rememberFullGravityVector(
     enabled: Boolean,
     onShake: (() -> Unit)?
-): State<Pair<Float, Float>> {
+): GravityHolder {
     val context = LocalContext.current
-    val gravityState = remember { mutableStateOf(0f to 1f) }
+    val gravityHolder = remember { GravityHolder(0f, 1f) }
     val shakeCallback by rememberUpdatedState(onShake)
 
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(enabled, context, lifecycleOwner) {
         if (!enabled) {
-            gravityState.value = 0f to 1f
+            gravityHolder.gx = 0f
+            gravityHolder.gy = 1f
             return@DisposableEffect onDispose {}
         }
 
@@ -599,7 +624,8 @@ private fun rememberFullGravityVector(
         }
         val accel = sensorManager?.getDefaultSensor(Sensor.TYPE_ACCELEROMETER)
         if (sensorManager == null || accel == null) {
-            gravityState.value = 0f to 1f
+            gravityHolder.gx = 0f
+            gravityHolder.gy = 1f
             return@DisposableEffect onDispose {}
         }
 
@@ -619,22 +645,18 @@ private fun rememberFullGravityVector(
                 val rawGx = safeCoerce(-ax / 9.81f, -1.2f, 1.2f)
                 val rawGy = safeCoerce(ay / 9.81f, -1.2f, 1.2f)
 
-                val alpha = 0.18f
+                val alpha = 0.24f
                 smoothGx += (rawGx - smoothGx) * alpha
                 smoothGy += (rawGy - smoothGy) * alpha
 
                 val planarMag = hypot(smoothGx, smoothGy)
-                val finalGx: Float
-                val finalGy: Float
                 if (planarMag < 0.22f) {
-                    finalGx = smoothGx
-                    finalGy = 0.35f
+                    gravityHolder.gx = smoothGx
+                    gravityHolder.gy = 0.35f
                 } else {
-                    finalGx = safeCoerce(smoothGx, -1.15f, 1.15f)
-                    finalGy = safeCoerce(smoothGy, -1.15f, 1.15f)
+                    gravityHolder.gx = safeCoerce(smoothGx, -1.15f, 1.15f)
+                    gravityHolder.gy = safeCoerce(smoothGy, -1.15f, 1.15f)
                 }
-
-                gravityState.value = finalGx to finalGy
 
                 val gForce = sqrt(ax * ax + ay * ay + az * az) / 9.81f
                 if (gForce > 2.45f) {
@@ -652,7 +674,7 @@ private fun rememberFullGravityVector(
         fun registerSensor() {
             if (!isRegistered) {
                 try {
-                    sensorManager.registerListener(listener, accel, SensorManager.SENSOR_DELAY_GAME)
+                    sensorManager.registerListener(listener, accel, SensorManager.SENSOR_DELAY_UI)
                     isRegistered = true
                 } catch (_: Throwable) {
                 }
@@ -687,7 +709,7 @@ private fun rememberFullGravityVector(
         }
     }
 
-    return gravityState
+    return gravityHolder
 }
 
 /**
@@ -836,7 +858,8 @@ fun InteractiveSnowOverlay(
                         val minBallRadius = 3.5f * densityPx
                         val maxBallRadius = 96f * densityPx
 
-                        val (gx, gy) = gravityState.value
+                        val gx = gravityState.gx
+                        val gy = gravityState.gy
                         val aspectXY = (h / w).coerceIn(0.6f, 2.5f)
 
                         synchronized(SnowPhysicsBridge.lock) {
@@ -936,7 +959,7 @@ fun InteractiveSnowOverlay(
                                     val effGy = gy.coerceAtLeast(0.28f)
                                     val tiltSlope = (gx / effGy) * 0.72f
                                     val reposeSlope = 0.26f
-                                    for (pass in 0 until 4) {
+                                    for (pass in 0 until 2) {
                                         val forward = (pass % 2 == 0)
                                         val start = if (forward) 0 else driftCols - 2
                                         val end = if (forward) driftCols - 2 else 0
@@ -1104,19 +1127,26 @@ fun InteractiveSnowOverlay(
         }
     }
 
-    // Reusable zero-allocation drawing primitives for silky 60/120fps rendering
-    val backPath = remember { Path() }
-    val driftPath = remember { Path() }
+    // Reusable zero-allocation drawing primitives + pre-baked snowflake sprite for 60 FPS even on SD821/Android 8
+    val backNativePath = remember { android.graphics.Path() }
+    val driftNativePath = remember { android.graphics.Path() }
     val flakePaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
+    val backRidgePaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
+    val driftFillPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
     val bmpPaint = remember {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
     }
     val dstRect = remember { android.graphics.RectF() }
+    val cachedGradState = remember { floatArrayOf(-1f, -1f) } // [gradTop, h]
+    val flakeSprite = remember(isLightBackground, isPhotoBackground) {
+        bakeSnowflakeSprite(withShadow = isLightBackground || isPhotoBackground, isLightBg = isLightBackground)
+    }
 
-    // PURELY VISUAL CANVAS — ZERO pointerInput, NEVER blocks ANY button (e.g. "Сессия")!
+    // PURELY VISUAL CANVAS — ZERO pointerInput, hardware-isolated via graphicsLayer so scrolling stays 60 FPS!
     Canvas(
         modifier = modifier
             .fillMaxSize()
+            .graphicsLayer { }
             .onSizeChanged {
                 canvasSize = it
                 SnowPhysicsBridge.canvasWidth = it.width.toFloat()
@@ -1140,9 +1170,7 @@ fun InteractiveSnowOverlay(
             val snowballs = SnowPhysicsBridge.snowballs
             val particles = SnowPhysicsBridge.particles
 
-            // 1. Falling tiny white soft flakes (direct nativeCanvas draw, zero allocations per frame)
-            val shadowRgb = if (isLightBackground) 0x1F2937 else 0x000000
-            val drawFlakeShadow = isLightBackground || isPhotoBackground
+            // 1. Falling tiny white soft flakes — 1 textured GPU quad per flake (3x fewer draw calls!)
             for (i in 0 until count) {
                 val f = flakes[i]
                 if (renderBackFlakesOnly && f.depth >= 0.55f) continue
@@ -1152,27 +1180,16 @@ fun InteractiveSnowOverlay(
                 val cy = f.y * h
                 if (cx < -20f || cx > w + 20f || cy < -20f || cy > h + 20f) continue
 
-                val r = (f.baseRadiusDp * dPx * scaleFactor).coerceAtLeast(0.8f)
-
-                if (drawFlakeShadow) {
-                    val sa = ((f.alpha * 0.13f).coerceIn(0f, 1f) * 255f).toInt()
-                    flakePaint.color = (sa shl 24) or shadowRgb
-                    nc.drawCircle(cx, cy + 0.45f * dPx, r * 1.22f, flakePaint)
-                }
-
-                // Soft outer glow + crisp white core
-                val glowA = ((f.alpha * 0.22f).coerceIn(0f, 1f) * 255f).toInt()
-                flakePaint.color = (glowA shl 24) or 0xFFFFFF
-                nc.drawCircle(cx, cy, r * 1.65f, flakePaint)
-
-                val coreA = ((f.alpha * 0.94f).coerceIn(0f, 1f) * 255f).toInt()
-                flakePaint.color = (coreA shl 24) or 0xFFFFFF
-                nc.drawCircle(cx, cy, r * f.aspect, flakePaint)
+                val halfDraw = (f.baseRadiusDp * dPx * scaleFactor * 1.72f).coerceAtLeast(1.4f)
+                bmpPaint.alpha = ((f.alpha * 0.96f).coerceIn(0f, 1f) * 255f).toInt()
+                dstRect.set(cx - halfDraw, cy - halfDraw, cx + halfDraw, cy + halfDraw)
+                nc.drawBitmap(flakeSprite, null, dstRect, bmpPaint)
             }
+            bmpPaint.alpha = 255
 
             if (renderBackFlakesOnly) return@Canvas
 
-            // 2. Pillowy two-layer snowbank along the bottom edge (reused Paths)
+            // 2. Pillowy two-layer snowbank along the bottom edge (native Paths + cached LinearGradient shader!)
             val colW = w / (driftCols - 1)
             var maxH = 0f
             for (i in 0 until driftCols) {
@@ -1180,56 +1197,49 @@ fun InteractiveSnowOverlay(
             }
 
             if (maxH > 0.6f) {
-                backPath.rewind()
-                backPath.moveTo(0f, h)
-                backPath.lineTo(0f, h - backRidgeHeights[0])
+                backNativePath.rewind()
+                backNativePath.moveTo(0f, h)
+                backNativePath.lineTo(0f, h - backRidgeHeights[0])
                 for (i in 0 until driftCols - 1) {
                     val x0 = i * colW
                     val y0 = h - backRidgeHeights[i]
                     val x1 = (i + 1) * colW
                     val y1 = h - backRidgeHeights[i + 1]
-                    backPath.quadraticBezierTo(x0, y0, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f)
+                    backNativePath.quadTo(x0, y0, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f)
                 }
-                backPath.lineTo(w, h - backRidgeHeights[driftCols - 1])
-                backPath.lineTo(w, h)
-                backPath.close()
+                backNativePath.lineTo(w, h - backRidgeHeights[driftCols - 1])
+                backNativePath.lineTo(w, h)
+                backNativePath.close()
 
-                drawPath(
-                    path = backPath,
-                    color = if (isLightBackground) {
-                        Color(0xFFDCE6F2).copy(alpha = 0.52f)
-                    } else {
-                        Color(0xFFDDE7F3).copy(alpha = 0.34f)
-                    }
-                )
+                backRidgePaint.color = if (isLightBackground) 0x85DCE6F2.toInt() else 0x57DDE7F3.toInt()
+                nc.drawPath(backNativePath, backRidgePaint)
 
-                driftPath.rewind()
-                driftPath.moveTo(0f, h)
-                driftPath.lineTo(0f, h - driftHeights[0])
+                driftNativePath.rewind()
+                driftNativePath.moveTo(0f, h)
+                driftNativePath.lineTo(0f, h - driftHeights[0])
                 for (i in 0 until driftCols - 1) {
                     val x0 = i * colW
                     val y0 = h - driftHeights[i]
                     val x1 = (i + 1) * colW
                     val y1 = h - driftHeights[i + 1]
-                    driftPath.quadraticBezierTo(x0, y0, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f)
+                    driftNativePath.quadTo(x0, y0, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f)
                 }
-                driftPath.lineTo(w, h - driftHeights[driftCols - 1])
-                driftPath.lineTo(w, h)
-                driftPath.close()
+                driftNativePath.lineTo(w, h - driftHeights[driftCols - 1])
+                driftNativePath.lineTo(w, h)
+                driftNativePath.close()
 
                 val gradTop = (h - maxH - 4f * dPx).coerceAtMost(h - 2f)
-                drawPath(
-                    path = driftPath,
-                    brush = Brush.verticalGradient(
-                        colors = listOf(
-                            Color(0xFFFFFFFF).copy(alpha = 0.98f),
-                            Color(0xFFF6F9FC).copy(alpha = 0.96f),
-                            Color(0xFFE7EEF6).copy(alpha = 0.95f)
-                        ),
-                        startY = gradTop,
-                        endY = h
+                if (kotlin.math.abs(gradTop - cachedGradState[0]) > 2.5f || h != cachedGradState[1] || driftFillPaint.shader == null) {
+                    cachedGradState[0] = gradTop
+                    cachedGradState[1] = h
+                    driftFillPaint.shader = android.graphics.LinearGradient(
+                        0f, gradTop, 0f, h,
+                        intArrayOf(0xFAFFFFFF.toInt(), 0xF5F6F9FC.toInt(), 0xF2E7EEF6.toInt()),
+                        floatArrayOf(0f, 0.5f, 1f),
+                        android.graphics.Shader.TileMode.CLAMP
                     )
-                )
+                }
+                nc.drawPath(driftNativePath, driftFillPaint)
             }
 
             // 3. Photorealistic hand-packed snowballs (pre-baked 192px sprite -> 1 drawBitmap per ball, 0 shader allocations!)

@@ -926,6 +926,114 @@ fun SnowfallOverlay(
     }
 }
 
+private fun bakeGarlandMicroDotBitmap(sizePx: Int = 36): android.graphics.Bitmap {
+    val bmp = android.graphics.Bitmap.createBitmap(sizePx, sizePx, android.graphics.Bitmap.Config.ARGB_8888)
+    val c = android.graphics.Canvas(bmp)
+    val cx = sizePx * 0.5f
+    val r = sizePx * 0.48f
+    val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    p.shader = android.graphics.RadialGradient(
+        cx, cx, r,
+        intArrayOf(0xD9FFF6DC.toInt(), 0x8CFFE5A3.toInt(), 0x24FFC857.toInt(), 0x00FFC857),
+        floatArrayOf(0f, 0.22f, 0.55f, 1f),
+        android.graphics.Shader.TileMode.CLAMP
+    )
+    c.drawCircle(cx, cx, r, p)
+    return bmp
+}
+
+private fun bakeGarlandBloomBitmap(bulbColorArgb: Int, isLightBg: Boolean, sizePx: Int = 96): android.graphics.Bitmap {
+    val bmp = android.graphics.Bitmap.createBitmap(sizePx, sizePx, android.graphics.Bitmap.Config.ARGB_8888)
+    val c = android.graphics.Canvas(bmp)
+    val cx = sizePx * 0.5f
+    val r = sizePx * 0.48f
+    val rgb = bulbColorArgb and 0x00FFFFFF
+    val peak = if (isLightBg) 0.34f else 0.54f
+    val a0 = ((peak * 0.55f) * 255f).toInt().coerceIn(0, 255)
+    val a1 = (peak * 255f).toInt().coerceIn(0, 255)
+    val a2 = ((peak * 0.32f) * 255f).toInt().coerceIn(0, 255)
+    val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    p.shader = android.graphics.RadialGradient(
+        cx, cx, r,
+        intArrayOf((a0 shl 24) or 0xFFFFFF, (a1 shl 24) or rgb, (a2 shl 24) or rgb, rgb),
+        floatArrayOf(0f, 0.22f, 0.55f, 1f),
+        android.graphics.Shader.TileMode.CLAMP
+    )
+    c.drawCircle(cx, cx, r, p)
+    return bmp
+}
+
+private fun bakeGarlandBulbBitmap(
+    bulbColor: Color,
+    socketColorArgb: Int,
+    socketRimArgb: Int,
+    widthPx: Int = 56,
+    heightPx: Int = 84
+): android.graphics.Bitmap {
+    val bmp = android.graphics.Bitmap.createBitmap(widthPx, heightPx, android.graphics.Bitmap.Config.ARGB_8888)
+    val c = android.graphics.Canvas(bmp)
+    val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    val cx = widthPx * 0.5f
+    val capH = heightPx * 0.20f
+    val capW = widthPx * 0.44f
+    val bulbRx = widthPx * 0.36f
+    val bulbRy = heightPx * 0.36f
+    val neckY = capH * 0.92f
+    val bulbCy = capH + bulbRy * 0.78f
+    val tipY = bulbCy + bulbRy
+
+    val path = android.graphics.Path().apply {
+        moveTo(cx - bulbRx * 0.52f, neckY)
+        cubicTo(
+            cx - bulbRx * 1.25f, bulbCy - bulbRy * 0.12f,
+            cx - bulbRx * 1.05f, bulbCy + bulbRy * 0.65f,
+            cx, tipY
+        )
+        cubicTo(
+            cx + bulbRx * 1.05f, bulbCy + bulbRy * 0.65f,
+            cx + bulbRx * 1.25f, bulbCy - bulbRy * 0.12f,
+            cx + bulbRx * 0.52f, neckY
+        )
+        close()
+    }
+
+    val midColor = androidx.compose.ui.graphics.lerp(bulbColor, Color.White, 0.35f).copy(alpha = 0.96f).toArgb()
+    val edgeColor = bulbColor.copy(alpha = 0.94f).toArgb()
+    val rimDark = androidx.compose.ui.graphics.lerp(bulbColor, Color.Black, 0.18f).copy(alpha = 0.92f).toArgb()
+    p.shader = android.graphics.RadialGradient(
+        cx - bulbRx * 0.12f, bulbCy - bulbRy * 0.14f, bulbRy * 1.25f,
+        intArrayOf(0xFAFFFDF5.toInt(), midColor, edgeColor, rimDark),
+        floatArrayOf(0f, 0.38f, 0.85f, 1f),
+        android.graphics.Shader.TileMode.CLAMP
+    )
+    c.drawPath(path, p)
+
+    // Crisp curved specular highlight
+    p.shader = null
+    p.color = 0xB8FFFFFF.toInt()
+    c.drawOval(
+        android.graphics.RectF(
+            cx - bulbRx * 0.48f,
+            bulbCy - bulbRy * 0.45f,
+            cx - bulbRx * 0.06f,
+            bulbCy + bulbRy * 0.17f
+        ),
+        p
+    )
+
+    // Matte socket with brass collar ring
+    p.color = socketColorArgb
+    c.drawRoundRect(
+        android.graphics.RectF(cx - capW * 0.5f, 1f, cx + capW * 0.5f, capH + 2f),
+        4f, 4f, p
+    )
+    p.color = socketRimArgb
+    p.strokeWidth = 2.4f
+    p.style = android.graphics.Paint.Style.STROKE
+    c.drawLine(cx - capW * 0.44f, capH * 0.82f, cx + capW * 0.44f, capH * 0.82f, p)
+    return bmp
+}
+
 @Composable
 fun GarlandOverlay(
     speedMultiplier: Float = 1.0f,
@@ -980,10 +1088,52 @@ fun GarlandOverlay(
         }
     }
 
-    val mainWireColor = if (isLightBackground) Color(0xFF2A332E).copy(alpha = 0.78f) else Color(0xFF3B4942).copy(alpha = 0.85f)
-    val backWireColor = if (isLightBackground) Color(0xFF3A443E).copy(alpha = 0.32f) else Color(0xFF566B60).copy(alpha = 0.38f)
-    val socketColor = if (isLightBackground) Color(0xFF232A27) else Color(0xFF2F3834)
-    val socketRimColor = Color(0xFFD4AF37).copy(alpha = if (isLightBackground) 0.55f else 0.70f)
+    val mainWireArgb = remember(isLightBackground) {
+        (if (isLightBackground) Color(0xFF2A332E).copy(alpha = 0.78f) else Color(0xFF3B4942).copy(alpha = 0.85f)).toArgb()
+    }
+    val backWireArgb = remember(isLightBackground) {
+        (if (isLightBackground) Color(0xFF3A443E).copy(alpha = 0.32f) else Color(0xFF566B60).copy(alpha = 0.38f)).toArgb()
+    }
+    val wireShadowArgb = remember(isLightBackground) {
+        Color.Black.copy(alpha = if (isLightBackground) 0.12f else 0.35f).toArgb()
+    }
+    val socketArgb = remember(isLightBackground) {
+        (if (isLightBackground) Color(0xFF232A27) else Color(0xFF2F3834)).toArgb()
+    }
+    val socketRimArgb = remember(isLightBackground) {
+        Color(0xFFD4AF37).copy(alpha = if (isLightBackground) 0.55f else 0.70f).toArgb()
+    }
+
+    // Pre-baked GPU sprites (0 RadialGradient shaders and 0 cubic Path allocations per frame!)
+    val microDotSprite = remember { bakeGarlandMicroDotBitmap() }
+    val bloomSprites = remember(isLightBackground, palette) {
+        Array(palette.size) { idx -> bakeGarlandBloomBitmap(palette[idx].toArgb(), isLightBackground) }
+    }
+    val bulbSprites = remember(isLightBackground, palette) {
+        Array(palette.size) { idx -> bakeGarlandBulbBitmap(palette[idx], socketArgb, socketRimArgb) }
+    }
+
+    // Reusable zero-allocation drawing objects & cached wire paths
+    val backWirePath = remember { android.graphics.Path() }
+    val mainWirePath = remember { android.graphics.Path() }
+    val wirePaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeCap = android.graphics.Paint.Cap.ROUND
+        }
+    }
+    val bmpPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
+    }
+    val sparkPaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeCap = android.graphics.Paint.Cap.ROUND
+        }
+    }
+    val dstRect = remember { android.graphics.RectF() }
+    val cachedGeom = remember { FloatArray(3) } // [width, density, scaleFactor]
+
     val scaleFactor = sizeMultiplier.coerceIn(0.5f, 1.8f)
     val canvasHeight = (46f + 22f * scaleFactor).dp
 
@@ -991,107 +1141,84 @@ fun GarlandOverlay(
         modifier = modifier
             .fillMaxWidth()
             .height(canvasHeight)
+            .graphicsLayer { }
     ) {
         val w = size.width
         val densityPx = density
         val widthDp = w / densityPx
         if (widthDp <= 10f) return@Canvas
 
-        // Graceful catenary swags across the screen
         val numSwags = kotlin.math.round(widthDp / 195f).toInt().coerceIn(2, 6)
         val swagWidth = w / numSwags
         val swagWidthDp = widthDp / numSwags
-
         val peakY = 1.5f * densityPx
         val droop = (16f + (swagWidthDp - 140f) * 0.06f).coerceIn(14f, 24f) * densityPx
         val wireStroke = (1.6f * densityPx).coerceAtLeast(1.2f)
+        val backSwags = (numSwags - 1).coerceAtLeast(1)
 
-        // 1. Soft background accent strand for delicate fairy-light depth
-        val backPath = androidx.compose.ui.graphics.Path().apply {
-            moveTo(0f, peakY + 2f * densityPx)
-            val backSwags = (numSwags - 1).coerceAtLeast(1)
+        // Rebuild wire paths ONLY when width/density/scale actually changes
+        if (cachedGeom[0] != w || cachedGeom[1] != densityPx || cachedGeom[2] != scaleFactor) {
+            cachedGeom[0] = w
+            cachedGeom[1] = densityPx
+            cachedGeom[2] = scaleFactor
+
+            backWirePath.rewind()
+            backWirePath.moveTo(0f, peakY + 2f * densityPx)
             val bw = w / backSwags
             for (s in 0 until backSwags) {
                 val x0 = s * bw
-                val xMid = x0 + bw * 0.5f
-                val x1 = x0 + bw
-                quadraticBezierTo(xMid, peakY + droop * 1.45f, x1, peakY + 2f * densityPx)
+                backWirePath.quadTo(x0 + bw * 0.5f, peakY + droop * 1.45f, x0 + bw, peakY + 2f * densityPx)
+            }
+
+            mainWirePath.rewind()
+            mainWirePath.moveTo(0f, peakY)
+            for (s in 0 until numSwags) {
+                val x0 = s * swagWidth
+                mainWirePath.quadTo(x0 + swagWidth * 0.5f, peakY + 2f * droop, x0 + swagWidth, peakY)
             }
         }
-        drawPath(
-            path = backPath,
-            color = backWireColor,
-            style = androidx.compose.ui.graphics.drawscope.Stroke(
-                width = (1.0f * densityPx).coerceAtLeast(0.8f),
-                cap = androidx.compose.ui.graphics.StrokeCap.Round
-            )
-        )
 
-        // Subtle warm micro fairy-dots on the background strand
+        val nc = drawContext.canvas.nativeCanvas
+        val phase = phaseSec
+
+        // 1. Background strand + shimmering fairy dots (pre-baked sprite, 0 shader allocations)
+        wirePaint.color = backWireArgb
+        wirePaint.strokeWidth = (1.0f * densityPx).coerceAtLeast(0.8f)
+        nc.drawPath(backWirePath, wirePaint)
+
         val microDots = (numSwags * 5).coerceIn(8, 28)
+        val dotHalf = (1.3f * scaleFactor * 5.2f * densityPx).coerceAtLeast(3f)
         for (m in 0 until microDots) {
             val u = (m + 0.5f) / microDots
             val mx = u * w
-            val backSwags = (numSwags - 1).coerceAtLeast(1)
             val localT = (u * backSwags) % 1f
             val my = (peakY + 2f * densityPx) + 2f * (droop * 0.72f) * localT * (1f - localT)
-            val shimmer = 0.35f + 0.65f * (0.5f + 0.5f * kotlin.math.sin((phaseSec * 2.1f + m * 1.9f).toDouble()).toFloat())
-            val dotR = (1.3f * scaleFactor) * densityPx
-            drawCircle(
-                brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFFFFE5A3).copy(alpha = 0.55f * shimmer),
-                        Color(0xFFFFC857).copy(alpha = 0.14f * shimmer),
-                        Color.Transparent
-                    ),
-                    center = Offset(mx, my),
-                    radius = (dotR * 5.2f).coerceAtLeast(2f)
-                ),
-                radius = (dotR * 5.2f).coerceAtLeast(2f),
-                center = Offset(mx, my)
-            )
-            drawCircle(
-                color = Color(0xFFFFF6DC).copy(alpha = 0.85f * shimmer),
-                radius = dotR,
-                center = Offset(mx, my)
-            )
+            val shimmer = 0.35f + 0.65f * (0.5f + 0.5f * kotlin.math.sin((phase * 2.1f + m * 1.9f).toDouble()).toFloat())
+            bmpPaint.alpha = (shimmer * 255f).toInt().coerceIn(20, 255)
+            dstRect.set(mx - dotHalf, my - dotHalf, mx + dotHalf, my + dotHalf)
+            nc.drawBitmap(microDotSprite, null, dstRect, bmpPaint)
         }
 
-        // 2. Main draped cord with gentle shadow + highlight
-        val wirePath = androidx.compose.ui.graphics.Path().apply {
-            moveTo(0f, peakY)
-            for (s in 0 until numSwags) {
-                val x0 = s * swagWidth
-                val xMid = x0 + swagWidth * 0.5f
-                val x1 = x0 + swagWidth
-                quadraticBezierTo(xMid, peakY + 2f * droop, x1, peakY)
-            }
-        }
-        drawPath(
-            path = wirePath,
-            color = Color.Black.copy(alpha = if (isLightBackground) 0.12f else 0.35f),
-            style = androidx.compose.ui.graphics.drawscope.Stroke(
-                width = wireStroke * 1.45f,
-                cap = androidx.compose.ui.graphics.StrokeCap.Round
-            )
-        )
-        drawPath(
-            path = wirePath,
-            color = mainWireColor,
-            style = androidx.compose.ui.graphics.drawscope.Stroke(
-                width = wireStroke,
-                cap = androidx.compose.ui.graphics.StrokeCap.Round
-            )
-        )
+        // 2. Main draped cord with gentle shadow
+        wirePaint.color = wireShadowArgb
+        wirePaint.strokeWidth = wireStroke * 1.45f
+        nc.drawPath(mainWirePath, wirePaint)
 
-        // 3. Glass teardrop bulbs with true radial volumetric bloom, brass caps & filament core
+        wirePaint.color = mainWireArgb
+        wirePaint.strokeWidth = wireStroke
+        nc.drawPath(mainWirePath, wirePaint)
+
+        // 3. Glass teardrop bulbs using pre-baked bloom & bulb sprites (0 shaders, 0 Path allocations!)
         val effectiveSpacingDp = maxOf(34f, 18f * scaleFactor + 18f)
         val bulbsPerSwag = kotlin.math.round(swagWidthDp / effectiveSpacingDp).toInt().coerceIn(4, 9)
         val cordLen = (3.0f + 1.0f * scaleFactor) * densityPx
         val bulbRx = (3.4f * scaleFactor) * densityPx
         val bulbRy = (5.4f * scaleFactor) * densityPx
-        val capW = bulbRx * 1.18f
         val capH = (2.8f * scaleFactor) * densityPx
+        val bulbSpriteHalfW = bulbRx / 0.72f
+        val bulbSpriteH = (capH + bulbRy * 1.88f)
+        val leadStroke = (1.05f * densityPx).coerceAtLeast(0.9f)
+        val sparkW = (0.85f * densityPx).coerceAtLeast(0.7f)
 
         var globalIdx = 0
         for (s in 0 until numSwags) {
@@ -1101,8 +1228,7 @@ fun GarlandOverlay(
                 val attachX = x0 + swagWidth * t
                 val attachY = peakY + 4f * droop * t * (1f - t)
 
-                // Natural pendulum micro-sway + subtle follow of the cord tangent
-                val swayRad = kotlin.math.sin((phaseSec * 1.25f + globalIdx * 0.85f).toDouble()).toFloat() * 0.06f +
+                val swayRad = kotlin.math.sin((phase * 1.25f + globalIdx * 0.85f).toDouble()).toFloat() * 0.06f +
                     (t - 0.5f) * 0.14f
                 val dxDir = kotlin.math.sin(swayRad.toDouble()).toFloat()
                 val dyDir = kotlin.math.cos(swayRad.toDouble()).toFloat()
@@ -1112,115 +1238,42 @@ fun GarlandOverlay(
                 val bulbCx = attachX + dxDir * (cordLen + capH + bulbRy * 0.78f)
                 val bulbCy = attachY + dyDir * (cordLen + capH + bulbRy * 0.78f)
 
-                val bulbColor = palette[globalIdx % palette.size]
-                // Smooth breathing incandescent wave + individual cozy twinkle
-                val wave = 0.5f + 0.5f * kotlin.math.sin((phaseSec * 1.8f - globalIdx * 0.72f).toDouble()).toFloat()
-                val shimmer = 0.5f + 0.5f * kotlin.math.sin((phaseSec * 3.1f + globalIdx * 2.13f).toDouble()).toFloat()
+                val colorIdx = globalIdx % palette.size
+                val wave = 0.5f + 0.5f * kotlin.math.sin((phase * 1.8f - globalIdx * 0.72f).toDouble()).toFloat()
+                val shimmer = 0.5f + 0.5f * kotlin.math.sin((phase * 3.1f + globalIdx * 2.13f).toDouble()).toFloat()
                 val glow = 0.58f + 0.30f * wave + 0.12f * shimmer
 
                 // Thin drop lead
-                drawLine(
-                    color = mainWireColor,
-                    start = Offset(attachX, attachY),
-                    end = Offset(capTopX, capTopY),
-                    strokeWidth = (1.05f * densityPx).coerceAtLeast(0.9f)
-                )
+                wirePaint.color = mainWireArgb
+                wirePaint.strokeWidth = leadStroke
+                nc.drawLine(attachX, attachY, capTopX, capTopY, wirePaint)
 
-                // Volumetric radial bloom halo (soft atmospheric falloff, ZERO harsh rings!)
-                val bloomRadius = (bulbRy * (3.6f + 0.8f * glow)).coerceAtLeast(6f)
-                val bloomIntensity = if (isLightBackground) 0.30f * glow else 0.48f * glow
-                drawCircle(
-                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color.White.copy(alpha = bloomIntensity * 0.55f),
-                            0.22f to bulbColor.copy(alpha = bloomIntensity),
-                            0.55f to bulbColor.copy(alpha = bloomIntensity * 0.32f),
-                            1.0f to Color.Transparent
-                        ),
-                        center = Offset(bulbCx, bulbCy),
-                        radius = bloomRadius
-                    ),
-                    radius = bloomRadius,
-                    center = Offset(bulbCx, bulbCy)
-                )
+                // Volumetric bloom halo blit
+                val bloomR = (bulbRy * (3.6f + 0.8f * glow)).coerceAtLeast(6f)
+                bmpPaint.alpha = (glow * 255f).toInt().coerceIn(80, 255)
+                dstRect.set(bulbCx - bloomR, bulbCy - bloomR, bulbCx + bloomR, bulbCy + bloomR)
+                nc.drawBitmap(bloomSprites[colorIdx], null, dstRect, bmpPaint)
 
-                // Teardrop glass bulb path
-                val neckX = capTopX + dxDir * (capH * 0.9f)
-                val neckY = capTopY + dyDir * (capH * 0.9f)
-                val tipX = bulbCx + dxDir * bulbRy
-                val tipY = bulbCy + dyDir * bulbRy
-                val perpX = dyDir
-                val perpY = -dxDir
+                // Pre-baked glass bulb + socket + highlight rotated smoothly along pendulum sway
+                bmpPaint.alpha = ((0.76f + 0.24f * glow) * 255f).toInt().coerceIn(160, 255)
+                val swayDeg = -swayRad * (180f / Math.PI.toFloat())
+                nc.save()
+                nc.translate(capTopX, capTopY)
+                nc.rotate(swayDeg)
+                dstRect.set(-bulbSpriteHalfW, 0f, bulbSpriteHalfW, bulbSpriteH)
+                nc.drawBitmap(bulbSprites[colorIdx], null, dstRect, bmpPaint)
+                nc.restore()
 
-                val bulbPath = androidx.compose.ui.graphics.Path().apply {
-                    moveTo(neckX - perpX * (bulbRx * 0.52f), neckY - perpY * (bulbRx * 0.52f))
-                    cubicTo(
-                        bulbCx - perpX * (bulbRx * 1.25f), bulbCy - perpY * (bulbRx * 1.25f) - dyDir * (bulbRy * 0.12f),
-                        bulbCx - perpX * (bulbRx * 1.05f), bulbCy - perpY * (bulbRx * 1.05f) + dyDir * (bulbRy * 0.65f),
-                        tipX, tipY
-                    )
-                    cubicTo(
-                        bulbCx + perpX * (bulbRx * 1.05f), bulbCy + perpY * (bulbRx * 1.05f) + dyDir * (bulbRy * 0.65f),
-                        bulbCx + perpX * (bulbRx * 1.25f), bulbCy + perpY * (bulbRx * 1.25f) - dyDir * (bulbRy * 0.12f),
-                        neckX + perpX * (bulbRx * 0.52f), neckY + perpY * (bulbRx * 0.52f)
-                    )
-                    close()
-                }
-
-                // Translucent glowing glass body with incandescent warm white-gold filament center
-                drawPath(
-                    path = bulbPath,
-                    brush = androidx.compose.ui.graphics.Brush.radialGradient(
-                        colorStops = arrayOf(
-                            0.0f to Color(0xFFFFFDF5).copy(alpha = (0.98f * glow).coerceIn(0.6f, 1f)),
-                            0.38f to androidx.compose.ui.graphics.lerp(bulbColor, Color.White, 0.35f).copy(alpha = 0.96f),
-                            0.85f to bulbColor.copy(alpha = 0.94f),
-                            1.0f to androidx.compose.ui.graphics.lerp(bulbColor, Color.Black, 0.18f).copy(alpha = 0.92f)
-                        ),
-                        center = Offset(bulbCx - bulbRx * 0.12f, bulbCy - bulbRy * 0.14f),
-                        radius = (bulbRy * 1.25f).coerceAtLeast(3f)
-                    )
-                )
-
-                // Crisp curved glass specular highlight
-                drawOval(
-                    color = Color.White.copy(alpha = 0.72f * glow),
-                    topLeft = Offset(bulbCx - bulbRx * 0.48f, bulbCy - bulbRy * 0.45f),
-                    size = androidx.compose.ui.geometry.Size(bulbRx * 0.42f, bulbRy * 0.62f)
-                )
-
-                // Subtle 4-point star sparkle when bulb reaches peak twinkle
+                // Subtle 4-point star sparkle at peak twinkle
                 if (glow > 0.86f) {
                     val sparkAlpha = ((glow - 0.86f) / 0.14f).coerceIn(0f, 1f) * (if (isLightBackground) 0.45f else 0.72f)
                     val sparkLen = bulbRy * (1.15f + 0.55f * sparkAlpha)
-                    val sparkW = (0.85f * densityPx).coerceAtLeast(0.7f)
-                    drawLine(
-                        color = Color(0xFFFFFBF0).copy(alpha = sparkAlpha),
-                        start = Offset(bulbCx - sparkLen, bulbCy),
-                        end = Offset(bulbCx + sparkLen, bulbCy),
-                        strokeWidth = sparkW
-                    )
-                    drawLine(
-                        color = Color(0xFFFFFBF0).copy(alpha = sparkAlpha),
-                        start = Offset(bulbCx, bulbCy - sparkLen),
-                        end = Offset(bulbCx, bulbCy + sparkLen),
-                        strokeWidth = sparkW
-                    )
+                    val sa = (sparkAlpha * 255f).toInt().coerceIn(0, 255)
+                    sparkPaint.color = (sa shl 24) or 0xFFFBF0
+                    sparkPaint.strokeWidth = sparkW
+                    nc.drawLine(bulbCx - sparkLen, bulbCy, bulbCx + sparkLen, bulbCy, sparkPaint)
+                    nc.drawLine(bulbCx, bulbCy - sparkLen, bulbCx, bulbCy + sparkLen, sparkPaint)
                 }
-
-                // Matte dark socket with subtle brass collar ring
-                drawRoundRect(
-                    color = socketColor,
-                    topLeft = Offset(capTopX - capW * 0.5f, capTopY),
-                    size = androidx.compose.ui.geometry.Size(capW, capH + 0.6f * densityPx),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(1.4f * densityPx, 1.4f * densityPx)
-                )
-                drawLine(
-                    color = socketRimColor,
-                    start = Offset(capTopX - capW * 0.46f, capTopY + capH * 0.82f),
-                    end = Offset(capTopX + capW * 0.46f, capTopY + capH * 0.82f),
-                    strokeWidth = (0.85f * densityPx).coerceAtLeast(0.8f)
-                )
 
                 globalIdx++
             }
@@ -1832,7 +1885,6 @@ fun MinimalistApp() {
         pageCount = { orderedTabs.size }
     )
     val coroutineScope = rememberCoroutineScope()
-    val selectedItem = pagerState.currentPage
     var showCampusFinder by remember { mutableStateOf(false) }
     var showCustomization by remember { mutableStateOf(false) }
     var activeProfileSubscreen by remember { mutableStateOf<(@Composable (onClose: () -> Unit) -> Unit)?>(null) }
@@ -1958,16 +2010,17 @@ fun MinimalistApp() {
                         buildBgColorMatrix(bgBrightness, bgContrast, bgSaturation, bgWarmth)
                     )
                 }
+                val bgRequest = remember(bgImageUri, imageModel) {
+                    ImageRequest.Builder(context)
+                        .data(imageModel)
+                        .memoryCacheKey(bgImageUri)
+                        .diskCacheKey(bgImageUri)
+                        .crossfade(false)
+                        .build()
+                }
                 androidx.compose.runtime.key(bgImageUri) {
                     coil.compose.AsyncImage(
-                        model = ImageRequest.Builder(context)
-                            .data(imageModel)
-                            .memoryCacheKey(bgImageUri)
-                            .diskCacheKey(bgImageUri)
-                            .crossfade(false)
-                            .memoryCachePolicy(coil.request.CachePolicy.DISABLED)
-                            .diskCachePolicy(coil.request.CachePolicy.DISABLED)
-                            .build(),
+                        model = bgRequest,
                         contentDescription = null,
                         modifier = Modifier.fillMaxSize().let { if (bgBlur > 0f) it.blur((bgBlur * 50).dp) else it },
                         contentScale = androidx.compose.ui.layout.ContentScale.Crop,
@@ -1996,6 +2049,7 @@ fun MinimalistApp() {
             Scaffold(
                 bottomBar = {
                     if (navMode == NavigationMode.Buttons) {
+                        val selectedItem = pagerState.currentPage
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -2133,16 +2187,17 @@ fun MinimalistApp() {
                 Box(modifier = Modifier.padding(paddingValues).fillMaxSize().background(Color.Transparent)) {
                 androidx.compose.foundation.pager.HorizontalPager(
                     state = pagerState,
+                    beyondBoundsPageCount = 1,
                     userScrollEnabled = (navMode == NavigationMode.Swipe),
                     modifier = Modifier.fillMaxSize()
                 ) { page ->
-                    val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
                     Box(modifier = Modifier
                         .fillMaxSize()
                         .graphicsLayer {
-                            if (transitionsEnabled) {
+                            if (transitionsEnabled && transitionType != TransitionType.Slide) {
+                                val pageOffset = ((pagerState.currentPage - page) + pagerState.currentPageOffsetFraction)
                                 when (transitionType) {
-                                    TransitionType.Slide -> { } // Default slide behavior handled naturally by HorizontalPager
+                                    TransitionType.Slide -> Unit
                                     TransitionType.Fade -> {
                                         alpha = (1f - kotlin.math.abs(pageOffset)).coerceIn(0f, 1f)
                                     }
