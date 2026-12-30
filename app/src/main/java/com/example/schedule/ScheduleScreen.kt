@@ -253,9 +253,23 @@ private fun getBsuirWeekForDateString(dateStr: String?): Int? {
 
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
 @Composable
-fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTextSecondary: Color, MinAccent: Color, isDarkTheme: Boolean, selectedGroup: String, onGroupSelected: (String) -> Unit, selectedSubgroup: Int, onSubgroupChange: (Int) -> Unit, displayTitle: String? = null, onOpenCampusFinder: () -> Unit = {}) {
+fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTextSecondary: Color, MinAccent: Color, isDarkTheme: Boolean, selectedGroup: String, onGroupSelected: (String) -> Unit, selectedSubgroup: Int, onSubgroupChange: (Int) -> Unit, displayTitle: String? = null, onOpenCampusFinder: () -> Unit = {}, isActiveTab: Boolean = true, navigationBackStack: androidx.compose.runtime.snapshots.SnapshotStateList<String> = remember { mutableStateListOf() }) {
     var showScheduleSettings by remember { mutableStateOf(false) }
     var inlineTeacherData by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var expanded by remember { mutableStateOf(selectedGroup.isBlank()) }
+    fun navigateToTarget(newTarget: String) {
+        val cleanNew = newTarget.trim()
+        if (cleanNew.isBlank()) return
+        val current = selectedGroup.trim()
+        if (current.isNotBlank() && !current.equals(cleanNew, ignoreCase = true)) {
+            if (navigationBackStack.lastOrNull()?.equals(current, ignoreCase = true) != true) {
+                navigationBackStack.add(current)
+                if (navigationBackStack.size > 20) navigationBackStack.removeAt(0)
+            }
+        }
+        inlineTeacherData = null
+        onGroupSelected(cleanNew)
+    }
     val effectiveGroup = inlineTeacherData?.first ?: selectedGroup
     val effectiveTitle = inlineTeacherData?.second ?: displayTitle
 
@@ -1159,17 +1173,26 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     val styleType = LocalStyleType.current
     val isDialogOpen = selectedLessonForSheet != null || showScheduleSettings || noteLessonToAdd != null
 
-    androidx.activity.compose.BackHandler(enabled = isDialogOpen || inlineTeacherData != null || isSessionMode) {
+    androidx.activity.compose.BackHandler(
+        enabled = isActiveTab && (isDialogOpen || (expanded && selectedGroup.isNotBlank()) || inlineTeacherData != null || isSessionMode || navigationBackStack.isNotEmpty())
+    ) {
         if (selectedLessonForSheet != null) {
             selectedLessonForSheet = null
         } else if (noteLessonToAdd != null) {
             noteLessonToAdd = null
         } else if (showScheduleSettings) {
             showScheduleSettings = false
+        } else if (expanded && selectedGroup.isNotBlank()) {
+            expanded = false
         } else if (inlineTeacherData != null) {
             inlineTeacherData = null
         } else if (isSessionMode) {
             isSessionMode = false
+        } else if (navigationBackStack.isNotEmpty()) {
+            AppHapticManager.playTick()
+            val previousTarget = navigationBackStack.removeAt(navigationBackStack.lastIndex)
+            inlineTeacherData = null
+            onGroupSelected(previousTarget)
         }
     }
 
@@ -1248,7 +1271,6 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 Spacer(modifier = Modifier.height(12.dp))
 
                 val context2 = androidx.compose.ui.platform.LocalContext.current
-                var expanded by remember { mutableStateOf(selectedGroup.isBlank()) }
                 var inputText by remember(selectedGroup) { mutableStateOf(selectedGroup) }
                 val groupSearchFocusRequester = remember { FocusRequester() }
                 LaunchedEffect(selectedGroup) {
@@ -1404,15 +1426,14 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                                 it.fullName.contains(cleanInput, ignoreCase = true)
                                             }
                                         } else null
-                                        inlineTeacherData = null
                                         if (matchedEmp != null && !matchedEmp.urlId.isNullOrBlank()) {
                                             val eUrl = matchedEmp.urlId
                                             val eName = matchedEmp.fullName
-                                            onGroupSelected(eUrl)
+                                            navigateToTarget(eUrl)
                                             saveHistory(listOf("teacher:$eUrl|$eName") + groupHistory.filter { it != eName })
                                         } else {
                                             val finalTarget = matchedGroup ?: cleanInput
-                                            onGroupSelected(finalTarget)
+                                            navigateToTarget(finalTarget)
                                             saveHistory(listOf(finalTarget) + groupHistory)
                                         }
                                         expanded = false
@@ -1455,9 +1476,8 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable {
                                             AppHapticManager.playClick()
-                                            inlineTeacherData = null
                                             inputText = gName
-                                            onGroupSelected(gName)
+                                            navigateToTarget(gName)
                                             saveHistory(listOf(gName) + groupHistory)
                                             expanded = false
                                         }
@@ -1497,10 +1517,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable {
                                             AppHapticManager.playClick()
-                                            inlineTeacherData = null
                                             val target = eUrlId.ifBlank { eFullName }
                                             inputText = eFullName
-                                            onGroupSelected(target)
+                                            navigateToTarget(target)
                                             val historyToken = if (eUrlId.isNotBlank()) "teacher:$eUrlId|$eFullName" else eFullName
                                             saveHistory(listOf(historyToken) + groupHistory.filter { it != eFullName })
                                             expanded = false
@@ -1568,14 +1587,13 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                         .clip(RoundedCornerShape(10.dp))
                                         .clickable {
                                             AppHapticManager.playClick()
-                                            inlineTeacherData = null
                                             if (teacherParts != null) {
                                                 inputText = teacherParts.second
-                                                onGroupSelected(teacherParts.first)
+                                                navigateToTarget(teacherParts.first)
                                                 saveHistory(listOf(entry) + groupHistory)
                                             } else {
                                                 inputText = entry
-                                                onGroupSelected(entry)
+                                                navigateToTarget(entry)
                                                 saveHistory(listOf(entry) + groupHistory)
                                             }
                                             expanded = false
@@ -1891,8 +1909,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                     selectedLessonForSheet = exam
                                 },
                                 onTeacherClick = { urlId, name ->
-                                    inlineTeacherData = null
-                                    onGroupSelected(urlId)
+                                    navigateToTarget(urlId)
                                     saveHistory(listOf("teacher:$urlId|$name") + groupHistory.filter { it != name })
                                 }
                             )
@@ -2144,8 +2161,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                     noteLessonToAdd = displayLesson
                                 },
                                 onTeacherClick = { urlId, name ->
-                                    inlineTeacherData = null
-                                    onGroupSelected(urlId)
+                                    navigateToTarget(urlId)
                                     saveHistory(listOf("teacher:$urlId|$name") + groupHistory.filter { it != name })
                                 }
                             )
@@ -2329,10 +2345,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 noteLessonToAdd = displayLesson
                             },
                             onTeacherClick = { urlId, name ->
-                                    inlineTeacherData = null
-                                    onGroupSelected(urlId)
-                                    saveHistory(listOf("teacher:$urlId|$name") + groupHistory.filter { it != name })
-                                }
+                                navigateToTarget(urlId)
+                                saveHistory(listOf("teacher:$urlId|$name") + groupHistory.filter { it != name })
+                            }
                         )
                     }
                 }
@@ -2452,10 +2467,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             },
                             onLongClick = { noteLessonToAdd = lesson },
                             onTeacherClick = { urlId, name ->
-                                    inlineTeacherData = null
-                                    onGroupSelected(urlId)
-                                    saveHistory(listOf("teacher:$urlId|$name") + groupHistory.filter { it != name })
-                                }
+                                navigateToTarget(urlId)
+                                saveHistory(listOf("teacher:$urlId|$name") + groupHistory.filter { it != name })
+                            }
                         )
                     }
                 }
@@ -2808,8 +2822,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                         }
                         val openTeacherAction = {
                             if (lesson.teacherUrlId.isNotBlank()) {
-                                inlineTeacherData = null
-                                onGroupSelected(lesson.teacherUrlId)
+                                navigateToTarget(lesson.teacherUrlId)
                                 saveHistory(listOf("teacher:${lesson.teacherUrlId}|$tName") + groupHistory.filter { it != tName })
                                 selectedLessonForSheet = null
                             }
@@ -2985,7 +2998,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                         .clip(CircleShape)
                                         .background(MinAccent.copy(alpha = 0.16f))
                                         .clickable {
-                                            onGroupSelected(grpName)
+                                            navigateToTarget(grpName)
                                             selectedLessonForSheet = null
                                         }
                                         .padding(horizontal = 10.dp, vertical = 4.dp)

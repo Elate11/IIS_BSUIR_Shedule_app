@@ -1566,6 +1566,7 @@ fun MinimalistApp() {
             ?: sharedPreferences.getString("login_group", null)?.takeIf { it != "114001" && it.isNotBlank() }
             ?: ""
     ) }
+    val scheduleBackStack = remember { androidx.compose.runtime.mutableStateListOf<String>() }
 
     androidx.compose.runtime.LaunchedEffect(isLoggedIn) {
         if (isLoggedIn) {
@@ -2252,7 +2253,7 @@ fun MinimalistApp() {
                         }
                     ) {
                         when (orderedTabs.getOrElse(page) { AppTab.Schedule }) {
-                            AppTab.Schedule -> MinScheduleScreen(MinBg, actualBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, effectiveIsDarkTheme, selectedGroup, { selectedGroup = it }, selectedSubgroup, { selectedSubgroup = it; groupPrefs.edit().putInt("subgroup", it).apply() }, onOpenCampusFinder = { showCampusFinder = true })
+                            AppTab.Schedule -> MinScheduleScreen(MinBg, actualBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, effectiveIsDarkTheme, selectedGroup, { selectedGroup = it }, selectedSubgroup, { selectedSubgroup = it; groupPrefs.edit().putInt("subgroup", it).apply() }, onOpenCampusFinder = { showCampusFinder = true }, isActiveTab = pagerState.currentPage == page, navigationBackStack = scheduleBackStack)
                             AppTab.Marks -> MinMarksScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, effectiveIsDarkTheme, onBack = {})
                             AppTab.Notes -> MinNotesScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, MinAccent, selectedGroup = selectedGroup, isDarkTheme = effectiveIsDarkTheme)
                             AppTab.Profile -> MinProfileScreen(MinBg, MinCardBg, MinBorder, MinTextPrimary, MinTextSecondary, effectiveIsDarkTheme, MinAccent, particlesEnabled, particleSizeMultiplier, transitionsEnabled, transitionType, transitionSpeedMultiplier, fontFamily, textSizeMultiplier, bgMode, bgImageUri, bgBlur, bgDim, bgEmoji, customParticleColor, {
