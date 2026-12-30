@@ -1251,6 +1251,7 @@ fun MinCustomizationView(
                     val vScope = androidx.compose.runtime.rememberCoroutineScope()
                     val vPrefs = remember { vContext.getSharedPreferences("app_prefs", android.content.Context.MODE_PRIVATE) }
                     var curVideoPath by remember { mutableStateOf(vPrefs.getString("bgVideoUri", null)) }
+                    var pendingVideoPath by remember { mutableStateOf<String?>(null) }
                     var showVideoEditor by remember { mutableStateOf(false) }
                     var isApplyingVideo by remember { mutableStateOf(false) }
                     var vBrightness by remember { mutableFloatStateOf(vPrefs.getFloat("bgBrightness", 0f)) }
@@ -1268,25 +1269,18 @@ fun MinCustomizationView(
                         if (uri != null) {
                             isApplyingVideo = true
                             vScope.launch(kotlinx.coroutines.Dispatchers.IO) {
-                                val savedPath = copyVideoToInternalStorage(vContext, uri)
+                                val savedPath = copyVideoToInternalStorage(
+                                    context = vContext,
+                                    uri = uri,
+                                    filenamePrefix = "custom_background_video",
+                                    cleanupPrevious = false
+                                )
                                 withContext(kotlinx.coroutines.Dispatchers.Main) {
                                     isApplyingVideo = false
                                     if (savedPath != null) {
-                                        curVideoPath = savedPath
-                                        vZoom = 1f; vOffX = 0f; vOffY = 0f; vRot = 0
-                                        vPrefs.edit()
-                                            .putString("bgVideoUri", savedPath)
-                                            .putFloat("bgVideoZoom", 1f)
-                                            .putFloat("bgVideoOffsetX", 0f)
-                                            .putFloat("bgVideoOffsetY", 0f)
-                                            .putInt("bgVideoRotation", 0)
-                                            .apply()
-                                        onBgModeChange("Video")
-                                        android.widget.Toast.makeText(
-                                            vContext,
-                                            "Видео-обои установлены",
-                                            android.widget.Toast.LENGTH_SHORT
-                                        ).show()
+                                        // Open framing & color grading editor immediately, just like photo wallpaper
+                                        pendingVideoPath = savedPath
+                                        showVideoEditor = true
                                     } else {
                                         android.widget.Toast.makeText(
                                             vContext,
@@ -1314,7 +1308,7 @@ fun MinCustomizationView(
                             colors = ButtonDefaults.outlinedButtonColors(contentColor = MinTextPrimary)
                         ) {
                             AutoResizedText(
-                                if (isApplyingVideo) "Установка..." else if (curVideoPath == null) "Поставить видео" else "Сменить видео",
+                                if (isApplyingVideo) "Загрузка..." else if (curVideoPath == null) "Поставить видео" else "Сменить видео",
                                 fontSize = 14.sp,
                                 minFontSize = 10.sp,
                                 color = MinTextPrimary,
@@ -1326,6 +1320,7 @@ fun MinCustomizationView(
                             OutlinedButton(
                                 onClick = {
                                     AppHapticManager.playClick()
+                                    pendingVideoPath = null
                                     showVideoEditor = true
                                 },
                                 border = androidx.compose.foundation.BorderStroke(1.5.dp, currentAccent),
@@ -1343,7 +1338,8 @@ fun MinCustomizationView(
                         }
                     }
 
-                    val videoPathForEditor = curVideoPath
+                    val isNewPendingVideo = pendingVideoPath != null
+                    val videoPathForEditor = pendingVideoPath ?: curVideoPath
                     if (showVideoEditor && videoPathForEditor != null) {
                         BgVideoEditorDialog(
                             sourcePath = videoPathForEditor,
@@ -1355,20 +1351,33 @@ fun MinCustomizationView(
                             initialDim = bgDim,
                             initialSpeed = vSpeed,
                             initialMuted = vMuted,
-                            initialZoom = vZoom,
-                            initialOffsetXNorm = vOffX,
-                            initialOffsetYNorm = vOffY,
-                            initialRotationDeg = vRot,
+                            initialZoom = if (isNewPendingVideo) 1f else vZoom,
+                            initialOffsetXNorm = if (isNewPendingVideo) 0f else vOffX,
+                            initialOffsetYNorm = if (isNewPendingVideo) 0f else vOffY,
+                            initialRotationDeg = if (isNewPendingVideo) 0 else vRot,
                             isDarkTheme = isDarkTheme,
                             MinBorder = MinBorder,
                             MinTextPrimary = MinTextPrimary,
                             MinTextSecondary = MinTextSecondary,
                             MinAccent = currentAccent,
-                            onDismiss = { showVideoEditor = false },
+                            onDismiss = {
+                                val tempToRemove = pendingVideoPath
+                                if (tempToRemove != null && tempToRemove != curVideoPath) {
+                                    vScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                        runCatching { java.io.File(tempToRemove).delete() }
+                                    }
+                                }
+                                pendingVideoPath = null
+                                showVideoEditor = false
+                            },
                             onApply = { b, c, s, w, bl, dm, sp, m, zm, ox, oy, rot ->
+                                val appliedPath = videoPathForEditor
+                                curVideoPath = appliedPath
+                                pendingVideoPath = null
                                 vBrightness = b; vContrast = c; vSaturation = s; vWarmth = w
                                 vSpeed = sp; vMuted = m; vZoom = zm; vOffX = ox; vOffY = oy; vRot = rot
                                 vPrefs.edit()
+                                    .putString("bgVideoUri", appliedPath)
                                     .putFloat("bgBrightness", b)
                                     .putFloat("bgContrast", c)
                                     .putFloat("bgSaturation", s)
@@ -1380,10 +1389,22 @@ fun MinCustomizationView(
                                     .putFloat("bgVideoOffsetY", oy)
                                     .putInt("bgVideoRotation", rot)
                                     .apply()
+                                // Clean up any stale background video copies in background
+                                vScope.launch(kotlinx.coroutines.Dispatchers.IO) {
+                                    val keepName = java.io.File(appliedPath).name
+                                    vContext.filesDir.listFiles { f ->
+                                        f.name.startsWith("custom_background_video") && f.name.endsWith(".mp4") && f.name != keepName
+                                    }?.forEach { old -> runCatching { old.delete() } }
+                                }
                                 onBgBlurChange(bl)
                                 onBgDimChange(dm)
                                 onBgModeChange("Video")
                                 showVideoEditor = false
+                                android.widget.Toast.makeText(
+                                    vContext,
+                                    "Видео-обои установлены",
+                                    android.widget.Toast.LENGTH_SHORT
+                                ).show()
                             }
                         )
                     }

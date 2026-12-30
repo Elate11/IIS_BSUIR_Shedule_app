@@ -744,7 +744,12 @@ private fun VideoSliderRow(
  * Copies picked video Uri into a fresh uniquely-named internal file so we NEVER overwrite
  * an active MediaPlayer file descriptor, then removes stale old background video files.
  */
-fun copyVideoToInternalStorage(context: Context, uri: Uri, filenamePrefix: String = "custom_background_video"): String? {
+fun copyVideoToInternalStorage(
+    context: Context,
+    uri: Uri,
+    filenamePrefix: String = "custom_background_video",
+    cleanupPrevious: Boolean = true
+): String? {
     return try {
         val uniqueName = "${filenamePrefix}_${System.currentTimeMillis()}.mp4"
         val outFile = File(context.filesDir, uniqueName)
@@ -754,11 +759,13 @@ fun copyVideoToInternalStorage(context: Context, uri: Uri, filenamePrefix: Strin
             }
         }
         if (outFile.exists() && outFile.length() > 0L) {
-            // Clean up older background video copies safely
-            context.filesDir.listFiles { f ->
-                f.name.startsWith(filenamePrefix) && f.name.endsWith(".mp4") && f.name != uniqueName
-            }?.forEach { old ->
-                try { old.delete() } catch (_: Throwable) {}
+            if (cleanupPrevious) {
+                // Clean up older background video copies safely
+                context.filesDir.listFiles { f ->
+                    f.name.startsWith(filenamePrefix) && f.name.endsWith(".mp4") && f.name != uniqueName
+                }?.forEach { old ->
+                    try { old.delete() } catch (_: Throwable) {}
+                }
             }
             outFile.absolutePath
         } else {
