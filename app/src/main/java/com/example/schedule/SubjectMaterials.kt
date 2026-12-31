@@ -1,15 +1,23 @@
 package com.example.schedule
 
+import android.Manifest
 import android.content.ClipData
 import android.content.ClipboardManager
+import android.content.ContentValues
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.Build
+import android.os.Environment
+import android.provider.CalendarContract
+import android.provider.MediaStore
 import android.provider.OpenableColumns
 import android.webkit.MimeTypeMap
 import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.core.content.ContextCompat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -30,6 +38,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.AttachFile
+import androidx.compose.material.icons.outlined.CloudSync
 import androidx.compose.material.icons.outlined.Code
 import androidx.compose.material.icons.outlined.ContentCopy
 import androidx.compose.material.icons.outlined.ContentPaste
@@ -101,7 +110,14 @@ data class SubjectMaterial(
 object SubjectMaterialsStore {
     private const val PREFS_NAME = "subject_materials_prefs"
     private const val KEY_ALL_ITEMS = "materials_json_v1"
+    private const val KEY_VAULT_EVENT_ID = "materials_calendar_vault_event_id"
     private const val FILES_SUBDIR = "subject_materials"
+    const val CALENDAR_META_START = "[IIS_BSUIR_MATERIALS v1]"
+    private const val CALENDAR_META_END = "[/IIS_BSUIR_MATERIALS]"
+    private const val VAULT_TITLE = "IIS БГУИР · Материалы и ссылки"
+
+    @Volatile
+    private var autoRestoreAttemptedThisSession = false
 
     /**
      * Produces a stable key shared across all lesson types (ЛК, ПЗ, ЛР, Экзамен, Консультация)
@@ -313,8 +329,246 @@ object SubjectMaterialsStore {
             val all = loadAll(context)
             all.add(0, item)
             saveAll(context, all)
+            // Best-effort copy into public Documents/IIS_BSUIR/ so PDFs & files also survive app uninstall
+            mirrorFileToPublicDocuments(context, subjectKey, displayName, mimeType, destFile)
             item
         }.getOrNull()
+    }
+
+    private fun mirrorFileToPublicDocuments(
+        context: Context,
+        subjectKey: String,
+        displayName: String,
+        mimeType: String,
+        sourceFile: File
+    ) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) return
+        runCatching {
+            val safeSubj = subjectKey.replace(Regex("[^a-zA-Z0-9а-яА-ЯёЁ_-]"), "_").take(32).ifBlank { "Общее" }
+            val relPath = "${Environment.DIRECTORY_DOCUMENTS}/IIS_BSUIR/$safeSubj"
+            val values = ContentValues().apply {
+                put(MediaStore.MediaColumns.DISPLAY_NAME, displayName)
+                put(MediaStore.MediaColumns.MIME_TYPE, mimeType.ifBlank { "application/octet-stream" })
+                put(MediaStore.MediaColumns.RELATIVE_PATH, relPath)
+            }
+            val collection = MediaStore.Files.getContentUri("external")
+            val destUri = context.contentResolver.insert(collection, values) ?: return
+            context.contentResolver.openOutputStream(destUri)?.use { out ->
+                sourceFile.inputStream().use { inp -> inp.copyTo(out) }
+            }
+        }
+    }
+
+    // Pure JVM serialization for Google Calendar cloud backup (unit-testable)
+    fun buildCalendarVaultDescription(items: List<SubjectMaterial>): String {
+        val linkItems = items.filter { it.type == SubjectMaterialType.LINK }
+        val sb = StringBuilder()
+        if (linkItems.isNotEmpty()) {
+            sb.append("Сохранённые ссылки по предметам (авто-бэкап ИИС БГУИР):\n")
+            linkItems.groupBy { it.subjectKey }.forEach { (subj, list) ->
+                sb.append("\n• ").append(subj.uppercase()).append(":\n")
+                list.forEach { m ->
+                    sb.append("  - ").append(m.title).append(": ").append(m.target).append("\n")
+                }
+            }
+            sb.append("\n")
+        } else {
+            sb.append("Хранилище материалов ИИС БГУИР\n\n")
+        }
+        val arr = JSONArray()
+        linkItems.forEach { m ->
+            arr.put(
+                JSONObject().apply {
+                    put("id", m.id)
+                    put("s", m.subjectKey)
+                    put("t", m.title)
+                    put("u", m.target)
+                    put("a", m.addedAt)
+                }
+            )
+        }
+        sb.append(CALENDAR_META_START).append("\n")
+        sb.append(arr.toString()).append("\n")
+        sb.append(CALENDAR_META_END)
+        return sb.toString()
+    }
+
+    fun parseCalendarVaultDescription(description: String?): List<SubjectMaterial> {
+        if (description.isNullOrBlank()) return emptyList()
+        val startIdx = description.indexOf(CALENDAR_META_START)
+        if (startIdx < 0) return emptyList()
+        val payloadStart = startIdx + CALENDAR_META_START.length
+        val endIdx = description.indexOf(CALENDAR_META_END, payloadStart)
+        val jsonStr = (if (endIdx > payloadStart) description.substring(payloadStart, endIdx) else description.substring(payloadStart)).trim()
+        if (jsonStr.isBlank()) return emptyList()
+        val out = mutableListOf<SubjectMaterial>()
+        runCatching {
+            val arr = JSONArray(jsonStr)
+            for (i in 0 until arr.length()) {
+                val o = arr.getJSONObject(i)
+                val subj = o.optString("s").trim()
+                val url = normalizeUrl(o.optString("u"))
+                if (subj.isBlank() || url.isBlank()) continue
+                val title = o.optString("t").trim().ifBlank { inferLinkTitle(url) }
+                val id = o.optString("id").trim().ifBlank { UUID.randomUUID().toString() }
+                val addedAt = o.optLong("a", System.currentTimeMillis())
+                out.add(
+                    SubjectMaterial(
+                        id = id,
+                        subjectKey = subj,
+                        type = SubjectMaterialType.LINK,
+                        title = title,
+                        target = url,
+                        addedAt = addedAt
+                    )
+                )
+            }
+        }
+        return out
+    }
+
+    fun hasCalendarPermissions(context: Context): Boolean =
+        ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) == PackageManager.PERMISSION_GRANTED &&
+            ContextCompat.checkSelfPermission(context, Manifest.permission.WRITE_CALENDAR) == PackageManager.PERMISSION_GRANTED
+
+    private fun findExistingVaultEventId(context: Context): Long? {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
+            return null
+        }
+        val sp = context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        val cachedId = sp.getLong(KEY_VAULT_EVENT_ID, -1L)
+        if (cachedId > 0L) {
+            val exists = runCatching {
+                context.contentResolver.query(
+                    CalendarContract.Events.CONTENT_URI,
+                    arrayOf(CalendarContract.Events._ID),
+                    "${CalendarContract.Events._ID} = ? AND (${CalendarContract.Events.DELETED} IS NULL OR ${CalendarContract.Events.DELETED} = 0)",
+                    arrayOf(cachedId.toString()),
+                    null
+                )?.use { it.moveToFirst() } ?: false
+            }.getOrDefault(false)
+            if (exists) return cachedId
+        }
+        return runCatching {
+            context.contentResolver.query(
+                CalendarContract.Events.CONTENT_URI,
+                arrayOf(CalendarContract.Events._ID),
+                "(${CalendarContract.Events.DELETED} IS NULL OR ${CalendarContract.Events.DELETED} = 0) AND ${CalendarContract.Events.DESCRIPTION} LIKE ?",
+                arrayOf("%$CALENDAR_META_START%"),
+                "${CalendarContract.Events._ID} DESC"
+            )?.use { c ->
+                if (c.moveToFirst()) c.getLong(0) else null
+            }
+        }.getOrNull()?.also { foundId ->
+            sp.edit().putLong(KEY_VAULT_EVENT_ID, foundId).apply()
+        }
+    }
+
+    /**
+     * Silently mirrors all saved subject links into a single quiet, zero-reminder Google Calendar vault event
+     * so they survive app uninstallation and even switching phones.
+     */
+    suspend fun syncBackupToCalendar(context: Context): Boolean = withContext(Dispatchers.IO) {
+        if (!hasCalendarPermissions(context)) return@withContext false
+        val calId = GoogleCalendarSync.getPrimaryCalendarId(context) ?: return@withContext false
+        val allItems = loadAll(context)
+        val description = buildCalendarVaultDescription(allItems)
+        val existingId = findExistingVaultEventId(context)
+
+        // Quiet historical all-day anchor (01.09.2020 UTC) with zero reminders so it never clutters today
+        val anchorStartMs = 1598918400000L
+        val anchorEndMs = anchorStartMs + 86_400_000L
+
+        return@withContext runCatching {
+            val values = ContentValues().apply {
+                put(CalendarContract.Events.TITLE, VAULT_TITLE)
+                put(CalendarContract.Events.DESCRIPTION, description)
+                put(CalendarContract.Events.DTSTART, anchorStartMs)
+                put(CalendarContract.Events.DTEND, anchorEndMs)
+                put(CalendarContract.Events.ALL_DAY, 1)
+                put(CalendarContract.Events.EVENT_TIMEZONE, "UTC")
+                put(CalendarContract.Events.AVAILABILITY, CalendarContract.Events.AVAILABILITY_FREE)
+                put(CalendarContract.Events.HAS_ALARM, 0)
+            }
+            if (existingId != null && existingId > 0L) {
+                val uri = android.content.ContentUris.withAppendedId(CalendarContract.Events.CONTENT_URI, existingId)
+                context.contentResolver.update(uri, values, null, null) > 0
+            } else {
+                values.put(CalendarContract.Events.CALENDAR_ID, calId)
+                val inserted = context.contentResolver.insert(CalendarContract.Events.CONTENT_URI, values)
+                val newId = inserted?.lastPathSegment?.toLongOrNull()
+                if (newId != null && newId > 0L) {
+                    context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                        .edit()
+                        .putLong(KEY_VAULT_EVENT_ID, newId)
+                        .apply()
+                    true
+                } else false
+            }
+        }.getOrDefault(false)
+    }
+
+    /**
+     * Restores all backed-up subject links from Google Calendar after app reinstall (deduplicated).
+     * Returns the count of newly restored materials.
+     */
+    suspend fun restoreFromCalendar(context: Context): Int = withContext(Dispatchers.IO) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
+            return@withContext 0
+        }
+        val restored = mutableListOf<SubjectMaterial>()
+        runCatching {
+            context.contentResolver.query(
+                CalendarContract.Events.CONTENT_URI,
+                arrayOf(CalendarContract.Events._ID, CalendarContract.Events.DESCRIPTION),
+                "(${CalendarContract.Events.DELETED} IS NULL OR ${CalendarContract.Events.DELETED} = 0) AND ${CalendarContract.Events.DESCRIPTION} LIKE ?",
+                arrayOf("%$CALENDAR_META_START%"),
+                "${CalendarContract.Events._ID} DESC"
+            )?.use { cursor ->
+                var firstIdSaved = false
+                while (cursor.moveToNext()) {
+                    val evId = cursor.getLong(0)
+                    val desc = cursor.getString(1)
+                    if (!firstIdSaved && evId > 0L) {
+                        firstIdSaved = true
+                        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+                            .edit()
+                            .putLong(KEY_VAULT_EVENT_ID, evId)
+                            .apply()
+                    }
+                    restored.addAll(parseCalendarVaultDescription(desc))
+                }
+            }
+        }
+        if (restored.isEmpty()) return@withContext 0
+
+        val current = loadAll(context)
+        val existingKeys = current.map { "${it.subjectKey}|${it.target.trim().lowercase()}" }.toMutableSet()
+        var addedCount = 0
+        for (item in restored) {
+            val dedupKey = "${item.subjectKey}|${item.target.trim().lowercase()}"
+            if (existingKeys.add(dedupKey)) {
+                current.add(item)
+                addedCount++
+            }
+        }
+        if (addedCount > 0) {
+            saveAll(context, current)
+        }
+        addedCount
+    }
+
+    /**
+     * Runs once per app session automatically when Calendar permission is available,
+     * seamlessly restoring materials after accidental uninstall/reinstall.
+     */
+    suspend fun autoRestoreIfNeeded(context: Context): Int {
+        if (autoRestoreAttemptedThisSession) return 0
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.READ_CALENDAR) != PackageManager.PERMISSION_GRANTED) {
+            return 0
+        }
+        autoRestoreAttemptedThisSession = true
+        return restoreFromCalendar(context)
     }
 
     fun delete(context: Context, id: String) {
@@ -418,9 +672,34 @@ fun SubjectMaterialsSection(
     var linkUrlInput by remember(subjectKey) { mutableStateOf("") }
     var linkTitleInput by remember(subjectKey) { mutableStateOf("") }
     var isImportingFile by remember { mutableStateOf(false) }
+    var isSyncingCloud by remember { mutableStateOf(false) }
 
     LaunchedEffect(subjectKey) {
-        items = SubjectMaterialsStore.getForSubject(context, subjectKey)
+        val restored = SubjectMaterialsStore.autoRestoreIfNeeded(context)
+        if (restored > 0) {
+            items = SubjectMaterialsStore.getForSubject(context, subjectKey)
+        } else {
+            items = SubjectMaterialsStore.getForSubject(context, subjectKey)
+        }
+    }
+
+    val calendarPermLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val granted = grants[Manifest.permission.READ_CALENDAR] == true
+        if (granted) {
+            isSyncingCloud = true
+            scope.launch {
+                val restored = SubjectMaterialsStore.restoreFromCalendar(context)
+                SubjectMaterialsStore.syncBackupToCalendar(context)
+                items = SubjectMaterialsStore.getForSubject(context, subjectKey)
+                isSyncingCloud = false
+                val msg = if (restored > 0) "Восстановлено из календаря: $restored" else "Синхронизировано с календарём"
+                Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+            }
+        } else {
+            Toast.makeText(context, "Нужен доступ к календарю для облачного бэкапа ссылок", Toast.LENGTH_SHORT).show()
+        }
     }
 
     val filePickerLauncher = rememberLauncherForActivityResult(
@@ -477,19 +756,64 @@ fun SubjectMaterialsSection(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            if (items.isNotEmpty()) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (items.isNotEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(accentColor.copy(alpha = 0.22f))
+                            .padding(horizontal = 8.dp, vertical = 2.dp)
+                    ) {
+                        Text(
+                            text = "${items.size}",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = accentColor
+                        )
+                    }
+                }
                 Box(
                     modifier = Modifier
+                        .size(30.dp)
                         .clip(CircleShape)
-                        .background(accentColor.copy(alpha = 0.22f))
-                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                        .background(Color.White.copy(alpha = 0.08f))
+                        .clickable(enabled = !isSyncingCloud) {
+                            AppHapticManager.playClick()
+                            if (SubjectMaterialsStore.hasCalendarPermissions(context)) {
+                                isSyncingCloud = true
+                                scope.launch {
+                                    val restored = SubjectMaterialsStore.restoreFromCalendar(context)
+                                    val synced = SubjectMaterialsStore.syncBackupToCalendar(context)
+                                    items = SubjectMaterialsStore.getForSubject(context, subjectKey)
+                                    isSyncingCloud = false
+                                    val msg = when {
+                                        restored > 0 -> "Восстановлено из календаря: $restored"
+                                        synced -> "Ссылки сохранены в облако календаря"
+                                        else -> "Не найден календарь для синхронизации"
+                                    }
+                                    Toast.makeText(context, msg, Toast.LENGTH_SHORT).show()
+                                }
+                            } else {
+                                calendarPermLauncher.launch(
+                                    arrayOf(Manifest.permission.READ_CALENDAR, Manifest.permission.WRITE_CALENDAR)
+                                )
+                            }
+                        },
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = "${items.size}",
-                        fontSize = 11.5.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = accentColor
-                    )
+                    if (isSyncingCloud) {
+                        CircularProgressIndicator(modifier = Modifier.size(14.dp), strokeWidth = 2.dp, color = accentColor)
+                    } else {
+                        Icon(
+                            imageVector = Icons.Outlined.CloudSync,
+                            contentDescription = "Синхронизация и восстановление из календаря",
+                            tint = accentColor,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
                 }
             }
         }
@@ -602,6 +926,7 @@ fun SubjectMaterialsSection(
                                     AppHapticManager.playClick()
                                     SubjectMaterialsStore.delete(context, item.id)
                                     items = SubjectMaterialsStore.getForSubject(context, subjectKey)
+                                    scope.launch { SubjectMaterialsStore.syncBackupToCalendar(context) }
                                 },
                             contentAlignment = Alignment.Center
                         ) {
@@ -731,6 +1056,7 @@ fun SubjectMaterialsSection(
                                     linkUrlInput = ""
                                     linkTitleInput = ""
                                     showAddLinkForm = false
+                                    scope.launch { SubjectMaterialsStore.syncBackupToCalendar(context) }
                                 }
                             },
                         contentAlignment = Alignment.Center

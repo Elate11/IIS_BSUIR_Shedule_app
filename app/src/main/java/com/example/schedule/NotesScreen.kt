@@ -369,6 +369,8 @@ object GoogleCalendarSync {
         val rawTitle = title?.trim().orEmpty()
         val rawDesc = description?.trim().orEmpty()
         if (rawTitle.isEmpty() && rawDesc.isEmpty()) return null
+        // Never import the Subject Materials backup vault event as a Note
+        if (rawDesc.contains(SubjectMaterialsStore.CALENDAR_META_START)) return null
 
         val cal = java.util.Calendar.getInstance().apply { timeInMillis = dtStartMillis }
         val dateStr = "%02d.%02d.%04d".format(

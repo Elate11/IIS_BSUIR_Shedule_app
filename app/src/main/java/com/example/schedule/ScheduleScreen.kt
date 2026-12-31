@@ -382,6 +382,10 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     var isProgrammaticScroll by remember { mutableStateOf(false) }
     var isScheduleRefreshing by remember { mutableStateOf(false) }
 
+    LaunchedEffect(Unit) {
+        SubjectMaterialsStore.autoRestoreIfNeeded(context)
+    }
+
     LaunchedEffect(isScheduleRefreshing) {
         if (isScheduleRefreshing) {
             kotlinx.coroutines.delay(2500L)
