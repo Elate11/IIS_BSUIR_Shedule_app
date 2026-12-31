@@ -144,8 +144,10 @@ fun CampusFinderScreen(
     var scanningRooms by remember { mutableStateOf(false) }
 
     val dayNamesRu = listOf("Понедельник", "Вторник", "Среда", "Четверг", "Пятница", "Суббота", "Воскресенье")
+    val dayShortRu = listOf("Пн", "Вт", "Ср", "Чт", "Пт", "Сб", "Вс")
     val (todayDow, todayWeek) = remember { getBsuirWeekForCalendarDay(7) }
     val todayKey = dayNamesRu.getOrElse(todayDow - 1) { "Понедельник" }
+    val todayShort = dayShortRu.getOrElse(todayDow - 1) { "Пн" }
     val nowCal = Calendar.getInstance()
     val nowMin = nowCal.get(Calendar.HOUR_OF_DAY) * 60 + nowCal.get(Calendar.MINUTE)
     val todayDateStr = "%02d.%02d.%04d".format(
@@ -346,7 +348,7 @@ fun CampusFinderScreen(
                 }
 
                 Text(
-                    text = "$todayWeek нед. · ${todayKey.take(2)}",
+                    text = "$todayWeek нед. · $todayShort",
                     fontSize = 13.sp,
                     fontWeight = FontWeight.Medium,
                     color = MinTextSecondary,

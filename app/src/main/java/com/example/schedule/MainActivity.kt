@@ -55,6 +55,8 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.outlined.ArrowForward
+import androidx.compose.material.icons.automirrored.outlined.Login
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -3440,56 +3442,70 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
         }
     }
 
-    val canvasBg = if (isDarkTheme) Color(0xFF000000) else Color(0xFFF5F5F7)
-    val cardBg = if (isDarkTheme) Color(0xFF1C1C1E) else Color(0xFFFFFFFF)
-    val glassCardBg = if (isDarkTheme) Color(0xBA1C1C1E) else Color(0xB8FFFFFF)
-    val elevatedBg = if (isDarkTheme) Color(0xFF2C2C2E) else Color(0xFFF5F5F7)
-    val hairlineBorder = if (isDarkTheme) Color(0x1FFFFFFF) else Color(0x14000000)
-    val headingColor = if (isDarkTheme) Color(0xFFF5F5F7) else Color(0xFF1D1D1F)
-    val secondaryColor = Color(0xFF86868B)
-    val systemBlue = if (isDarkTheme) Color(0xFF007AFF) else Color(0xFF0071E3)
-    val appleEase = remember { androidx.compose.animation.core.CubicBezierEasing(0.22f, 1f, 0.36f, 1f) }
-    val hazeState = remember { HazeState() }
+    // Android Material Design 3 Expressive / Material Kit 3 Tonal Palette
+    val m3Surface = if (isDarkTheme) Color(0xFF111318) else Color(0xFFF8F9FF)
+    val m3SurfaceContainer = if (isDarkTheme) Color(0xFF1D2027) else Color(0xFFECEFF7)
+    val m3SurfaceContainerHigh = if (isDarkTheme) Color(0xFF272B33) else Color(0xFFE1E5F0)
+    val m3Primary = if (isDarkTheme) Color(0xFFA8C7FA) else Color(0xFF1B5FD9)
+    val m3OnPrimary = if (isDarkTheme) Color(0xFF062E6F) else Color(0xFFFFFFFF)
+    val m3PrimaryContainer = if (isDarkTheme) Color(0xFF0842A0) else Color(0xFFD8E2FF)
+    val m3OnPrimaryContainer = if (isDarkTheme) Color(0xFFD3E3FD) else Color(0xFF001A41)
+    val m3SecondaryContainer = if (isDarkTheme) Color(0xFF222A38) else Color(0xFFE1E8F8)
+    val m3OnSecondaryContainer = if (isDarkTheme) Color(0xFFD6E2FA) else Color(0xFF132238)
+    val m3OnSurface = if (isDarkTheme) Color(0xFFE3E2E9) else Color(0xFF191C22)
+    val m3OnSurfaceVariant = if (isDarkTheme) Color(0xFFC4C6D0) else Color(0xFF44474F)
+    val m3OutlineVariant = if (isDarkTheme) Color(0xFF44474F) else Color(0xFFC4C6D0)
+    val m3ErrorContainer = if (isDarkTheme) Color(0xFF690005) else Color(0xFFFFDAD6)
+    val m3OnErrorContainer = if (isDarkTheme) Color(0xFFFFDAD6) else Color(0xFF410002)
 
+    val m3ExpressiveEase = remember { androidx.compose.animation.core.CubicBezierEasing(0.2f, 0f, 0f, 1f) }
     val loginInputColors = LocalAppInputColors.current
-    val inputBg = if (loginInputColors.containerColor != Color.Unspecified) loginInputColors.containerColor else elevatedBg
-    val inputTextColor = if (loginInputColors.textColor != Color.Unspecified) loginInputColors.textColor else headingColor
+    val fieldContainerBg = if (loginInputColors.containerColor != Color.Unspecified) loginInputColors.containerColor else m3SurfaceContainerHigh
+    val fieldTextColor = if (loginInputColors.textColor != Color.Unspecified) loginInputColors.textColor else m3OnSurface
 
-    val loginBorderColor by animateColorAsState(
-        targetValue = if (loginFocused) systemBlue else hairlineBorder,
-        animationSpec = tween(220, easing = appleEase),
-        label = "appleLoginBorder"
+    val loginOutlineColor by animateColorAsState(
+        targetValue = if (loginFocused) m3Primary else m3OutlineVariant,
+        animationSpec = tween(200, easing = m3ExpressiveEase),
+        label = "m3LoginOutline"
     )
-    val passBorderColor by animateColorAsState(
-        targetValue = if (passwordFocused) systemBlue else hairlineBorder,
-        animationSpec = tween(220, easing = appleEase),
-        label = "applePassBorder"
+    val passOutlineColor by animateColorAsState(
+        targetValue = if (passwordFocused) m3Primary else m3OutlineVariant,
+        animationSpec = tween(200, easing = m3ExpressiveEase),
+        label = "m3PassOutline"
+    )
+    val loginLabelColor by animateColorAsState(
+        targetValue = if (loginFocused) m3Primary else m3OnSurfaceVariant,
+        animationSpec = tween(200, easing = m3ExpressiveEase),
+        label = "m3LoginLabel"
+    )
+    val passLabelColor by animateColorAsState(
+        targetValue = if (passwordFocused) m3Primary else m3OnSurfaceVariant,
+        animationSpec = tween(200, easing = m3ExpressiveEase),
+        label = "m3PassLabel"
     )
     val scrollState = rememberScrollState()
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(canvasBg)
+            .background(m3Surface)
     ) {
-        // Subtle monochrome top light source so frosted glass cards catch authentic Apple depth
+        // Subtle Material You tonal top ambient bloom (pure tonal, no harsh neon)
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .haze(state = hazeState)
                 .drawBehind {
                     drawRect(
                         brush = androidx.compose.ui.graphics.Brush.radialGradient(
                             colors = if (isDarkTheme) listOf(
-                                Color(0xFF1A2233).copy(alpha = 0.42f),
-                                Color(0xFF0B0E14).copy(alpha = 0.18f),
+                                m3PrimaryContainer.copy(alpha = 0.28f),
                                 Color.Transparent
                             ) else listOf(
-                                Color(0xFF0071E3).copy(alpha = 0.08f),
+                                m3PrimaryContainer.copy(alpha = 0.55f),
                                 Color.Transparent
                             ),
-                            center = Offset(size.width * 0.5f, size.height * 0.14f),
-                            radius = size.width * 0.85f
+                            center = Offset(size.width * 0.5f, size.height * 0.12f),
+                            radius = size.width * 0.92f
                         )
                     )
                 }
@@ -3516,121 +3532,141 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
                     modifier = Modifier.fillMaxWidth(),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Spacer(modifier = Modifier.height(72.dp))
+                    Spacer(modifier = Modifier.height(64.dp))
 
-                    // Squircle App Icon (Apple 22.37% corner ratio: 72dp -> 17dp)
+                    // Material 3 Expressive Concentric Tonal Icon Badge
                     Box(
                         modifier = Modifier
-                            .size(72.dp)
-                            .clip(RoundedCornerShape(17.dp))
-                            .background(Color.White)
-                            .border(0.5.dp, hairlineBorder, RoundedCornerShape(17.dp)),
+                            .size(92.dp)
+                            .clip(RoundedCornerShape(32.dp))
+                            .background(m3SecondaryContainer.copy(alpha = if (isDarkTheme) 0.72f else 0.85f)),
                         contentAlignment = Alignment.Center
                     ) {
-                        androidx.compose.foundation.Image(
-                            painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_launcher_foreground),
-                            contentDescription = "ИИС БГУИР",
-                            contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                        Box(
                             modifier = Modifier
-                                .fillMaxSize()
-                                .scale(1.38f)
-                        )
+                                .size(72.dp)
+                                .clip(RoundedCornerShape(24.dp))
+                                .background(Color.White),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            androidx.compose.foundation.Image(
+                                painter = androidx.compose.ui.res.painterResource(id = R.drawable.ic_launcher_foreground),
+                                contentDescription = "ИИС БГУИР",
+                                contentScale = androidx.compose.ui.layout.ContentScale.Crop,
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .scale(1.36f)
+                            )
+                        }
                     }
 
                     Spacer(modifier = Modifier.height(34.dp))
 
-                    // Frosted Glass Main Sign-In Card (28dp outer squircle, 24dp internal whitespace)
-                    val cardShape = RoundedCornerShape(28.dp)
+                    // Material 3 Tonal Sign-In Card (32dp expressive shape, pure tonal elevation)
+                    val cardShape = RoundedCornerShape(32.dp)
                     Column(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(cardShape)
-                            .hazeChild(
-                                state = hazeState,
-                                shape = cardShape,
-                                style = HazeStyle(
-                                    tint = glassCardBg,
-                                    blurRadius = 20.dp
-                                )
-                            )
-                            .background(glassCardBg)
-                            .border(0.75.dp, hairlineBorder, cardShape)
-                            .padding(24.dp)
+                            .background(m3SurfaceContainer)
+                            .padding(22.dp)
                     ) {
-                        // Field 1: Gradebook Number (14dp concentric inner radius)
+                        // Field 1: Gradebook Number — M3 tonal field with leading icon & floating label
+                        val loginFloating = loginFocused || gradebookNumber.isNotEmpty()
+                        val loginLabelSize by animateFloatAsState(
+                            targetValue = if (loginFloating) 11.5f else 15.5f,
+                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
+                            label = "m3LoginLabelSize"
+                        )
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 54.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(inputBg)
+                                .heightIn(min = 60.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(fieldContainerBg)
                                 .border(
-                                    width = if (loginFocused) 1.5.dp else 0.75.dp,
-                                    color = loginBorderColor,
-                                    shape = RoundedCornerShape(14.dp)
+                                    width = if (loginFocused) 2.dp else 1.dp,
+                                    color = loginOutlineColor,
+                                    shape = RoundedCornerShape(18.dp)
                                 )
-                                .padding(horizontal = 16.dp, vertical = 12.dp),
+                                .padding(start = 16.dp, end = 10.dp, top = 8.dp, bottom = 8.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                androidx.compose.foundation.text.BasicTextField(
-                                    value = gradebookNumber,
-                                    onValueChange = {
-                                        gradebookNumber = it
-                                        if (errorMessage != null) errorMessage = null
-                                    },
-                                    singleLine = true,
-                                    textStyle = LocalTextStyle.current.copy(
-                                        fontSize = 16.sp,
-                                        lineHeight = 23.sp,
-                                        fontWeight = FontWeight.Normal,
-                                        color = inputTextColor
-                                    ),
-                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(systemBlue),
-                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
-                                        imeAction = ImeAction.Next
-                                    ),
-                                    keyboardActions = KeyboardActions(
-                                        onNext = { passwordFocusRequester.requestFocus() }
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .onFocusChanged { loginFocused = it.isFocused },
-                                    decorationBox = { innerTextField ->
-                                        Box(contentAlignment = Alignment.CenterStart) {
-                                            if (gradebookNumber.isEmpty()) {
-                                                Text(
-                                                    text = "Номер зачётки",
-                                                    fontSize = 16.sp,
-                                                    lineHeight = 23.sp,
-                                                    color = secondaryColor
-                                                )
-                                            }
-                                            innerTextField()
-                                        }
-                                    }
+                                Icon(
+                                    imageVector = Icons.Outlined.Badge,
+                                    contentDescription = null,
+                                    tint = loginLabelColor,
+                                    modifier = Modifier.size(21.dp)
                                 )
-                                if (gradebookNumber.isNotEmpty()) {
-                                    Box(
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    if (loginFloating) {
+                                        Text(
+                                            text = "Номер зачётки",
+                                            fontSize = loginLabelSize.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = loginLabelColor,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    androidx.compose.foundation.text.BasicTextField(
+                                        value = gradebookNumber,
+                                        onValueChange = {
+                                            gradebookNumber = it
+                                            if (errorMessage != null) errorMessage = null
+                                        },
+                                        singleLine = true,
+                                        textStyle = LocalTextStyle.current.copy(
+                                            fontSize = 16.sp,
+                                            lineHeight = 22.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = fieldTextColor
+                                        ),
+                                        cursorBrush = androidx.compose.ui.graphics.SolidColor(m3Primary),
+                                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Number,
+                                            imeAction = ImeAction.Next
+                                        ),
+                                        keyboardActions = KeyboardActions(
+                                            onNext = { passwordFocusRequester.requestFocus() }
+                                        ),
                                         modifier = Modifier
-                                            .size(22.dp)
-                                            .clip(CircleShape)
-                                            .background(secondaryColor.copy(alpha = 0.25f))
-                                            .clickable {
-                                                AppHapticManager.playClick()
-                                                gradebookNumber = ""
-                                            },
-                                        contentAlignment = Alignment.Center
+                                            .fillMaxWidth()
+                                            .onFocusChanged { loginFocused = it.isFocused },
+                                        decorationBox = { innerTextField ->
+                                            Box(contentAlignment = Alignment.CenterStart) {
+                                                if (!loginFloating) {
+                                                    Text(
+                                                        text = "Номер зачётки",
+                                                        fontSize = 15.5.sp,
+                                                        color = m3OnSurfaceVariant
+                                                    )
+                                                }
+                                                innerTextField()
+                                            }
+                                        }
+                                    )
+                                }
+                                if (gradebookNumber.isNotEmpty()) {
+                                    IconButton(
+                                        onClick = {
+                                            AppHapticManager.playClick()
+                                            gradebookNumber = ""
+                                        },
+                                        modifier = Modifier.size(34.dp)
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Outlined.Close,
+                                            imageVector = Icons.Outlined.Cancel,
                                             contentDescription = "Очистить",
-                                            tint = headingColor,
-                                            modifier = Modifier.size(13.dp)
+                                            tint = m3OnSurfaceVariant,
+                                            modifier = Modifier.size(20.dp)
                                         )
                                     }
                                 }
@@ -3639,121 +3675,169 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
 
                         Spacer(modifier = Modifier.height(12.dp))
 
-                        // Field 2: Password
+                        // Field 2: Password — M3 tonal field with leading lock icon & floating label
+                        val passFloating = passwordFocused || password.isNotEmpty()
+                        val passLabelSize by animateFloatAsState(
+                            targetValue = if (passFloating) 11.5f else 15.5f,
+                            animationSpec = spring(dampingRatio = 0.82f, stiffness = 520f),
+                            label = "m3PassLabelSize"
+                        )
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 54.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(inputBg)
+                                .heightIn(min = 60.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(fieldContainerBg)
                                 .border(
-                                    width = if (passwordFocused) 1.5.dp else 0.75.dp,
-                                    color = passBorderColor,
-                                    shape = RoundedCornerShape(14.dp)
+                                    width = if (passwordFocused) 2.dp else 1.dp,
+                                    color = passOutlineColor,
+                                    shape = RoundedCornerShape(18.dp)
                                 )
-                                .padding(start = 16.dp, end = 8.dp, top = 8.dp, bottom = 8.dp),
+                                .padding(start = 16.dp, end = 6.dp, top = 8.dp, bottom = 8.dp),
                             contentAlignment = Alignment.CenterStart
                         ) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                androidx.compose.foundation.text.BasicTextField(
-                                    value = password,
-                                    onValueChange = {
-                                        password = it
-                                        if (errorMessage != null) errorMessage = null
-                                    },
-                                    singleLine = true,
-                                    visualTransformation = if (passwordVisible) androidx.compose.ui.text.input.VisualTransformation.None
-                                    else androidx.compose.ui.text.input.PasswordVisualTransformation(),
-                                    textStyle = LocalTextStyle.current.copy(
-                                        fontSize = 16.sp,
-                                        lineHeight = 23.sp,
-                                        fontWeight = FontWeight.Normal,
-                                        color = inputTextColor
-                                    ),
-                                    cursorBrush = androidx.compose.ui.graphics.SolidColor(systemBlue),
-                                    keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
-                                        keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
-                                        imeAction = ImeAction.Done
-                                    ),
-                                    keyboardActions = KeyboardActions(
-                                        onDone = { submitLogin() }
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .focusRequester(passwordFocusRequester)
-                                        .onFocusChanged { passwordFocused = it.isFocused },
-                                    decorationBox = { innerTextField ->
-                                        Box(contentAlignment = Alignment.CenterStart) {
-                                            if (password.isEmpty()) {
-                                                Text(
-                                                    text = "Пароль",
-                                                    fontSize = 16.sp,
-                                                    lineHeight = 23.sp,
-                                                    color = secondaryColor
-                                                )
-                                            }
-                                            innerTextField()
-                                        }
-                                    }
+                                Icon(
+                                    imageVector = Icons.Outlined.Lock,
+                                    contentDescription = null,
+                                    tint = passLabelColor,
+                                    modifier = Modifier.size(21.dp)
                                 )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.Center
+                                ) {
+                                    if (passFloating) {
+                                        Text(
+                                            text = "Пароль",
+                                            fontSize = passLabelSize.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = passLabelColor,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    androidx.compose.foundation.text.BasicTextField(
+                                        value = password,
+                                        onValueChange = {
+                                            password = it
+                                            if (errorMessage != null) errorMessage = null
+                                        },
+                                        singleLine = true,
+                                        visualTransformation = if (passwordVisible) androidx.compose.ui.text.input.VisualTransformation.None
+                                        else androidx.compose.ui.text.input.PasswordVisualTransformation(),
+                                        textStyle = LocalTextStyle.current.copy(
+                                            fontSize = 16.sp,
+                                            lineHeight = 22.sp,
+                                            fontWeight = FontWeight.Medium,
+                                            color = fieldTextColor
+                                        ),
+                                        cursorBrush = androidx.compose.ui.graphics.SolidColor(m3Primary),
+                                        keyboardOptions = androidx.compose.foundation.text.KeyboardOptions(
+                                            keyboardType = androidx.compose.ui.text.input.KeyboardType.Password,
+                                            imeAction = ImeAction.Done
+                                        ),
+                                        keyboardActions = KeyboardActions(
+                                            onDone = { submitLogin() }
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .focusRequester(passwordFocusRequester)
+                                            .onFocusChanged { passwordFocused = it.isFocused },
+                                        decorationBox = { innerTextField ->
+                                            Box(contentAlignment = Alignment.CenterStart) {
+                                                if (!passFloating) {
+                                                    Text(
+                                                        text = "Пароль",
+                                                        fontSize = 15.5.sp,
+                                                        color = m3OnSurfaceVariant
+                                                    )
+                                                }
+                                                innerTextField()
+                                            }
+                                        }
+                                    )
+                                }
                                 IconButton(
                                     onClick = {
                                         AppHapticManager.playClick()
                                         passwordVisible = !passwordVisible
                                     },
-                                    modifier = Modifier.size(36.dp)
+                                    modifier = Modifier.size(38.dp)
                                 ) {
                                     Icon(
                                         imageVector = if (passwordVisible) Icons.Outlined.Visibility else Icons.Outlined.VisibilityOff,
                                         contentDescription = if (passwordVisible) "Скрыть пароль" else "Показать пароль",
-                                        tint = secondaryColor,
-                                        modifier = Modifier.size(19.dp)
+                                        tint = m3OnSurfaceVariant,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
                             }
                         }
 
-                        // Animated Error State
+                        // Material 3 Tonal Error Container
                         AnimatedVisibility(
                             visible = errorMessage != null,
-                            enter = expandVertically(animationSpec = tween(220, easing = appleEase)) + androidx.compose.animation.fadeIn(tween(180)),
-                            exit = shrinkVertically(animationSpec = tween(180, easing = appleEase)) + androidx.compose.animation.fadeOut(tween(140))
+                            enter = expandVertically(animationSpec = tween(220, easing = m3ExpressiveEase)) + androidx.compose.animation.fadeIn(tween(180)),
+                            exit = shrinkVertically(animationSpec = tween(180, easing = m3ExpressiveEase)) + androidx.compose.animation.fadeOut(tween(140))
                         ) {
-                            Text(
-                                text = errorMessage.orEmpty(),
-                                fontSize = 13.5.sp,
-                                lineHeight = 19.sp,
-                                color = Color(0xFFFF453A),
-                                modifier = Modifier.padding(top = 12.dp, start = 4.dp)
-                            )
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 12.dp)
+                                    .clip(RoundedCornerShape(16.dp))
+                                    .background(m3ErrorContainer)
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.ErrorOutline,
+                                    contentDescription = null,
+                                    tint = m3OnErrorContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = errorMessage.orEmpty(),
+                                    fontSize = 13.sp,
+                                    lineHeight = 18.sp,
+                                    color = m3OnErrorContainer,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
                         }
 
                         Spacer(modifier = Modifier.height(20.dp))
 
-                        // Primary CTA Button — single Apple System Blue accent + spring scale(0.97f)
+                        // Material 3 Expressive Full-Pill Primary Button with corner-radius morph on press (28dp -> 16dp)
                         val primaryInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                         val primaryPressed by primaryInteraction.collectIsPressedAsState()
+                        val primaryCorner by androidx.compose.animation.core.animateDpAsState(
+                            targetValue = if (primaryPressed && !isLoading) 16.dp else 28.dp,
+                            animationSpec = spring(dampingRatio = 0.68f, stiffness = 580f),
+                            label = "m3PrimaryCorner"
+                        )
                         val primaryScale by animateFloatAsState(
-                            targetValue = if (primaryPressed && !isLoading) 0.97f else 1f,
-                            animationSpec = spring(stiffness = 550f, dampingRatio = 0.72f),
-                            label = "applePrimaryScale"
+                            targetValue = if (primaryPressed && !isLoading) 0.98f else 1f,
+                            animationSpec = spring(dampingRatio = 0.72f, stiffness = 560f),
+                            label = "m3PrimaryScale"
                         )
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .scale(primaryScale)
-                                .heightIn(min = 52.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(if (isLoading) systemBlue.copy(alpha = 0.72f) else systemBlue)
+                                .heightIn(min = 56.dp)
+                                .clip(RoundedCornerShape(primaryCorner))
+                                .background(if (isLoading) m3Primary.copy(alpha = 0.72f) else m3Primary)
                                 .clickable(
                                     interactionSource = primaryInteraction,
                                     indication = null,
                                     enabled = !isLoading
                                 ) { submitLogin() }
-                                .padding(horizontal = 20.dp, vertical = 14.dp),
+                                .padding(horizontal = 24.dp, vertical = 14.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Row(
@@ -3763,16 +3847,24 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
                                 if (isLoading) {
                                     CircularProgressIndicator(
                                         modifier = Modifier.size(18.dp),
-                                        color = Color.White,
-                                        strokeWidth = 2.dp
+                                        color = m3OnPrimary,
+                                        strokeWidth = 2.2.dp
                                     )
-                                    Spacer(modifier = Modifier.width(10.dp))
+                                } else {
+                                    Icon(
+                                        imageVector = Icons.AutoMirrored.Outlined.Login,
+                                        contentDescription = null,
+                                        tint = m3OnPrimary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
+                                Spacer(modifier = Modifier.width(10.dp))
                                 Text(
                                     text = if (isLoading) "Вход..." else "Войти",
-                                    fontSize = 17.sp,
+                                    fontSize = 16.5.sp,
                                     fontWeight = FontWeight.SemiBold,
-                                    color = Color.White
+                                    letterSpacing = 0.1.sp,
+                                    color = m3OnPrimary
                                 )
                             }
                         }
@@ -3780,23 +3872,27 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
 
                     Spacer(modifier = Modifier.height(14.dp))
 
-                    // Apple HIG Guest Mode Tile
+                    // Material 3 Expressive Tonal Secondary Action Card — Guest Schedule Mode
                     val guestInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                     val guestPressed by guestInteraction.collectIsPressedAsState()
-                    val guestScale by animateFloatAsState(
-                        targetValue = if (guestPressed) 0.97f else 1f,
-                        animationSpec = spring(stiffness = 550f, dampingRatio = 0.72f),
-                        label = "bentoGuestScale"
+                    val guestCorner by androidx.compose.animation.core.animateDpAsState(
+                        targetValue = if (guestPressed) 18.dp else 28.dp,
+                        animationSpec = spring(dampingRatio = 0.68f, stiffness = 580f),
+                        label = "m3GuestCorner"
                     )
-                    val guestShape = RoundedCornerShape(22.dp)
+                    val guestScale by animateFloatAsState(
+                        targetValue = if (guestPressed) 0.98f else 1f,
+                        animationSpec = spring(dampingRatio = 0.72f, stiffness = 560f),
+                        label = "m3GuestScale"
+                    )
+                    val guestShape = RoundedCornerShape(guestCorner)
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
                             .scale(guestScale)
                             .clip(guestShape)
-                            .background(cardBg)
-                            .border(0.75.dp, hairlineBorder, guestShape)
+                            .background(m3SecondaryContainer)
                             .clickable(
                                 interactionSource = guestInteraction,
                                 indication = null
@@ -3804,20 +3900,20 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
                                 AppHapticManager.playClick()
                                 onLoginSuccess("", "")
                             }
-                            .padding(horizontal = 20.dp, vertical = 18.dp),
+                            .padding(horizontal = 18.dp, vertical = 16.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(systemBlue.copy(alpha = if (isDarkTheme) 0.16f else 0.10f)),
+                                .size(44.dp)
+                                .clip(CircleShape)
+                                .background(m3PrimaryContainer),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.CalendarMonth,
                                 contentDescription = null,
-                                tint = systemBlue,
+                                tint = m3OnPrimaryContainer,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -3830,51 +3926,58 @@ fun MinLoginScreen(MinBg: Color, MinBorder: Color, MinTextPrimary: Color, MinTex
                                 text = "Без входа",
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                letterSpacing = (-0.2).sp,
-                                color = headingColor,
+                                color = m3OnSecondaryContainer,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "Только расписание",
-                                fontSize = 13.5.sp,
+                                fontSize = 13.sp,
                                 lineHeight = 18.sp,
-                                color = secondaryColor,
+                                color = m3OnSecondaryContainer.copy(alpha = 0.74f),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
                         }
-                        Icon(
-                            imageVector = Icons.Outlined.ChevronRight,
-                            contentDescription = null,
-                            tint = secondaryColor,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        Box(
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(m3SurfaceContainer.copy(alpha = 0.72f)),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Outlined.ArrowForward,
+                                contentDescription = null,
+                                tint = m3OnSecondaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
 
-                // Bottom Frosted Capsule Tag (9999dp pill-shape)
-                Box(
+                // Material 3 Outlined Assist Chip (domain badge)
+                Row(
                     modifier = Modifier
                         .padding(top = 28.dp, bottom = 8.dp)
-                        .clip(CircleShape)
-                        .hazeChild(
-                            state = hazeState,
-                            shape = CircleShape,
-                            style = HazeStyle(
-                                tint = glassCardBg,
-                                blurRadius = 20.dp
-                            )
-                        )
-                        .background(glassCardBg)
-                        .border(0.5.dp, hairlineBorder, CircleShape)
-                        .padding(horizontal = 14.dp, vertical = 7.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(m3SurfaceContainer.copy(alpha = 0.85f))
+                        .border(1.dp, m3OutlineVariant.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 14.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
+                    Icon(
+                        imageVector = Icons.Outlined.Language,
+                        contentDescription = null,
+                        tint = m3OnSurfaceVariant,
+                        modifier = Modifier.size(14.dp)
+                    )
                     Text(
                         text = "iis.bsuir.by",
-                        fontSize = 12.sp,
+                        fontSize = 12.5.sp,
                         fontWeight = FontWeight.Medium,
-                        color = secondaryColor
+                        color = m3OnSurfaceVariant
                     )
                 }
             }
