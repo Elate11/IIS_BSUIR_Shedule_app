@@ -265,6 +265,30 @@ fun MinCustomizationView(
     var bubbleCardConfig by remember { mutableStateOf(BubbleCardPrefs.read(displayPrefs)) }
     var editingBubbleLessonType by remember { mutableStateOf<BubbleLessonType?>(null) }
     var previewBubbleLessonType by remember { mutableStateOf(BubbleLessonType.LECTURE) }
+
+    // Floating live visual preview tooltip triggered whenever any slider/button/toggle changes
+    var livePreviewKind by remember { mutableStateOf("bubble") } // "bubble" | "text" | "button" | "input"
+    var livePreviewTitle by remember { mutableStateOf("") }
+    var livePreviewValue by remember { mutableStateOf("") }
+    var livePreviewTextScale by remember { mutableFloatStateOf(textSizeMultiplier) }
+    var livePreviewNonce by remember { mutableLongStateOf(0L) }
+    var showLivePreviewTooltip by remember { mutableStateOf(false) }
+
+    fun showLivePreview(title: String, valueText: String, kind: String = "bubble") {
+        livePreviewKind = kind
+        livePreviewTitle = title
+        livePreviewValue = valueText
+        livePreviewNonce = System.nanoTime()
+        showLivePreviewTooltip = true
+    }
+
+    LaunchedEffect(livePreviewNonce) {
+        if (livePreviewNonce > 0L) {
+            delay(2000L)
+            showLivePreviewTooltip = false
+        }
+    }
+
     var beerUnlocked by remember { mutableStateOf(displayPrefs.getBoolean("beer_mode_unlocked", false)) }
     var beerActiveBadge by remember { mutableStateOf(displayPrefs.getBoolean("beer_enabled", false)) }
     var fishActiveBadge by remember { mutableStateOf(displayPrefs.getBoolean("dried_fish_enabled", false)) }
@@ -330,6 +354,7 @@ fun MinCustomizationView(
                 bubbleCardConfig = BubbleCardPrefs.read(displayPrefs)
                 previewBubbleLessonType = targetType
                 editingBubbleLessonType = null
+                showLivePreview("Цвет · ${targetType.title}", "#${String.format("%06X", picked.toArgb() and 0xFFFFFF)}", "bubble")
             },
             onDismiss = { editingBubbleLessonType = null }
         )
@@ -839,6 +864,7 @@ fun MinCustomizationView(
                         onColorSelected = { col ->
                             btnBgOverride = col
                             displayPrefs.edit().putInt("custom_button_bg_color", col.toArgb()).apply()
+                            showLivePreview("Фон кнопок", "#${String.format("%06X", col.toArgb() and 0xFFFFFF)}", "button")
                         },
                         onDismiss = { showBtnBgPicker = false }
                     )
@@ -849,6 +875,7 @@ fun MinCustomizationView(
                         onColorSelected = { col ->
                             btnTextOverride = col
                             displayPrefs.edit().putInt("custom_button_text_color", col.toArgb()).apply()
+                            showLivePreview("Текст кнопок", "#${String.format("%06X", col.toArgb() and 0xFFFFFF)}", "button")
                         },
                         onDismiss = { showBtnTextPicker = false }
                     )
@@ -1019,6 +1046,7 @@ fun MinCustomizationView(
                         onColorSelected = { col ->
                             inputBgOverride = col
                             displayPrefs.edit().putInt("custom_input_bg_color", col.toArgb()).apply()
+                            showLivePreview("Фон полей ввода", "#${String.format("%06X", col.toArgb() and 0xFFFFFF)}", "input")
                         },
                         onDismiss = { showInputBgPicker = false }
                     )
@@ -1029,6 +1057,7 @@ fun MinCustomizationView(
                         onColorSelected = { col ->
                             inputTextOverride = col
                             displayPrefs.edit().putInt("custom_input_text_color", col.toArgb()).apply()
+                            showLivePreview("Текст полей ввода", "#${String.format("%06X", col.toArgb() and 0xFFFFFF)}", "input")
                         },
                         onDismiss = { showInputTextPicker = false }
                     )
@@ -1962,12 +1991,16 @@ fun MinCustomizationView(
                 value = draftTextScale,
                 onValueChange = {
                     draftTextScale = it
+                    livePreviewTextScale = it
+                    showLivePreview("Размер текста", "${String.format(java.util.Locale.US, "%.2f", it)}x", "text")
                 },
                 onValueChangeFinished = {
                     val snapped = (kotlin.math.round(draftTextScale * 20f) / 20f).coerceIn(0.8f, 1.4f)
                     draftTextScale = snapped
+                    livePreviewTextScale = snapped
                     displayPrefs.edit().putFloat("textSizeMultiplier", snapped).commit()
                     onTextSizeChange(snapped)
+                    showLivePreview("Размер текста", "${String.format(java.util.Locale.US, "%.2f", snapped)}x", "text")
                 },
                 valueRange = 0.8f..1.4f,
                 colors = SliderDefaults.colors(
@@ -2553,6 +2586,7 @@ fun MinCustomizationView(
                             AppHapticManager.playClick()
                             BubbleCardPrefs.setEnabled(displayPrefs, enabled)
                             bubbleCardConfig = BubbleCardPrefs.read(displayPrefs)
+                            showLivePreview("Стиль пузырей M3", if (enabled) "Вкл" else "Выкл", "bubble")
                         },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = currentAccent,
@@ -2654,6 +2688,7 @@ fun MinCustomizationView(
                         val chosen = BubbleCardLayout.entries[idx]
                         BubbleCardPrefs.setLayout(displayPrefs, chosen)
                         bubbleCardConfig = BubbleCardPrefs.read(displayPrefs)
+                        showLivePreview("Расположение", chosen.label, "bubble")
                     },
                     isDarkTheme = isDarkTheme,
                     accentColor = currentAccent,
@@ -2684,6 +2719,7 @@ fun MinCustomizationView(
                         val chosen = BubbleBgStyle.entries[idx]
                         BubbleCardPrefs.setBgStyle(displayPrefs, chosen)
                         bubbleCardConfig = BubbleCardPrefs.read(displayPrefs)
+                        showLivePreview("Стиль заливки", chosen.label, "bubble")
                     },
                     isDarkTheme = isDarkTheme,
                     accentColor = currentAccent,
@@ -2708,6 +2744,7 @@ fun MinCustomizationView(
                         onValueChange = { nextIntensity ->
                             bubbleCardConfig = bubbleCardConfig.copy(gradientIntensity = nextIntensity)
                             BubbleCardPrefs.setGradientIntensity(displayPrefs, nextIntensity)
+                            showLivePreview("Интенсивность градиента", "${(nextIntensity * 100).toInt()}%", "bubble")
                         },
                         valueRange = 0.10f..1.0f,
                         colors = SliderDefaults.colors(
@@ -2737,6 +2774,7 @@ fun MinCustomizationView(
                             bubbleCardConfig = bubbleCardConfig.copy(cornerRadiusDp = nextCorner)
                             BubbleCardPrefs.setCornerRadius(displayPrefs, nextCorner)
                         }
+                        showLivePreview("Закругление углов", "$nextCorner dp", "bubble")
                     },
                     valueRange = 8f..36f,
                     colors = SliderDefaults.colors(
@@ -2762,6 +2800,7 @@ fun MinCustomizationView(
                     onValueChange = { nextAlpha ->
                         bubbleCardConfig = bubbleCardConfig.copy(bgAlpha = nextAlpha)
                         BubbleCardPrefs.setBgAlpha(displayPrefs, nextAlpha)
+                        showLivePreview("Непрозрачность фона", "${(nextAlpha * 100).toInt()}%", "bubble")
                     },
                     valueRange = 0.10f..1.0f,
                     colors = SliderDefaults.colors(
@@ -2787,6 +2826,7 @@ fun MinCustomizationView(
                     onValueChange = { v ->
                         bubbleCardConfig = bubbleCardConfig.copy(colorVividness = v)
                         BubbleCardPrefs.setColorVividness(displayPrefs, v)
+                        showLivePreview("Насыщенность цвета", "${(v * 100).toInt()}%", "bubble")
                     },
                     valueRange = 0.5f..1.5f,
                     colors = SliderDefaults.colors(
@@ -2821,6 +2861,7 @@ fun MinCustomizationView(
                             bubbleCardConfig = bubbleCardConfig.copy(borderWidthDp = snapped)
                             BubbleCardPrefs.setBorderWidth(displayPrefs, snapped)
                         }
+                        showLivePreview("Толщина обводки", if (snapped <= 0.05f) "Выкл" else String.format("%.1f dp", snapped), "bubble")
                     },
                     valueRange = 0f..3.0f,
                     steps = 5,
@@ -2842,6 +2883,7 @@ fun MinCustomizationView(
                         val chosen = BubblePaddingPreset.entries[idx]
                         BubbleCardPrefs.setPaddingPreset(displayPrefs, chosen)
                         bubbleCardConfig = BubbleCardPrefs.read(displayPrefs)
+                        showLivePreview("Отступы", chosen.label, "bubble")
                     },
                     isDarkTheme = isDarkTheme,
                     accentColor = currentAccent,
@@ -2885,6 +2927,7 @@ fun MinCustomizationView(
                             bubbleCardConfig = bubbleCardConfig.copy(patternDensity = nextDensity)
                             BubbleCardPrefs.setPatternDensity(displayPrefs, nextDensity)
                         }
+                        showLivePreview("Количество надписей", BubbleCardPrefs.densityLabel(nextDensity), "bubble")
                     },
                     valueRange = 0f..5f,
                     steps = 4,
@@ -2911,6 +2954,7 @@ fun MinCustomizationView(
                         onValueChange = { nextA ->
                             bubbleCardConfig = bubbleCardConfig.copy(patternAlpha = nextA)
                             BubbleCardPrefs.setPatternAlpha(displayPrefs, nextA)
+                            showLivePreview("Яркость надписей", "${(nextA * 100).toInt()}%", "bubble")
                         },
                         valueRange = 0.04f..0.40f,
                         colors = SliderDefaults.colors(
@@ -2938,6 +2982,7 @@ fun MinCustomizationView(
                                 bubbleCardConfig = bubbleCardConfig.copy(patternSizeSp = snapped)
                                 BubbleCardPrefs.setPatternSize(displayPrefs, snapped)
                             }
+                            showLivePreview("Размер надписей", "${snapped.toInt()} sp", "bubble")
                         },
                         valueRange = 8f..20f,
                         colors = SliderDefaults.colors(
@@ -2965,6 +3010,7 @@ fun MinCustomizationView(
                                 bubbleCardConfig = bubbleCardConfig.copy(patternAngleDeg = snapped)
                                 BubbleCardPrefs.setPatternAngle(displayPrefs, snapped)
                             }
+                            showLivePreview("Угол наклона", "${snapped.toInt()}°", "bubble")
                         },
                         valueRange = -45f..45f,
                         colors = SliderDefaults.colors(
@@ -2997,6 +3043,7 @@ fun MinCustomizationView(
                         val chosen = BubbleProgressMode.entries[idx]
                         BubbleCardPrefs.setProgressMode(displayPrefs, chosen)
                         bubbleCardConfig = BubbleCardPrefs.read(displayPrefs)
+                        showLivePreview("Полоса прогресса", chosen.label, "bubble")
                     },
                     isDarkTheme = isDarkTheme,
                     accentColor = currentAccent,
@@ -3016,6 +3063,7 @@ fun MinCustomizationView(
                             val chosen = BubbleProgressStyle.entries[idx]
                             BubbleCardPrefs.setProgressStyle(displayPrefs, chosen)
                             bubbleCardConfig = BubbleCardPrefs.read(displayPrefs)
+                            showLivePreview("Стиль полосы", chosen.label, "bubble")
                         },
                         isDarkTheme = isDarkTheme,
                         accentColor = currentAccent,
@@ -3042,6 +3090,7 @@ fun MinCustomizationView(
                                 bubbleCardConfig = bubbleCardConfig.copy(progressHeightDp = snapped)
                                 BubbleCardPrefs.setProgressHeight(displayPrefs, snapped)
                             }
+                            showLivePreview("Толщина полосы", "${snapped.toInt()} dp", "bubble")
                         },
                         valueRange = 3f..12f,
                         colors = SliderDefaults.colors(
@@ -3077,6 +3126,7 @@ fun MinCustomizationView(
                             AppHapticManager.playClick()
                             BubbleCardPrefs.setShowTeacherOverride(displayPrefs, if (enabled) 1 else 2)
                             bubbleCardConfig = BubbleCardPrefs.read(displayPrefs)
+                            showLivePreview("Преподаватель", if (enabled) "Показан" else "Скрыт", "bubble")
                         },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = currentAccent,
@@ -3100,6 +3150,7 @@ fun MinCustomizationView(
                             AppHapticManager.playClick()
                             BubbleCardPrefs.setShowAuditory(displayPrefs, enabled)
                             bubbleCardConfig = BubbleCardPrefs.read(displayPrefs)
+                            showLivePreview("Аудитория", if (enabled) "Показана" else "Скрыта", "bubble")
                         },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = currentAccent,
@@ -3123,6 +3174,7 @@ fun MinCustomizationView(
                             AppHapticManager.playClick()
                             BubbleCardPrefs.setShowSubgroup(displayPrefs, enabled)
                             bubbleCardConfig = BubbleCardPrefs.read(displayPrefs)
+                            showLivePreview("Подгруппа", if (enabled) "Показана" else "Скрыта", "bubble")
                         },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = currentAccent,
@@ -3146,6 +3198,7 @@ fun MinCustomizationView(
                             AppHapticManager.playClick()
                             BubbleCardPrefs.setShowLiveStatus(displayPrefs, enabled)
                             bubbleCardConfig = BubbleCardPrefs.read(displayPrefs)
+                            showLivePreview("Статус «Идёт сейчас»", if (enabled) "Вкл" else "Выкл", "bubble")
                         },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = currentAccent,
@@ -3191,6 +3244,7 @@ fun MinCustomizationView(
                                     AppHapticManager.playClick()
                                     BubbleCardPrefs.resetColors(displayPrefs)
                                     bubbleCardConfig = BubbleCardPrefs.read(displayPrefs)
+                                    showLivePreview("Цвета типов", "По умолчанию", "bubble")
                                 }
                                 .padding(horizontal = 10.dp, vertical = 5.dp)
                         ) {
@@ -3277,6 +3331,7 @@ fun MinCustomizationView(
                             AppHapticManager.playClick()
                             BubbleCardPrefs.resetVisuals(displayPrefs)
                             bubbleCardConfig = BubbleCardPrefs.read(displayPrefs)
+                            showLivePreview("Настройки карточек", "Сброшены", "bubble")
                         },
                         modifier = Modifier.fillMaxWidth().heightIn(min = 42.dp),
                         shape = RoundedCornerShape(14.dp),
@@ -5339,6 +5394,191 @@ fun MinCustomizationView(
                         border = androidx.compose.foundation.BorderStroke(1.dp, MinBorder)
                     ) {
                         AutoResizedText("Скрыть раздел", fontSize = 14.sp, minFontSize = 10.sp, color = MinTextSecondary, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                }
+            }
+        }
+    }
+
+    // Floating Live Preview Tooltip pinned cleanly at top while adjusting any slider/button/switch
+    AnimatedVisibility(
+        visible = showLivePreviewTooltip,
+        enter = androidx.compose.animation.fadeIn(tween(140)) + androidx.compose.animation.slideInVertically(
+            spring(dampingRatio = 0.85f, stiffness = 560f)
+        ) { -it / 2 },
+        exit = androidx.compose.animation.fadeOut(tween(220)) + androidx.compose.animation.slideOutVertically(
+            tween(200)
+        ) { -it / 2 },
+        modifier = Modifier
+            .align(Alignment.TopCenter)
+            .zIndex(40f)
+            .statusBarsPadding()
+            .padding(horizontal = 14.dp, vertical = 8.dp)
+    ) {
+        val tooltipSurface = if (isDarkTheme) Color(0xFF151822).copy(alpha = 0.96f) else Color(0xFFF7F9FD).copy(alpha = 0.97f)
+        val floatingSampleLesson = remember(previewBubbleLessonType) {
+            Lesson(
+                startTime = "10:05",
+                endTime = "11:30",
+                title = previewBubbleLessonType.sampleSubject,
+                details = "",
+                isActive = true,
+                progress = 0.58f,
+                lessonType = previewBubbleLessonType.sampleType,
+                teacherName = previewBubbleLessonType.sampleTeacher,
+                teacherFullName = previewBubbleLessonType.sampleTeacher,
+                auditory = previewBubbleLessonType.sampleAuditory,
+                subgroup = 1
+            )
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(16.dp, RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(24.dp))
+                .background(tooltipSurface)
+                .border(1.dp, currentAccent.copy(alpha = 0.40f), RoundedCornerShape(24.dp))
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(8.dp)
+                            .clip(CircleShape)
+                            .background(currentAccent)
+                    )
+                    Text(
+                        text = livePreviewTitle,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MinTextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .clip(CircleShape)
+                        .background(currentAccent.copy(alpha = if (isDarkTheme) 0.22f else 0.14f))
+                        .padding(horizontal = 10.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = livePreviewValue,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = currentAccent,
+                        maxLines = 1,
+                        softWrap = false
+                    )
+                }
+            }
+
+            when (livePreviewKind) {
+                "text" -> {
+                    val rel = (livePreviewTextScale / textSizeMultiplier.coerceAtLeast(0.5f)).coerceIn(0.6f, 1.8f)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(16.dp))
+                            .background(MinTextPrimary.copy(alpha = 0.06f))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Text(
+                            text = "10:05  АиСД",
+                            fontSize = (16f * rel).sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MinTextPrimary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "209-4 к.",
+                            fontSize = (13f * rel).sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MinTextSecondary,
+                            maxLines = 1
+                        )
+                    }
+                }
+                "button" -> {
+                    val btnBg = displayPrefs.getInt("custom_button_bg_color", -1).let { if (it == -1) currentAccent else Color(it) }
+                    val btnTxt = displayPrefs.getInt("custom_button_text_color", -1).let {
+                        if (it == -1) (if (btnBg.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White) else Color(it)
+                    }
+                    Box(modifier = Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(btnBg)
+                                .padding(horizontal = 24.dp, vertical = 10.dp)
+                        ) {
+                            Text("Сессия", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = btnTxt)
+                        }
+                    }
+                }
+                "input" -> {
+                    val defBg = if (isDarkTheme) Color(0xFF1C1D24) else Color.White
+                    val inpBg = displayPrefs.getInt("custom_input_bg_color", -1).let { if (it == -1) defBg else Color(it) }
+                    val inpTxt = displayPrefs.getInt("custom_input_text_color", -1).let {
+                        if (it == -1) (if (inpBg.luminance() > 0.55f) Color(0xFF1D1D1F) else Color.White) else Color(it)
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(inpBg)
+                            .border(1.dp, currentAccent.copy(alpha = 0.45f), RoundedCornerShape(14.dp))
+                            .padding(horizontal = 14.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Outlined.Search, contentDescription = null, tint = inpTxt.copy(alpha = 0.65f), modifier = Modifier.size(16.dp))
+                        Text("Поиск группы или преподавателя...", fontSize = 13.5.sp, color = inpTxt, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                else -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(20.dp))
+                            .background(if (isDarkTheme) Color(0xFF0E1118) else Color(0xFFE7ECF4))
+                            .drawBehind {
+                                val dotColor = if (isDarkTheme) Color.White.copy(alpha = 0.08f) else Color.Black.copy(alpha = 0.07f)
+                                val step = 16.dp.toPx()
+                                var y = step * 0.5f
+                                while (y < size.height) {
+                                    var x = step * 0.5f
+                                    while (x < size.width) {
+                                        drawCircle(color = dotColor, radius = 2.dp.toPx(), center = Offset(x, y))
+                                        x += step
+                                    }
+                                    y += step
+                                }
+                            }
+                            .padding(8.dp)
+                    ) {
+                        MaterialKitBubbleLessonCard(
+                            lesson = floatingSampleLesson,
+                            minAccent = currentAccent,
+                            isDarkTheme = isDarkTheme,
+                            currentTimeMillis = 0L,
+                            hasNotes = false,
+                            notePreview = null,
+                            config = bubbleCardConfig.copy(enabled = true)
+                        )
                     }
                 }
             }
