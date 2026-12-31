@@ -467,7 +467,7 @@ fun MinCustomizationView(
                             style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
                         )
                         Text(
-                            if (materialKit3Local) "Ползунки, свичи, док навигации, сегменты и шторки M3" else "Классический интерфейс (как было раньше)",
+                            if (materialKit3Local) "Док навигации, сегменты, кнопки, шторки и карточки M3" else "Классический интерфейс (ползунки и свичи M3 остаются)",
                             fontSize = 13.sp,
                             color = MinTextSecondary
                         )

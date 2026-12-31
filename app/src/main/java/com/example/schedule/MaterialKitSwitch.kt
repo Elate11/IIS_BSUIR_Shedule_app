@@ -55,18 +55,6 @@ fun Switch(
     colors: SwitchColors? = null,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() }
 ) {
-    if (!LocalMaterialKit3Enabled.current) {
-        androidx.compose.material3.Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-            modifier = modifier,
-            thumbContent = thumbContent,
-            enabled = enabled,
-            colors = colors ?: androidx.compose.material3.SwitchDefaults.colors(),
-            interactionSource = interactionSource
-        )
-        return
-    }
     MaterialKitSwitch(
         checked = checked,
         onCheckedChange = onCheckedChange,
