@@ -525,7 +525,9 @@ fun MaterialKitBubbleLessonCard(
         else -> null
     }
 
+    val isMaterialKit3 = LocalMaterialKit3Enabled.current
     val classicTypeBadge = when {
+        isMaterialKit3 -> ""
         topSessionLabel != null -> ""
         classifiedType != null -> classifiedType.badge
         else -> rawType.take(3)
