@@ -283,17 +283,46 @@ private fun safeCoerce(value: Float, minVal: Float, maxVal: Float): Float {
  * (AFTER all buttons/FABs/scrollables handle their own clicks!), while the visual Canvas at zIndex(200f)
  * has ZERO pointerInput and NEVER blocks any button (like "Сессия", bottom bar, cards, or sliders).
  */
-private fun bakeSnowflakeSprite(withShadow: Boolean, isLightBg: Boolean, sizePx: Int = 28): android.graphics.Bitmap {
+private fun bakeSnowflakeSprite(withShadow: Boolean, isLightBg: Boolean, sizePx: Int = 40): android.graphics.Bitmap {
     val bmp = android.graphics.Bitmap.createBitmap(sizePx, sizePx, android.graphics.Bitmap.Config.ARGB_8888)
     val c = android.graphics.Canvas(bmp)
     val cx = sizePx * 0.5f
     val cy = sizePx * 0.5f
     val r = sizePx * 0.28f
     val p = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+    if (isLightBg) {
+        // Wide cool steel-blue halo + compact icy core + subtle rim so falling flakes stand out clearly on white
+        p.shader = android.graphics.RadialGradient(
+            cx, cy + 0.8f, r * 1.72f,
+            intArrayOf(0xB33B526E.toInt(), 0x6E55708F, 0x003B526E),
+            floatArrayOf(0f, 0.56f, 1f),
+            android.graphics.Shader.TileMode.CLAMP
+        )
+        c.drawCircle(cx, cy + 0.8f, r * 1.72f, p)
+        p.shader = android.graphics.RadialGradient(
+            cx, cy, r * 1.15f,
+            intArrayOf(0xF5EBF3FD.toInt(), 0xE6C6D9EE.toInt(), 0x009BB6D4),
+            floatArrayOf(0f, 0.62f, 1f),
+            android.graphics.Shader.TileMode.CLAMP
+        )
+        c.drawCircle(cx, cy, r * 1.15f, p)
+        p.shader = null
+        p.style = android.graphics.Paint.Style.STROKE
+        p.strokeWidth = sizePx * 0.045f
+        p.color = 0x7A4F6B8C
+        c.drawCircle(cx, cy, r * 0.92f, p)
+        return bmp
+    }
     if (withShadow) {
-        val shRgb = if (isLightBg) 0x1F2937 else 0x000000
-        p.color = (0x24 shl 24) or shRgb
-        c.drawCircle(cx, cy + 1.2f, r * 1.22f, p)
+        // Stronger soft dark halo for photo/video wallpapers so flakes stay visible over bright regions too
+        p.shader = android.graphics.RadialGradient(
+            cx, cy + 0.6f, r * 1.72f,
+            intArrayOf(0x6E000000, 0x33000000, 0x00000000),
+            floatArrayOf(0f, 0.58f, 1f),
+            android.graphics.Shader.TileMode.CLAMP
+        )
+        c.drawCircle(cx, cy + 0.6f, r * 1.72f, p)
+        p.shader = null
     }
     p.shader = android.graphics.RadialGradient(
         cx, cy, r * 1.70f,
@@ -739,9 +768,10 @@ fun InteractiveSnowOverlay(
     val densityPx = density.density.coerceAtLeast(1f)
     SnowPhysicsBridge.densityPx = densityPx
 
+    val isDriftActive = driftHeightRatio >= 0.005f
     val gravityState = rememberFullGravityVector(
         enabled = accelerometerEnabled && !renderBackFlakesOnly,
-        onShake = if (interactiveEnabled && accelerometerEnabled && !renderBackFlakesOnly) {
+        onShake = if (interactiveEnabled && isDriftActive && accelerometerEnabled && !renderBackFlakesOnly) {
             { SnowClearTrigger.clearAll() }
         } else null
     )
@@ -750,7 +780,7 @@ fun InteractiveSnowOverlay(
     val currentTargetFps by rememberUpdatedState(targetFps.coerceIn(10, 120))
     val activeCount by rememberUpdatedState(amount.toInt().coerceIn(10, maxFlakes))
     val currentScale by rememberUpdatedState(safeCoerce(sizeMultiplier, 0.4f, 3.0f))
-    val currentDriftRatio by rememberUpdatedState(safeCoerce(driftHeightRatio, 0.05f, 0.45f))
+    val currentDriftRatio by rememberUpdatedState(safeCoerce(driftHeightRatio, 0f, 0.45f))
     val currentAccumSpeed by rememberUpdatedState(safeCoerce(accumulationSpeed, 0.2f, 5.0f))
 
     val flakes = remember {
@@ -793,11 +823,19 @@ fun InteractiveSnowOverlay(
         f.vy = gy * f.baseSpeed * 0.8f
     }
 
-    // Start with a very thin natural dusting (~4dp) so the snowdrift builds up gradually rather than starting huge
-    LaunchedEffect(canvasSize.height) {
-        if (!renderBackFlakesOnly && canvasSize.height > 200) {
+    // Start with a very thin natural dusting (~4dp) so the snowdrift builds up gradually rather than starting huge.
+    // When driftHeightRatio is 0%, clear any existing drift/snowballs/particles so bottom snow uses zero resources.
+    LaunchedEffect(canvasSize.height, isDriftActive) {
+        if (!renderBackFlakesOnly) {
             synchronized(SnowPhysicsBridge.lock) {
-                if (SnowPhysicsBridge.driftHeights.all { it <= 0.5f }) {
+                if (!isDriftActive) {
+                    for (i in 0 until driftCols) {
+                        SnowPhysicsBridge.driftHeights[i] = 0f
+                        SnowPhysicsBridge.backRidgeHeights[i] = 0f
+                    }
+                    SnowPhysicsBridge.snowballs.clear()
+                    SnowPhysicsBridge.particles.clear()
+                } else if (canvasSize.height > 200 && SnowPhysicsBridge.driftHeights.all { it <= 0.5f }) {
                     val base = 4.0f * densityPx
                     for (i in 0 until driftCols) {
                         val u = i.toFloat() / (driftCols - 1).toFloat()
@@ -853,8 +891,9 @@ fun InteractiveSnowOverlay(
                         val w = canvasSize.width.toFloat()
                         val h = canvasSize.height.toFloat()
                         val colW = w / (driftCols - 1)
-                        val maxDriftPx = (h * currentDriftRatio).coerceIn(28f * densityPx, h * 0.45f)
-                        val fillBoost = safeCoerce(currentDriftRatio / 0.16f, 0.75f, 2.6f) * currentAccumSpeed
+                        val driftActive = currentDriftRatio >= 0.005f
+                        val maxDriftPx = if (driftActive) (h * currentDriftRatio).coerceIn(28f * densityPx, h * 0.45f) else 0f
+                        val fillBoost = if (driftActive) safeCoerce(currentDriftRatio / 0.16f, 0.75f, 2.6f) * currentAccumSpeed else 0f
                         val minBallRadius = 3.5f * densityPx
                         val maxBallRadius = 96f * densityPx
 
@@ -884,7 +923,7 @@ fun InteractiveSnowOverlay(
                                 f.x += f.vx * scaledDt
                                 f.y += f.vy * scaledDt
 
-                                if (!renderBackFlakesOnly) {
+                                if (!renderBackFlakesOnly && driftActive) {
                                     val px = f.x * w
                                     val py = f.y * h
                                     // Catch falling snowflakes when rolling/moving a snowball across the screen
@@ -929,7 +968,7 @@ fun InteractiveSnowOverlay(
                                 }
                             }
 
-                            if (!renderBackFlakesOnly) {
+                            if (!renderBackFlakesOnly && driftActive) {
                                 // 2. Accelerometer snowpile solver
                                 if (gy < -0.22f) {
                                     val detachStrength = safeCoerce((-gy - 0.22f) * 2.2f, 0.1f, 1.8f)
@@ -1130,14 +1169,22 @@ fun InteractiveSnowOverlay(
     // Reusable zero-allocation drawing primitives + pre-baked snowflake sprite for 60 FPS even on SD821/Android 8
     val backNativePath = remember { android.graphics.Path() }
     val driftNativePath = remember { android.graphics.Path() }
+    val driftEdgePath = remember { android.graphics.Path() }
     val flakePaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
     val backRidgePaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
     val driftFillPaint = remember { android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG) }
+    val driftEdgePaint = remember {
+        android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+            style = android.graphics.Paint.Style.STROKE
+            strokeCap = android.graphics.Paint.Cap.ROUND
+            strokeJoin = android.graphics.Paint.Join.ROUND
+        }
+    }
     val bmpPaint = remember {
         android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG or android.graphics.Paint.FILTER_BITMAP_FLAG)
     }
     val dstRect = remember { android.graphics.RectF() }
-    val cachedGradState = remember { floatArrayOf(-1f, -1f) } // [gradTop, h]
+    val cachedGradState = remember { floatArrayOf(-1f, -1f, -1f) } // [gradTop, h, themeFlag]
     val flakeSprite = remember(isLightBackground, isPhotoBackground) {
         bakeSnowflakeSprite(withShadow = isLightBackground || isPhotoBackground, isLightBg = isLightBackground)
     }
@@ -1180,14 +1227,23 @@ fun InteractiveSnowOverlay(
                 val cy = f.y * h
                 if (cx < -20f || cx > w + 20f || cy < -20f || cy > h + 20f) continue
 
-                val halfDraw = (f.baseRadiusDp * dPx * scaleFactor * 1.72f).coerceAtLeast(1.4f)
-                bmpPaint.alpha = ((f.alpha * 0.96f).coerceIn(0f, 1f) * 255f).toInt()
+                val halfDraw = if (isLightBackground) {
+                    (f.baseRadiusDp * dPx * scaleFactor * 1.90f).coerceAtLeast(2.2f * dPx)
+                } else {
+                    (f.baseRadiusDp * dPx * scaleFactor * 1.72f).coerceAtLeast(1.4f)
+                }
+                val flakeAlpha = if (isLightBackground) {
+                    (0.58f + f.alpha * 0.42f).coerceIn(0f, 1f)
+                } else {
+                    (f.alpha * 0.96f).coerceIn(0f, 1f)
+                }
+                bmpPaint.alpha = (flakeAlpha * 255f).toInt()
                 dstRect.set(cx - halfDraw, cy - halfDraw, cx + halfDraw, cy + halfDraw)
                 nc.drawBitmap(flakeSprite, null, dstRect, bmpPaint)
             }
             bmpPaint.alpha = 255
 
-            if (renderBackFlakesOnly) return@Canvas
+            if (renderBackFlakesOnly || currentDriftRatio < 0.005f) return@Canvas
 
             // 2. Pillowy two-layer snowbank along the bottom edge (native Paths + cached LinearGradient shader!)
             val colW = w / (driftCols - 1)
@@ -1211,35 +1267,59 @@ fun InteractiveSnowOverlay(
                 backNativePath.lineTo(w, h)
                 backNativePath.close()
 
-                backRidgePaint.color = if (isLightBackground) 0x85DCE6F2.toInt() else 0x57DDE7F3.toInt()
+                backRidgePaint.color = when {
+                    isLightBackground -> 0xA6AFC4DC.toInt()
+                    isPhotoBackground -> 0x75D6E3F2.toInt()
+                    else -> 0x57DDE7F3.toInt()
+                }
                 nc.drawPath(backNativePath, backRidgePaint)
 
                 driftNativePath.rewind()
+                driftEdgePath.rewind()
                 driftNativePath.moveTo(0f, h)
                 driftNativePath.lineTo(0f, h - driftHeights[0])
+                driftEdgePath.moveTo(0f, h - driftHeights[0])
                 for (i in 0 until driftCols - 1) {
                     val x0 = i * colW
                     val y0 = h - driftHeights[i]
                     val x1 = (i + 1) * colW
                     val y1 = h - driftHeights[i + 1]
-                    driftNativePath.quadTo(x0, y0, (x0 + x1) * 0.5f, (y0 + y1) * 0.5f)
+                    val mx = (x0 + x1) * 0.5f
+                    val my = (y0 + y1) * 0.5f
+                    driftNativePath.quadTo(x0, y0, mx, my)
+                    driftEdgePath.quadTo(x0, y0, mx, my)
                 }
-                driftNativePath.lineTo(w, h - driftHeights[driftCols - 1])
+                val lastDriftY = h - driftHeights[driftCols - 1]
+                driftNativePath.lineTo(w, lastDriftY)
+                driftEdgePath.lineTo(w, lastDriftY)
                 driftNativePath.lineTo(w, h)
                 driftNativePath.close()
 
                 val gradTop = (h - maxH - 4f * dPx).coerceAtMost(h - 2f)
-                if (kotlin.math.abs(gradTop - cachedGradState[0]) > 2.5f || h != cachedGradState[1] || driftFillPaint.shader == null) {
+                val themeFlag = if (isLightBackground) 1f else if (isPhotoBackground) 2f else 0f
+                if (kotlin.math.abs(gradTop - cachedGradState[0]) > 2.5f || h != cachedGradState[1] || themeFlag != cachedGradState[2] || driftFillPaint.shader == null) {
                     cachedGradState[0] = gradTop
                     cachedGradState[1] = h
+                    cachedGradState[2] = themeFlag
+                    val gradColors = when {
+                        isLightBackground -> intArrayOf(0xFAF4F8FD.toInt(), 0xF5DFEAF7.toInt(), 0xF2C6D8EC.toInt())
+                        isPhotoBackground -> intArrayOf(0xFAFFFFFF.toInt(), 0xF5F0F5FC.toInt(), 0xF2DDE6F2.toInt())
+                        else -> intArrayOf(0xFAFFFFFF.toInt(), 0xF5F6F9FC.toInt(), 0xF2E7EEF6.toInt())
+                    }
                     driftFillPaint.shader = android.graphics.LinearGradient(
                         0f, gradTop, 0f, h,
-                        intArrayOf(0xFAFFFFFF.toInt(), 0xF5F6F9FC.toInt(), 0xF2E7EEF6.toInt()),
+                        gradColors,
                         floatArrayOf(0f, 0.5f, 1f),
                         android.graphics.Shader.TileMode.CLAMP
                     )
                 }
                 nc.drawPath(driftNativePath, driftFillPaint)
+
+                if (isLightBackground || isPhotoBackground) {
+                    driftEdgePaint.color = if (isLightBackground) 0x9E7F9AB8.toInt() else 0x55758BA6.toInt()
+                    driftEdgePaint.strokeWidth = (if (isLightBackground) 1.3f else 1.0f) * dPx
+                    nc.drawPath(driftEdgePath, driftEdgePaint)
+                }
             }
 
             // 3. Photorealistic hand-packed snowballs (pre-baked 192px sprite -> 1 drawBitmap per ball, 0 shader allocations!)
@@ -1251,8 +1331,9 @@ fun InteractiveSnowOverlay(
                 val rot = sb.angle
 
                 // Soft contact shadow
-                val shA = if (isLightBackground) 0x24 else 0x44
-                flakePaint.color = (shA shl 24) or 0x1A283B
+                val shA = if (isLightBackground) 0x42 else 0x44
+                val shRgb = if (isLightBackground) 0x243B55 else 0x1A283B
+                flakePaint.color = (shA shl 24) or shRgb
                 nc.drawCircle(cx + r * 0.12f, cy + r * 0.24f, r * 0.98f, flakePaint)
 
                 // Draw pre-baked photorealistic snowball bitmap (sprite radius = 0.42 * sizePx -> halfDraw = r / 0.84)
@@ -1263,6 +1344,12 @@ fun InteractiveSnowOverlay(
                 nc.rotate(rotDeg, cx, cy)
                 nc.drawBitmap(sb.sprite, null, dstRect, bmpPaint)
                 nc.restore()
+
+                if (isLightBackground) {
+                    driftEdgePaint.color = 0x627E98B5.toInt()
+                    driftEdgePaint.strokeWidth = 1.0f * dPx
+                    nc.drawCircle(cx, cy, r * 0.99f, driftEdgePaint)
+                }
 
                 // Live twinkling ice-crystal glints as the snowball rotates
                 if (r > 8f * dPx) {
@@ -1293,12 +1380,13 @@ fun InteractiveSnowOverlay(
                 val fade = safeCoerce((1f - t * t) * p.alpha, 0f, 1f)
                 val rad = p.radius.coerceAtLeast(0.9f)
                 if (isLightBackground) {
-                    val sa = ((fade * 0.11f).coerceIn(0f, 1f) * 255f).toInt()
-                    flakePaint.color = (sa shl 24) or 0x1F2937
-                    nc.drawCircle(p.x, p.y + 0.5f * dPx, rad * 1.2f, flakePaint)
+                    val sa = ((fade * 0.26f).coerceIn(0f, 1f) * 255f).toInt()
+                    flakePaint.color = (sa shl 24) or 0x344B66
+                    nc.drawCircle(p.x, p.y + 0.6f * dPx, rad * 1.25f, flakePaint)
                 }
                 val pa = (fade.coerceIn(0f, 1f) * 255f).toInt()
-                flakePaint.color = (pa shl 24) or 0xFFFFFF
+                val pRgb = if (isLightBackground) 0xEAF2FC else 0xFFFFFF
+                flakePaint.color = (pa shl 24) or pRgb
                 nc.drawCircle(p.x, p.y, (rad * (1f - t * 0.25f)).coerceAtLeast(0.8f), flakePaint)
             }
         }

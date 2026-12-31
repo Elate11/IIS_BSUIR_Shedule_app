@@ -2494,6 +2494,190 @@ fun MinCustomizationView(
                 )
             }
 
+            var hideEndedLessonsEnabled by remember {
+                mutableStateOf(displayPrefs.getBoolean("hide_ended_lessons_enabled", false))
+            }
+            var showResetEndedLessonsDialog by remember { mutableStateOf(false) }
+
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        "Не показывать завершённые занятия",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MinTextPrimary,
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+                    )
+                    Text(
+                        if (hideEndedLessonsEnabled) "Завершённые пары скрываются из расписания" else "Показывать тусклее с подписью «Занятия закончены»",
+                        fontSize = 13.sp,
+                        color = MinTextSecondary
+                    )
+                }
+                Switch(
+                    checked = hideEndedLessonsEnabled,
+                    onCheckedChange = { enabled ->
+                        AppHapticManager.playClick()
+                        hideEndedLessonsEnabled = enabled
+                        displayPrefs.edit().putBoolean("hide_ended_lessons_enabled", enabled).apply()
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = currentAccent,
+                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                        checkedBorderColor = currentAccent,
+                        uncheckedThumbColor = MinTextSecondary,
+                        uncheckedTrackColor = MinBg,
+                        uncheckedBorderColor = MinBorder
+                    )
+                )
+            }
+            Spacer(modifier = Modifier.height(6.dp))
+            androidx.compose.material3.OutlinedButton(
+                onClick = {
+                    AppHapticManager.playClick()
+                    showResetEndedLessonsDialog = true
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MinBorder)
+            ) {
+                AutoResizedText("Вернуть все занятия", fontSize = 15.sp, minFontSize = 11.sp, color = MinTextPrimary, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+
+            if (showResetEndedLessonsDialog) {
+                val confirmBg = if (MinTextPrimary.luminance() > 0.5f) AppleTokens.Tile2 else AppleTokens.CanvasWhite
+                Dialog(onDismissRequest = { showResetEndedLessonsDialog = false }) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .shadow(elevation = if (isDarkTheme) 24.dp else 12.dp, shape = RoundedCornerShape(24.dp))
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(confirmBg)
+                            .border(1.dp, MinBorder, RoundedCornerShape(24.dp))
+                            .padding(22.dp),
+                        verticalArrangement = Arrangement.spacedBy(16.dp)
+                    ) {
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Вернуть все занятия?",
+                                fontSize = 19.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MinTextPrimary
+                            )
+                            Text(
+                                text = "Отметка о завершении будет снята со всех занятий во всех расписаниях.",
+                                fontSize = 14.sp,
+                                color = MinTextSecondary,
+                                lineHeight = 19.sp
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 46.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MinTextPrimary.copy(alpha = 0.08f))
+                                    .clickable {
+                                        AppHapticManager.playClick()
+                                        showResetEndedLessonsDialog = false
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AutoResizedText("Нет", color = MinTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, minFontSize = 11.sp)
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 46.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(currentAccent)
+                                    .clickable {
+                                        AppHapticManager.playClick()
+                                        context.getSharedPreferences("schedule_prefs", android.content.Context.MODE_PRIVATE)
+                                            .edit()
+                                            .putString(PREF_ENDED_LESSON_RULES, "[]")
+                                            .apply()
+                                        showResetEndedLessonsDialog = false
+                                        android.widget.Toast.makeText(
+                                            context,
+                                            "Все занятия возвращены в исходное состояние",
+                                            android.widget.Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AutoResizedText(
+                                    text = "Да",
+                                    color = if (currentAccent.luminance() > 0.65f) Color(0xFF1D1D1F) else Color.White,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 15.sp,
+                                    minFontSize = 11.sp
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(modifier = Modifier.height(14.dp))
+            HorizontalDivider(color = MinBorder, thickness = 1.dp)
+            Spacer(modifier = Modifier.height(12.dp))
+
+            val imgCacheScope = rememberCoroutineScope()
+            var imageCacheSize by remember { mutableStateOf<String?>(null) }
+            LaunchedEffect(Unit) {
+                val bytes = withContext(Dispatchers.IO) { TeacherAvatarCache.getCacheSizeBytes(context) }
+                imageCacheSize = formatImageCacheSize(bytes)
+            }
+            Text(
+                "Кэш картинок",
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                color = MinTextPrimary
+            )
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = imageCacheSize?.let { "Нажмите, чтобы очистить кэш картинок ($it)" }
+                    ?: "Нажмите, чтобы очистить кэш картинок",
+                fontSize = 13.sp,
+                color = MinTextSecondary
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            androidx.compose.material3.OutlinedButton(
+                onClick = {
+                    AppHapticManager.playClick()
+                    imgCacheScope.launch {
+                        val remainingBytes = withContext(Dispatchers.IO) {
+                            TeacherAvatarCache.clearCache(context)
+                            TeacherAvatarCache.getCacheSizeBytes(context)
+                        }
+                        imageCacheSize = formatImageCacheSize(remainingBytes)
+                        android.widget.Toast.makeText(
+                            context,
+                            "Очистка завершена",
+                            android.widget.Toast.LENGTH_SHORT
+                        ).show()
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().heightIn(min = 48.dp),
+                shape = RoundedCornerShape(12.dp),
+                border = androidx.compose.foundation.BorderStroke(1.dp, MinBorder)
+            ) {
+                AutoResizedText("Очистить кэш картинок", fontSize = 15.sp, minFontSize = 11.sp, color = MinTextPrimary, fontWeight = FontWeight.Bold, maxLines = 1)
+            }
+
             }
         }
 
@@ -4658,7 +4842,7 @@ fun MinCustomizationView(
                                 modifier = Modifier.weight(1f).padding(end = 8.dp)
                             )
                             Text(
-                                "${(snowfallDriftHeight * 100).toInt()}%",
+                                "${kotlin.math.round(snowfallDriftHeight * 100f).toInt()}%",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = currentAccent,
@@ -4669,10 +4853,11 @@ fun MinCustomizationView(
                         Slider(
                             value = snowfallDriftHeight,
                             onValueChange = { value ->
-                                snowfallDriftHeight = value
-                                displayPrefs.edit().putFloat("snowfall_drift_height", value).apply()
+                                val snapped = if (value < 0.005f) 0f else value.coerceIn(0.01f, 0.42f)
+                                snowfallDriftHeight = snapped
+                                displayPrefs.edit().putFloat("snowfall_drift_height", snapped).apply()
                             },
-                            valueRange = 0.06f..0.42f,
+                            valueRange = 0f..0.42f,
                             colors = SliderDefaults.colors(
                                 thumbColor = currentAccent,
                                 activeTrackColor = currentAccent,
@@ -4764,11 +4949,15 @@ fun MinCustomizationView(
                             snowfallAmount = 60f
                             snowfallSize = 1.0f
                             snowfallSpeed = 1.0f
+                            snowfallDriftHeight = 0.22f
+                            snowfallAccumSpeed = 1.5f
                             snowfallFps = 60f
                             displayPrefs.edit()
                                 .putFloat("snowfall_amount", 60f)
                                 .putFloat("snowfall_size", 1.0f)
                                 .putFloat("snowfall_speed", 1.0f)
+                                .putFloat("snowfall_drift_height", 0.22f)
+                                .putFloat("snowfall_accum_speed", 1.5f)
                                 .putFloat("snowfall_fps", 60f)
                                 .apply()
                         },

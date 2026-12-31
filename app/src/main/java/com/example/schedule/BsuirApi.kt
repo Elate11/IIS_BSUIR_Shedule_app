@@ -112,7 +112,8 @@ data class BsuirStudentGroup(
     val facultyAbbrev: String?,
     val specialityAbbrev: String?,
     val course: Int?,
-    val id: Int?
+    val id: Int?,
+    val specialityName: String? = null
 )
 
 data class BsuirRatingResponse(
@@ -288,6 +289,44 @@ object BsuirApi {
             getCachedAllGroups()
         } catch (_: Exception) {
             getCachedAllGroups()
+        }
+    }
+
+    fun saveGroupInfo(group: BsuirStudentGroup) {
+        val cleanName = group.name?.trim().orEmpty()
+        if (cleanName.isBlank()) return
+        try {
+            writeDiskCache("info_group_$cleanName", gson.toJson(group))
+        } catch (_: Exception) {}
+    }
+
+    fun getCachedGroupInfo(groupName: String): BsuirStudentGroup? {
+        val cleanName = groupName.trim()
+        if (cleanName.isBlank()) return null
+        val cached = readDiskCache("info_group_$cleanName") ?: return null
+        return try {
+            gson.fromJson(cached, BsuirStudentGroup::class.java)
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    fun saveEmployeeInfo(employee: BsuirEmployee) {
+        val cleanId = employee.urlId?.trim().orEmpty()
+        if (cleanId.isBlank()) return
+        try {
+            writeDiskCache("info_emp_$cleanId", gson.toJson(employee))
+        } catch (_: Exception) {}
+    }
+
+    fun getCachedEmployeeInfo(urlId: String): BsuirEmployee? {
+        val cleanId = urlId.trim()
+        if (cleanId.isBlank()) return null
+        val cached = readDiskCache("info_emp_$cleanId") ?: return null
+        return try {
+            gson.fromJson(cached, BsuirEmployee::class.java)
+        } catch (_: Exception) {
+            null
         }
     }
 
