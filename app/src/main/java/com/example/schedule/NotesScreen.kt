@@ -1549,18 +1549,18 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
             note.isPinned -> Color(0xFFFF9500)
             else -> MinAccent
         }
-        val gridBg = if (isGridMode) MinCardBg else Color.Transparent
+        val cardBg = MinCardBg
 
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
-                .background(gridBg)
+                .background(cardBg)
                 .combinedClickable(
                     onClick = { AppHapticManager.playClick(); noteToEdit = note },
                     onLongClick = { AppHapticManager.playClick(); noteToDelete = note }
                 )
-                .padding(horizontal = if (isGridMode) 14.dp else 4.dp, vertical = 12.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             androidx.compose.foundation.layout.FlowRow(
@@ -1640,13 +1640,6 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                     color = MinTextSecondary,
                     maxLines = if (isCompact) 3 else 2,
                     lineHeight = 1.32.em
-                )
-            }
-            if (!isGridMode) {
-                androidx.compose.material3.HorizontalDivider(
-                    color = MinBorder.copy(alpha = 0.3f),
-                    thickness = 0.5.dp,
-                    modifier = Modifier.padding(top = 8.dp)
                 )
             }
         }

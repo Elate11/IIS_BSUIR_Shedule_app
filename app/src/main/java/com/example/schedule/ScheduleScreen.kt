@@ -1774,6 +1774,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             accentColor = MinAccent,
                             containerColor = MinCardBg.copy(alpha = if (isDarkTheme) 0.78f else 0.90f),
                             borderColor = MinBorder,
+                            showCheckmark = false,
                             modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
                         )
                     } else {
@@ -1817,11 +1818,15 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 item {
                     val pStart = sessionPeriod.first.ifBlank { "?" }
                     val pEnd = sessionPeriod.second.ifBlank { "?" }
+                    val sessionInputColors = LocalAppInputColors.current
+                    val sessionBannerBg = if (sessionInputColors.containerColor != Color.Unspecified) sessionInputColors.containerColor else MinCardBg
+                    val sessionBannerText = if (sessionInputColors.textColor != Color.Unspecified) sessionInputColors.textColor else MinTextPrimary
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(AppleTokens.RadiusMd))
-                            .background(if (isDarkTheme) AppleTokens.Tile1 else AppleTokens.CanvasWhite)
+                            .background(sessionBannerBg)
+                            .border(1.dp, MinBorder, RoundedCornerShape(AppleTokens.RadiusMd))
                             .padding(horizontal = 14.dp, vertical = 10.dp),
                         contentAlignment = Alignment.CenterStart
                     ) {
@@ -1837,7 +1842,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 text = "Период сессии: $pStart – $pEnd",
                                 fontSize = 13.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MinTextPrimary
+                                color = sessionBannerText
                             )
                         }
                     }
@@ -1917,6 +1922,8 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 MinTextSecondary = MinTextSecondary,
                                 MinAccent = MinAccent,
                                 isDarkTheme = isDarkTheme,
+                                MinCardBg = MinCardBg,
+                                MinBorder = MinBorder,
                                 onClick = {
                                     AppHapticManager.playClick()
                                     selectedLessonForSheet = exam
@@ -3755,26 +3762,65 @@ fun MinLessonCard(
                 else -> "—"
             }
         }
+        val isExamType = lesson.lessonType.contains("Экзамен", ignoreCase = true) ||
+            lesson.lessonType.trim().equals("Экз", ignoreCase = true)
+        val isConsultation = lesson.lessonType.contains("Консульт", ignoreCase = true) ||
+            lesson.lessonType.trim().equals("Конс", ignoreCase = true)
+        val isCredit = lesson.lessonType.contains("Зачет", ignoreCase = true) ||
+            lesson.lessonType.contains("Зачёт", ignoreCase = true) ||
+            lesson.lessonType.contains("Дифф", ignoreCase = true) ||
+            lesson.lessonType.trim().equals("Зач", ignoreCase = true)
+        val showTopSessionBadge = isExamType || isConsultation || isCredit
+        val topSessionLabel = when {
+            isExamType -> "Экзамен"
+            isConsultation -> "Консультация"
+            isCredit -> if (lesson.lessonType.contains("Дифф", ignoreCase = true)) "Дифф. зачет" else "Зачет"
+            else -> ""
+        }
         val lessonTypeBadge = when {
+            showTopSessionBadge -> ""
             lesson.lessonType.contains("ЛК", ignoreCase = true) -> "ЛК"
             lesson.lessonType.contains("ПЗ", ignoreCase = true) -> "ПЗ"
             lesson.lessonType.contains("ЛР", ignoreCase = true) -> "ЛР"
-            lesson.lessonType.contains("Экзамен", ignoreCase = true) -> "ЭКЗ"
-            lesson.lessonType.contains("Консультац", ignoreCase = true) -> "КОНС"
-            lesson.lessonType.contains("Зачет", ignoreCase = true) || lesson.lessonType.contains("Зачёт", ignoreCase = true) -> "ЗАЧ"
             else -> lesson.lessonType.take(3)
         }
-        val (badgeBg, badgeText) = when (lessonTypeBadge.uppercase()) {
-            "ЛК" -> if (isDarkTheme) Color(0xFF1E4620).copy(alpha = 0.85f) to Color(0xFF4ADE80) else Color(0xFFDCFCE7) to Color(0xFF15803D)
-            "ЛР" -> if (isDarkTheme) Color(0xFF5C2B0A).copy(alpha = 0.85f) to Color(0xFFFB923C) else Color(0xFFFFEDD5) to Color(0xFFC2410C)
-            "ПЗ" -> if (isDarkTheme) Color(0xFF3B1E54).copy(alpha = 0.85f) to Color(0xFFC084FC) else Color(0xFFF3E8FF) to Color(0xFF7E22CE)
-            "ЭКЗ" -> if (isDarkTheme) Color(0xFFFF453A).copy(alpha = 0.20f) to Color(0xFFFF6961) else Color(0xFFFF3B30).copy(alpha = 0.12f) to Color(0xFFD70015)
-            "КОНС" -> if (isDarkTheme) Color(0xFF0A84FF).copy(alpha = 0.20f) to Color(0xFF64D2FF) else Color(0xFF007AFF).copy(alpha = 0.12f) to Color(0xFF0066CC)
-            "ЗАЧ" -> if (isDarkTheme) Color(0xFFFF9F0A).copy(alpha = 0.20f) to Color(0xFFFFB340) else Color(0xFFFF9500).copy(alpha = 0.12f) to Color(0xFFC97800)
+        val (badgeBg, badgeText) = when {
+            isExamType -> if (isDarkTheme) Color(0xFFFF453A).copy(alpha = 0.20f) to Color(0xFFFF6961) else Color(0xFFFF3B30).copy(alpha = 0.12f) to Color(0xFFD70015)
+            isConsultation -> if (isDarkTheme) Color(0xFF0A84FF).copy(alpha = 0.20f) to Color(0xFF64D2FF) else Color(0xFF007AFF).copy(alpha = 0.12f) to Color(0xFF0066CC)
+            isCredit -> if (isDarkTheme) Color(0xFFFF9F0A).copy(alpha = 0.20f) to Color(0xFFFFB340) else Color(0xFFFF9500).copy(alpha = 0.12f) to Color(0xFFC97800)
+            lessonTypeBadge.equals("ЛК", ignoreCase = true) -> if (isDarkTheme) Color(0xFF1E4620).copy(alpha = 0.85f) to Color(0xFF4ADE80) else Color(0xFFDCFCE7) to Color(0xFF15803D)
+            lessonTypeBadge.equals("ЛР", ignoreCase = true) -> if (isDarkTheme) Color(0xFF5C2B0A).copy(alpha = 0.85f) to Color(0xFFFB923C) else Color(0xFFFFEDD5) to Color(0xFFC2410C)
+            lessonTypeBadge.equals("ПЗ", ignoreCase = true) -> if (isDarkTheme) Color(0xFF3B1E54).copy(alpha = 0.85f) to Color(0xFFC084FC) else Color(0xFFF3E8FF) to Color(0xFF7E22CE)
             else -> if (lesson.isActive) MinAccent to MinCardBg else MinCardBg to MinTextSecondary
         }
 
         Column(modifier = Modifier.fillMaxWidth()) {
+            if (showTopSessionBadge && topSessionLabel.isNotBlank()) {
+                Box(
+                    modifier = Modifier.fillMaxWidth(),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(AppleTokens.RadiusPill))
+                            .background(badgeBg)
+                            .padding(horizontal = 12.dp, vertical = 4.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = topSessionLabel,
+                            style = AppleTypography.finePrint().copy(
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.SemiBold
+                            ),
+                            color = badgeText,
+                            maxLines = 1,
+                            softWrap = false
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+            }
             if (isLargeFont) {
                 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                 androidx.compose.foundation.layout.FlowRow(
@@ -3818,11 +3864,14 @@ fun MinLessonCard(
                         }
                     }
                     if (cleanAuditory.isNotBlank()) {
+                        val audInputColors = LocalAppInputColors.current
+                        val audChipBg = if (audInputColors.containerColor != Color.Unspecified) audInputColors.containerColor else MinCardBg
+                        val audChipText = if (isTechno) technoAccent else if (audInputColors.textColor != Color.Unspecified) audInputColors.textColor else MinTextPrimary
                         Box(
                             modifier = Modifier
                                 .align(Alignment.CenterVertically)
                                 .clip(RoundedCornerShape(8.dp))
-                                .background(MinCardBg)
+                                .background(audChipBg)
                                 .border(1.dp, MinBorder, RoundedCornerShape(8.dp))
                                 .padding(horizontal = 8.dp, vertical = 3.dp),
                             contentAlignment = Alignment.Center
@@ -3831,7 +3880,7 @@ fun MinLessonCard(
                                 text = cleanAuditory,
                                 fontSize = 12.5.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = if (isTechno) technoAccent else MinTextPrimary,
+                                color = audChipText,
                                 fontFamily = monoFont,
                                 maxLines = 1,
                                 softWrap = false
@@ -3958,11 +4007,14 @@ fun MinLessonCard(
 
             // 4. Auditory chip (without "ауд.")
             if (cleanAuditory.isNotBlank()) {
+                val audInputColors = LocalAppInputColors.current
+                val audChipBg = if (audInputColors.containerColor != Color.Unspecified) audInputColors.containerColor else MinCardBg
+                val audChipText = if (isTechno) technoAccent else if (audInputColors.textColor != Color.Unspecified) audInputColors.textColor else MinTextPrimary
                 Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
-                        .background(MinCardBg)
+                        .background(audChipBg)
                         .border(1.dp, MinBorder, RoundedCornerShape(8.dp))
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center
@@ -3971,7 +4023,7 @@ fun MinLessonCard(
                         text = cleanAuditory,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
-                        color = if (isTechno) technoAccent else MinTextPrimary,
+                        color = audChipText,
                         fontFamily = monoFont,
                         maxLines = 1,
                         softWrap = false
@@ -4231,6 +4283,8 @@ fun SessionExamCard(
     MinTextSecondary: Color,
     MinAccent: Color,
     isDarkTheme: Boolean,
+    MinCardBg: Color = if (isDarkTheme) AppleTokens.Tile2 else AppleTokens.SurfacePearl,
+    MinBorder: Color = if (isDarkTheme) AppleTokens.HairlineDark else AppleTokens.HairlineLight,
     onClick: () -> Unit,
     onTeacherClick: ((String, String) -> Unit)? = null
 ) {
@@ -4336,10 +4390,14 @@ fun SessionExamCard(
                         softWrap = false
                     )
                     if (cleanExamAuditory.isNotBlank()) {
+                        val examInputColors = LocalAppInputColors.current
+                        val examAudBg = if (examInputColors.containerColor != Color.Unspecified) examInputColors.containerColor else MinCardBg
+                        val examAudText = if (examInputColors.textColor != Color.Unspecified) examInputColors.textColor else MinTextPrimary
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(AppleTokens.RadiusSm))
-                                .background(if (isDarkTheme) AppleTokens.Tile2 else AppleTokens.SurfacePearl)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(examAudBg)
+                                .border(1.dp, MinBorder, RoundedCornerShape(8.dp))
                                 .padding(horizontal = 8.dp, vertical = 4.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -4347,7 +4405,7 @@ fun SessionExamCard(
                                 text = cleanExamAuditory,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Medium,
-                                color = MinTextPrimary,
+                                color = examAudText,
                                 maxLines = 1,
                                 softWrap = false
                             )
@@ -4481,11 +4539,15 @@ fun SessionExamCard(
 
             // 4. Auditory chip
             if (cleanExamAuditory.isNotBlank()) {
+                val examInputColors = LocalAppInputColors.current
+                val examAudBg = if (examInputColors.containerColor != Color.Unspecified) examInputColors.containerColor else MinCardBg
+                val examAudText = if (examInputColors.textColor != Color.Unspecified) examInputColors.textColor else MinTextPrimary
                 Spacer(modifier = Modifier.width(6.dp))
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(AppleTokens.RadiusSm))
-                        .background(if (isDarkTheme) AppleTokens.Tile2 else AppleTokens.SurfacePearl)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(examAudBg)
+                        .border(1.dp, MinBorder, RoundedCornerShape(8.dp))
                         .padding(horizontal = 10.dp, vertical = 6.dp),
                     contentAlignment = Alignment.Center
                 ) {
@@ -4493,7 +4555,7 @@ fun SessionExamCard(
                         text = cleanExamAuditory,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.Medium,
-                        color = MinTextPrimary,
+                        color = examAudText,
                         maxLines = 1,
                         softWrap = false
                     )
