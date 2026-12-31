@@ -3234,6 +3234,16 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                         }
                         Spacer(modifier = Modifier.height(6.dp))
                     }
+
+                    if (!isInfoLesson) {
+                        Spacer(modifier = Modifier.height(14.dp))
+                        SubjectMaterialsSection(
+                            subjectTitle = lesson.title,
+                            subjectFullName = lesson.subjectFullName,
+                            accentColor = MinAccent
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
                 }
             }
         }
