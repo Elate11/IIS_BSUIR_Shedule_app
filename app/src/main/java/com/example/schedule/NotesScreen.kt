@@ -1992,7 +1992,23 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
         }
         }
 
-        // Floating Action Button in Bottom-Right Corner
+        // Floating Action Button (Material Kit 3 Expressive vs Classic)
+        val isM3Fab = LocalMaterialKit3Enabled.current
+        val fabInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        val fabPressed by fabInteraction.collectIsPressedAsState()
+        val fabCorner by androidx.compose.animation.core.animateDpAsState(
+            targetValue = if (!isM3Fab) 28.dp else if (fabPressed) 28.dp else 18.dp,
+            animationSpec = spring(dampingRatio = 0.66f, stiffness = 580f),
+            label = "notesFabCorner"
+        )
+        val fabScale by animateFloatAsState(
+            targetValue = if (isM3Fab && fabPressed) 0.94f else 1f,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = 560f),
+            label = "notesFabScale"
+        )
+        val notesFabFg = if (isM3Fab) {
+            if (MinAccent.luminance() > 0.56f) Color(0xFF151820) else Color.White
+        } else MinCardBg
         FloatingActionButton(
             onClick = {
                 AppHapticManager.playClick()
@@ -2026,14 +2042,16 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                 customReminderMinute = selectedMinute
                 showNewNoteDialog = true
             },
+            interactionSource = fabInteraction,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(bottom = 28.dp, end = 20.dp)
-                .size(56.dp),
-            shape = CircleShape,
+                .scale(fabScale)
+                .size(58.dp),
+            shape = RoundedCornerShape(fabCorner),
             containerColor = MinAccent,
-            contentColor = MinCardBg,
-            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 6.dp)
+            contentColor = notesFabFg,
+            elevation = FloatingActionButtonDefaults.elevation(defaultElevation = 8.dp, pressedElevation = 3.dp)
         ) {
             Icon(
                 imageVector = Icons.Outlined.Add,

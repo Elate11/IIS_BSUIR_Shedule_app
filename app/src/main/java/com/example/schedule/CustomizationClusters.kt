@@ -49,20 +49,45 @@ fun CustomizationClusterCard(
     onTitleClick: (() -> Unit)? = null,
     content: @Composable ColumnScope.() -> Unit
 ) {
+    val isM3 = LocalMaterialKit3Enabled.current
     val chevronRotation by animateFloatAsState(
         targetValue = if (expanded) 180f else 0f,
-        animationSpec = tween(durationMillis = 220),
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 520f),
         label = "clusterChevron"
     )
-    val shape = RoundedCornerShape(20.dp)
-    val cardBorder = if (expanded) accentColor.copy(alpha = 0.48f) else borderColor
+    val iconBadgeCorner by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (isM3 && expanded) 14.dp else 22.dp,
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.70f, stiffness = 540f),
+        label = "clusterBadgeCorner"
+    )
+    val cardCorner by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (!isM3) 20.dp else if (expanded) 26.dp else 22.dp,
+        animationSpec = androidx.compose.animation.core.spring(dampingRatio = 0.78f, stiffness = 500f),
+        label = "clusterCardCorner"
+    )
+    val shape = RoundedCornerShape(cardCorner)
+    val isDark = textPrimary.red + textPrimary.green + textPrimary.blue > 1.5f
+    val tonalSurface = if (!isM3) {
+        textPrimary.copy(alpha = if (expanded) 0.055f else 0.035f)
+    } else if (isDark) {
+        if (expanded) Color(0xFF222630).copy(alpha = 0.88f) else Color(0xFF1B1E26).copy(alpha = 0.80f)
+    } else {
+        if (expanded) Color(0xFFEAEFF9).copy(alpha = 0.92f) else Color(0xFFF1F4FB).copy(alpha = 0.88f)
+    }
+    val cardBorder = if (!isM3) {
+        if (expanded) accentColor.copy(alpha = 0.48f) else borderColor
+    } else if (expanded) {
+        accentColor.copy(alpha = 0.42f)
+    } else {
+        borderColor.copy(alpha = 0.35f)
+    }
 
     Column(
         modifier = Modifier
             .fillMaxWidth()
             .clip(shape)
-            .background(textPrimary.copy(alpha = if (expanded) 0.055f else 0.035f))
-            .border(1.dp, cardBorder, shape)
+            .background(tonalSurface)
+            .border(if (isM3) (if (expanded) 1.2.dp else 0.75.dp) else 1.dp, cardBorder, shape)
     ) {
         Row(
             modifier = Modifier
@@ -71,21 +96,21 @@ fun CustomizationClusterCard(
                     AppHapticManager.playClick()
                     onToggle()
                 }
-                .padding(horizontal = 16.dp, vertical = 14.dp),
+                .padding(horizontal = 16.dp, vertical = if (isM3) 15.dp else 14.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(CircleShape)
-                    .background(accentColor.copy(alpha = if (expanded) 0.22f else 0.13f)),
+                    .size(if (isM3) 44.dp else 40.dp)
+                    .clip(RoundedCornerShape(iconBadgeCorner))
+                    .background(accentColor.copy(alpha = if (expanded) 0.24f else 0.14f)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = accentColor,
-                    modifier = Modifier.size(21.dp)
+                    modifier = Modifier.size(if (isM3) 22.dp else 21.dp)
                 )
             }
 

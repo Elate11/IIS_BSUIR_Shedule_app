@@ -450,6 +450,50 @@ fun MinCustomizationView(
                 HorizontalDivider(color = MinBorder, thickness = 1.dp)
                 Spacer(modifier = Modifier.height(10.dp))
 
+                var materialKit3Local by remember { mutableStateOf(displayPrefs.getBoolean("material_kit_3_enabled", true)) }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            "Стиль Material Kit 3",
+                            fontSize = 17.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = MinTextPrimary,
+                            style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+                        )
+                        Text(
+                            if (materialKit3Local) "Ползунки, свичи, док навигации, сегменты и шторки M3" else "Классический интерфейс (как было раньше)",
+                            fontSize = 13.sp,
+                            color = MinTextSecondary
+                        )
+                    }
+                    Switch(
+                        checked = materialKit3Local,
+                        onCheckedChange = { enabled ->
+                            AppHapticManager.playClick()
+                            materialKit3Local = enabled
+                            displayPrefs.edit().putBoolean("material_kit_3_enabled", enabled).apply()
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = currentAccent,
+                            checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                            checkedBorderColor = currentAccent,
+                            uncheckedThumbColor = MinTextSecondary,
+                            uncheckedTrackColor = MinBg,
+                            uncheckedBorderColor = MinBorder
+                        )
+                    )
+                }
+
+                Spacer(modifier = Modifier.height(12.dp))
+                HorizontalDivider(color = MinBorder, thickness = 1.dp)
+                Spacer(modifier = Modifier.height(10.dp))
+
                 // Custom Button & Button Text Colors (defaults to theme color when toggled off)
                 var btnColorsEnabled by remember { mutableStateOf(displayPrefs.getBoolean("custom_button_colors_enabled", false)) }
                 var btnBgOverride by remember {

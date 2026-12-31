@@ -737,11 +737,23 @@ fun AppleSegmentedControl(
     trackColor: Color? = null,
     modifier: androidx.compose.ui.Modifier = androidx.compose.ui.Modifier
 ) {
+    if (LocalMaterialKit3Enabled.current) {
+        val resolvedAccent = accentColor ?: if (isDarkTheme) Color(0xFFA8C7FA) else Color(0xFF1B5FD9)
+        MaterialKitSegmentedButtonGroup(
+            items = items,
+            selectedIndex = selectedIndex,
+            onSelectIndex = onSelectIndex,
+            isDarkTheme = isDarkTheme,
+            accentColor = resolvedAccent,
+            containerColor = trackColor,
+            modifier = modifier
+        )
+        return
+    }
     val trackBg = trackColor ?: if (isDarkTheme) Color(0xFF1C1C1E) else Color(0xFFE5E5EA)
     val thumbBg = if (isDarkTheme) Color(0xFF2C2C2E) else Color.White
     val textActive = accentColor ?: if (isDarkTheme) Color.White else AppleTokens.Ink
     val textInactive = if (isDarkTheme) Color.White.copy(alpha = 0.55f) else AppleTokens.InkMuted48
-
     val scrollSegments = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.30f && items.size >= 3
 
     androidx.compose.foundation.layout.Box(
@@ -772,16 +784,6 @@ fun AppleSegmentedControl(
                         .heightIn(min = 36.dp)
                         .clip(androidx.compose.foundation.shape.RoundedCornerShape(8.dp))
                         .background(if (isSelected) thumbBg else Color.Transparent)
-                        .then(
-                            if (isSelected) {
-                                androidx.compose.ui.Modifier.shadow(
-                                    elevation = 2.dp,
-                                    shape = androidx.compose.foundation.shape.RoundedCornerShape(8.dp),
-                                    spotColor = Color.Black.copy(alpha = 0.12f),
-                                    ambientColor = Color.Black.copy(alpha = 0.05f)
-                                )
-                            } else androidx.compose.ui.Modifier
-                        )
                         .clickable(
                             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                             indication = null,

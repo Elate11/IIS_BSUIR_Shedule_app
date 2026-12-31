@@ -1765,34 +1765,47 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
 
                 if (!isSessionMode) {
                     Spacer(modifier = Modifier.height(14.dp))
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                            .padding(vertical = 4.dp),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        val chipSelectedFg = if (MinAccent.luminance() > 0.65f) Color(0xFF1D1D1F) else Color.White
-                        listOf(0 to "Все", 1 to "1 подгр.", 2 to "2 подгр.").forEach { (sg, label) ->
-                            val isSel = selectedSubgroup == sg
-                            AppleOptionChip(
-                                label = label,
-                                isSelected = isSel,
-                                onClick = { onSubgroupChange(sg) },
-                                modifier = if (isSel) Modifier.shadow(
-                                    elevation = if (isDarkTheme) 12.dp else 6.dp,
-                                    shape = RoundedCornerShape(AppleTokens.RadiusPill),
-                                    spotColor = MinAccent.copy(alpha = 0.45f),
-                                    ambientColor = Color.Black.copy(alpha = 0.2f)
-                                ) else Modifier,
-                                isDarkTheme = isDarkTheme,
-                                accentColor = MinAccent,
-                                unselectedBg = MinCardBg,
-                                unselectedTextColor = MinTextPrimary,
-                                selectedTextColor = chipSelectedFg,
-                                borderColorOverride = MinBorder
-                            )
+                    if (LocalMaterialKit3Enabled.current) {
+                        MaterialKitSegmentedButtonGroup(
+                            items = listOf("Все", "1 подгр.", "2 подгр."),
+                            selectedIndex = selectedSubgroup.coerceIn(0, 2),
+                            onSelectIndex = { idx -> onSubgroupChange(idx) },
+                            isDarkTheme = isDarkTheme,
+                            accentColor = MinAccent,
+                            containerColor = MinCardBg.copy(alpha = if (isDarkTheme) 0.78f else 0.90f),
+                            borderColor = MinBorder,
+                            modifier = Modifier.fillMaxWidth().padding(vertical = 4.dp)
+                        )
+                    } else {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(vertical = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            val chipSelectedFg = if (MinAccent.luminance() > 0.65f) Color(0xFF1D1D1F) else Color.White
+                            listOf(0 to "Все", 1 to "1 подгр.", 2 to "2 подгр.").forEach { (sg, label) ->
+                                val isSel = selectedSubgroup == sg
+                                AppleOptionChip(
+                                    label = label,
+                                    isSelected = isSel,
+                                    onClick = { onSubgroupChange(sg) },
+                                    modifier = if (isSel) Modifier.shadow(
+                                        elevation = if (isDarkTheme) 12.dp else 6.dp,
+                                        shape = RoundedCornerShape(AppleTokens.RadiusPill),
+                                        spotColor = MinAccent.copy(alpha = 0.45f),
+                                        ambientColor = Color.Black.copy(alpha = 0.2f)
+                                    ) else Modifier,
+                                    isDarkTheme = isDarkTheme,
+                                    accentColor = MinAccent,
+                                    unselectedBg = MinCardBg,
+                                    unselectedTextColor = MinTextPrimary,
+                                    selectedTextColor = chipSelectedFg,
+                                    borderColorOverride = MinBorder
+                                )
+                            }
                         }
                     }
                 }
@@ -2769,34 +2782,100 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
             }
         }
 
-        AlertDialog(
+        // Lesson Details: Material 3 Expressive Modal Bottom Sheet vs Classic Center Dialog
+        val isM3Sheet = LocalMaterialKit3Enabled.current
+        val sheetBg = if (isM3Sheet) {
+            if (isDarkTheme) Color(0xFF1D2027) else Color(0xFF21242C)
+        } else {
+            Color(0xFF161820).copy(alpha = 0.94f)
+        }
+        val sheetShape = if (isM3Sheet) {
+            RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
+        } else {
+            RoundedCornerShape(24.dp)
+        }
+        Dialog(
             onDismissRequest = { selectedLessonForSheet = null },
-            title = {
-                val fullTitle = lesson.subjectFullName.ifEmpty { lesson.title }
-                Text(
-                    text = fullTitle,
-                    fontSize = if (fullTitle.length > 35) 21.sp else if (fullTitle.length > 20) 24.sp else 28.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = androidx.compose.ui.graphics.Color.White,
-                    textAlign = TextAlign.Center,
-                    maxLines = if (fullLessonDetails) Int.MAX_VALUE else 2,
-                    overflow = if (fullLessonDetails) TextOverflow.Clip else TextOverflow.Ellipsis,
-                    lineHeight = 1.2.em,
-                    modifier = Modifier.fillMaxWidth().padding(horizontal = 8.dp)
-                )
-            },
-            text = {
+            properties = androidx.compose.ui.window.DialogProperties(
+                usePlatformDefaultWidth = false,
+                decorFitsSystemWindows = false
+            )
+        ) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.48f))
+                    .clickable(
+                        interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                        indication = null,
+                        onClick = { selectedLessonForSheet = null }
+                    )
+                    .padding(horizontal = if (isM3Sheet) 0.dp else 20.dp),
+                contentAlignment = if (isM3Sheet) Alignment.BottomCenter else Alignment.Center
+            ) {
                 Column(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .verticalScroll(rememberScrollState())
+                        .heightIn(max = 680.dp)
+                        .clip(sheetShape)
+                        .background(sheetBg)
+                        .clickable(
+                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                            indication = null,
+                            onClick = {}
+                        )
+                        .then(if (isM3Sheet) Modifier.navigationBarsPadding() else Modifier)
+                        .padding(horizontal = 22.dp, vertical = 14.dp)
                 ) {
-                    if (lesson.lessonType.isNotBlank()) {
-                        Text("Тип занятия", fontSize = 16.sp, fontWeight = FontWeight.SemiBold, color = androidx.compose.ui.graphics.Color(0xFFAAAAAA), textAlign = TextAlign.Center)
-                        Text(lesson.lessonType, fontSize = 20.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White, textAlign = TextAlign.Center)
-                        Spacer(modifier = Modifier.height(10.dp))
+                    if (isM3Sheet) {
+                        // M3 Drag Handle Pill
+                        Box(
+                            modifier = Modifier
+                                .padding(bottom = 14.dp)
+                                .size(width = 36.dp, height = 4.dp)
+                                .clip(CircleShape)
+                                .background(Color.White.copy(alpha = 0.28f))
+                        )
                     }
+
+                    val fullTitle = lesson.subjectFullName.ifEmpty { lesson.title }
+                    Text(
+                        text = fullTitle,
+                        fontSize = if (fullTitle.length > 35) 20.sp else if (fullTitle.length > 20) 22.sp else 26.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = androidx.compose.ui.graphics.Color.White,
+                        textAlign = TextAlign.Center,
+                        maxLines = if (fullLessonDetails) Int.MAX_VALUE else 2,
+                        overflow = if (fullLessonDetails) TextOverflow.Clip else TextOverflow.Ellipsis,
+                        lineHeight = 1.2.em,
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
+                    )
+                    Spacer(modifier = Modifier.height(14.dp))
+
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        if (lesson.lessonType.isNotBlank()) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(MinAccent.copy(alpha = 0.18f))
+                                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    lesson.lessonType,
+                                    fontSize = 14.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MinAccent,
+                                    textAlign = TextAlign.Center
+                                )
+                            }
+                            Spacer(modifier = Modifier.height(12.dp))
+                        }
 
                     if (lesson.teacherFullName.isNotBlank() || lesson.teacherName.isNotBlank()) {
                         val tName = lesson.teacherFullName.ifBlank { lesson.teacherName }
@@ -3096,34 +3175,45 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             }
                         }
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(16.dp))
+                        val addNoteInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                        val addNotePressed by addNoteInteraction.collectIsPressedAsState()
+                        val addNoteCorner by androidx.compose.animation.core.animateDpAsState(
+                            targetValue = if (addNotePressed) 14.dp else 26.dp,
+                            animationSpec = spring(dampingRatio = 0.68f, stiffness = 560f),
+                            label = "m3AddNoteCorner"
+                        )
+                        val addNoteFg = if (MinAccent.luminance() > 0.56f) Color(0xFF151820) else Color.White
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(12.dp))
+                                .clip(RoundedCornerShape(addNoteCorner))
                                 .background(MinAccent)
-                                .clickable {
+                                .clickable(
+                                    interactionSource = addNoteInteraction,
+                                    indication = null
+                                ) {
                                     AppHapticManager.playClick()
                                     val target = lesson
                                     selectedLessonForSheet = null
                                     noteLessonToAdd = target
                                 }
-                                .padding(vertical = 12.dp),
+                                .padding(vertical = 14.dp),
                             contentAlignment = Alignment.Center
                         ) {
                             Text(
                                 "+ Добавить заметку к паре",
-                                fontSize = 16.sp,
+                                fontSize = 15.5.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = MinCardBg
+                                color = addNoteFg
                             )
                         }
+                        Spacer(modifier = Modifier.height(6.dp))
                     }
                 }
-            },
-            confirmButton = {},
-            containerColor = androidx.compose.ui.graphics.Color.Transparent
-        )
+            }
+        }
+    }
     }
 
     // -------------------------------------------------------------
@@ -3277,7 +3367,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         }
     }
 
-    // Quick floating "Сегодня" pill (bottom-left) when viewing another day, auto-hides on scroll down
+    // Quick floating "Сегодня" M3 Expressive tonal pill (bottom-left)
     AnimatedVisibility(
         visible = selectedDayIndex != 7 && !isSessionMode && floatingPillsVisible,
         enter = androidx.compose.animation.fadeIn(tween(180)) + androidx.compose.animation.slideInVertically(tween(220)) { it / 2 },
@@ -3286,18 +3376,38 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
             .align(Alignment.BottomStart)
             .padding(bottom = 28.dp, start = 20.dp)
     ) {
-        val todayBg = if (isDarkTheme) Color(0xFF1C1E28).copy(alpha = 0.94f) else Color.White.copy(alpha = 0.95f)
+        val isM3Pills = LocalMaterialKit3Enabled.current
+        val todayInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+        val todayPressed by todayInteraction.collectIsPressedAsState()
+        val todayCorner by androidx.compose.animation.core.animateDpAsState(
+            targetValue = if (!isM3Pills) AppleTokens.RadiusPill else if (todayPressed) 12.dp else 24.dp,
+            animationSpec = spring(dampingRatio = 0.68f, stiffness = 560f),
+            label = "todayM3Corner"
+        )
+        val todayScale by animateFloatAsState(
+            targetValue = if (isM3Pills && todayPressed) 0.95f else 1f,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = 560f),
+            label = "todayM3Scale"
+        )
+        val todayBg = if (isM3Pills) {
+            if (isDarkTheme) Color(0xFF222836).copy(alpha = 0.96f) else Color(0xFFE4EBF8).copy(alpha = 0.97f)
+        } else {
+            if (isDarkTheme) Color(0xFF1C1E28).copy(alpha = 0.94f) else Color.White.copy(alpha = 0.95f)
+        }
         Box(
             modifier = Modifier
+                .scale(todayScale)
                 .shadow(
-                    elevation = if (isDarkTheme) 10.dp else 6.dp,
-                    shape = RoundedCornerShape(AppleTokens.RadiusPill),
-                    ambientColor = Color.Black.copy(alpha = 0.16f)
+                    elevation = if (isDarkTheme) 12.dp else 6.dp,
+                    shape = RoundedCornerShape(todayCorner),
+                    ambientColor = Color.Black.copy(alpha = 0.18f)
                 )
-                .clip(RoundedCornerShape(AppleTokens.RadiusPill))
+                .clip(RoundedCornerShape(todayCorner))
                 .background(todayBg)
-                .border(1.dp, MinBorder, RoundedCornerShape(AppleTokens.RadiusPill))
-                .clickable {
+                .clickable(
+                    interactionSource = todayInteraction,
+                    indication = null
+                ) {
                     AppHapticManager.playTick()
                     selectedDayIndex = 7
                     if (fullWeeklyScheduleEnabled || weeklyScrollScheduleEnabled) {
@@ -3321,18 +3431,18 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                         }
                     }
                 }
-                .padding(horizontal = 16.dp, vertical = 11.dp),
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(7.dp)
             ) {
                 Icon(
                     imageVector = Icons.Outlined.Today,
                     contentDescription = "Сегодня",
                     tint = MinAccent,
-                    modifier = Modifier.size(17.dp)
+                    modifier = Modifier.size(18.dp)
                 )
                 Text(
                     text = "Сегодня",
@@ -3352,12 +3462,18 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
             .align(Alignment.BottomEnd)
             .padding(bottom = 28.dp, end = 20.dp)
     ) {
+        val isM3SessionFab = LocalMaterialKit3Enabled.current
         val fabInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
         val fabPressed by fabInteraction.collectIsPressedAsState()
         val fabScale by animateFloatAsState(
-            targetValue = if (fabPressed) 0.94f else 1f,
-            animationSpec = spring(dampingRatio = 0.7f, stiffness = 400f),
+            targetValue = if (fabPressed) 0.95f else 1f,
+            animationSpec = spring(dampingRatio = 0.72f, stiffness = 560f),
             label = "sessionFabScale"
+        )
+        val fabCorner by androidx.compose.animation.core.animateDpAsState(
+            targetValue = if (!isM3SessionFab) AppleTokens.RadiusPill else if (fabPressed) 12.dp else 20.dp,
+            animationSpec = spring(dampingRatio = 0.68f, stiffness = 560f),
+            label = "sessionFabM3Corner"
         )
 
         val sessionBtnColors = LocalAppButtonColors.current
@@ -3368,11 +3484,11 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 .scale(fabScale)
                 .shadow(
                     elevation = if (isDarkTheme) 14.dp else 8.dp,
-                    shape = RoundedCornerShape(AppleTokens.RadiusPill),
+                    shape = RoundedCornerShape(fabCorner),
                     spotColor = sessionFabBg.copy(alpha = 0.45f),
                     ambientColor = Color.Black.copy(alpha = 0.2f)
                 )
-                .clip(RoundedCornerShape(AppleTokens.RadiusPill))
+                .clip(RoundedCornerShape(fabCorner))
                 .background(sessionFabBg)
                 .clickable(
                     interactionSource = fabInteraction,
@@ -3382,7 +3498,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                         isSessionMode = !isSessionMode
                     }
                 )
-                .padding(horizontal = 18.dp, vertical = 11.dp),
+                .padding(horizontal = 18.dp, vertical = 12.dp),
             contentAlignment = Alignment.Center
         ) {
             Row(

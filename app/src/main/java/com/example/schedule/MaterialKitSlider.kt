@@ -55,6 +55,20 @@ fun Slider(
     colors: SliderColors? = null,
     interactionSource: MutableInteractionSource = remember { MutableInteractionSource() }
 ) {
+    if (!LocalMaterialKit3Enabled.current) {
+        androidx.compose.material3.Slider(
+            value = value,
+            onValueChange = onValueChange,
+            modifier = modifier,
+            enabled = enabled,
+            valueRange = valueRange,
+            steps = steps,
+            onValueChangeFinished = onValueChangeFinished,
+            colors = colors ?: androidx.compose.material3.SliderDefaults.colors(),
+            interactionSource = interactionSource
+        )
+        return
+    }
     MaterialKitSlider(
         value = value,
         onValueChange = onValueChange,

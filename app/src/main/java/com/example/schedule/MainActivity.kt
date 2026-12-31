@@ -57,6 +57,10 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.outlined.ArrowForward
 import androidx.compose.material.icons.automirrored.outlined.Login
+import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.DateRange
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Person
 import androidx.compose.material.icons.outlined.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
@@ -1740,6 +1744,7 @@ fun MinimalistApp() {
     var beerRefillNonce by remember { mutableIntStateOf(sharedPreferences.getInt("beer_refill_nonce", 0)) }
     var driedFishEnabled by remember { mutableStateOf(sharedPreferences.getBoolean("dried_fish_enabled", false)) }
     var driedFishSize by remember { mutableStateOf(sharedPreferences.getFloat("dried_fish_size", 1.0f)) }
+    var materialKit3Enabled by remember { mutableStateOf(sharedPreferences.getBoolean("material_kit_3_enabled", true)) }
 
     androidx.compose.runtime.DisposableEffect(sharedPreferences) {
         val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
@@ -1784,6 +1789,7 @@ fun MinimalistApp() {
                 "beer_refill_nonce" -> beerRefillNonce = sp.getInt("beer_refill_nonce", 0)
                 "dried_fish_enabled" -> driedFishEnabled = sp.getBoolean("dried_fish_enabled", false)
                 "dried_fish_size" -> driedFishSize = sp.getFloat("dried_fish_size", 1.0f)
+                "material_kit_3_enabled" -> materialKit3Enabled = sp.getBoolean("material_kit_3_enabled", true)
             }
         }
         sharedPreferences.registerOnSharedPreferenceChangeListener(listener)
@@ -1904,6 +1910,14 @@ fun MinimalistApp() {
             AppTab.Marks -> Icons.Outlined.CheckCircle
             AppTab.Notes -> Icons.Outlined.Edit
             AppTab.Profile -> Icons.Outlined.Person
+        }
+    }
+    val filledIcons = orderedTabs.map { tab ->
+        when (tab) {
+            AppTab.Schedule -> Icons.Filled.DateRange
+            AppTab.Marks -> Icons.Filled.CheckCircle
+            AppTab.Notes -> Icons.Filled.Edit
+            AppTab.Profile -> Icons.Filled.Person
         }
     }
 
@@ -2123,9 +2137,107 @@ fun MinimalistApp() {
                                             }
                                         }
                                     }
+                                } else if (materialKit3Enabled) {
+                                    // Android 16 Material 3 Expressive Floating Navigation Bar
+                                    val dockBg = if (effectiveIsDarkTheme) {
+                                        Color(0xFF1D2027).copy(alpha = 0.90f)
+                                    } else {
+                                        Color(0xFFEEF1F8).copy(alpha = 0.94f)
+                                    }
+                                    val dockBorder = if (effectiveIsDarkTheme) {
+                                        Color.White.copy(alpha = 0.08f)
+                                    } else {
+                                        Color.Black.copy(alpha = 0.07f)
+                                    }
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(66.dp)
+                                            .shadow(
+                                                elevation = if (effectiveIsDarkTheme) 14.dp else 8.dp,
+                                                shape = CircleShape,
+                                                spotColor = Color.Black.copy(alpha = 0.25f),
+                                                ambientColor = Color.Black.copy(alpha = 0.12f)
+                                            )
+                                            .clip(CircleShape)
+                                            .background(dockBg)
+                                            .border(0.8.dp, dockBorder, CircleShape)
+                                            .padding(horizontal = 6.dp)
+                                    ) {
+                                        // Animated Material 3 Expressive Active Pill Indicator (62dp x 38dp)
+                                        androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
+                                            val tabWidth = maxWidth / items.size
+                                            val indicatorOffset by androidx.compose.animation.core.animateDpAsState(
+                                                targetValue = tabWidth * selectedItem,
+                                                animationSpec = androidx.compose.animation.core.spring(
+                                                    dampingRatio = 0.72f,
+                                                    stiffness = 420f
+                                                ),
+                                                label = "m3NavIndicator"
+                                            )
+                                            Box(
+                                                modifier = Modifier
+                                                    .offset(x = indicatorOffset)
+                                                    .width(tabWidth)
+                                                    .fillMaxHeight(),
+                                                contentAlignment = Alignment.Center
+                                            ) {
+                                                Box(
+                                                    modifier = Modifier
+                                                        .size(width = 62.dp, height = 38.dp)
+                                                        .clip(CircleShape)
+                                                        .background(MinAccent.copy(alpha = if (effectiveIsDarkTheme) 0.26f else 0.18f))
+                                                )
+                                            }
+                                        }
+
+                                        Row(
+                                            modifier = Modifier.fillMaxSize(),
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            items.forEachIndexed { index, item ->
+                                                val isSelected = selectedItem == index
+                                                val iconScale by animateFloatAsState(
+                                                    targetValue = if (isSelected) 1.08f else 0.96f,
+                                                    animationSpec = spring(dampingRatio = 0.65f, stiffness = 520f),
+                                                    label = "m3NavIconScale_$index"
+                                                )
+                                                Box(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .fillMaxHeight()
+                                                        .clickable(
+                                                            interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
+                                                            indication = null,
+                                                            onClick = {
+                                                                AppHapticManager.playClick()
+                                                                coroutineScope.launch {
+                                                                    if (transitionsEnabled) {
+                                                                        pagerState.animateScrollToPage(
+                                                                            page = index,
+                                                                            animationSpec = tween((500 / transitionSpeedMultiplier).toInt())
+                                                                        )
+                                                                    } else {
+                                                                        pagerState.scrollToPage(index)
+                                                                    }
+                                                                }
+                                                            }
+                                                        ),
+                                                    contentAlignment = Alignment.Center
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (isSelected) filledIcons[index] else icons[index],
+                                                        contentDescription = item,
+                                                        modifier = Modifier.size(25.dp).scale(iconScale),
+                                                        tint = if (isSelected) MinAccent else MinTextSecondary
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
                                 } else {
+                                    // Classic floating bubble nav bar ("как было")
                                     Box(modifier = Modifier.fillMaxWidth().height(72.dp)) {
-                                        // Animated Sliding Bubble
                                         androidx.compose.foundation.layout.BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
                                             val tabWidth = maxWidth / items.size
                                             val indicatorOffset by androidx.compose.animation.core.animateDpAsState(
@@ -2147,14 +2259,12 @@ fun MinimalistApp() {
                                                 )
                                             }
                                         }
-                                        
                                         Row(
                                             modifier = Modifier.fillMaxSize(),
                                             verticalAlignment = Alignment.CenterVertically
                                         ) {
                                             items.forEachIndexed { index, item ->
                                                 val isSelected = selectedItem == index
-                                                
                                                 Box(
                                                     modifier = Modifier
                                                         .weight(1f)
@@ -2162,7 +2272,7 @@ fun MinimalistApp() {
                                                         .clickable(
                                                             interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() },
                                                             indication = null,
-                                                            onClick = { 
+                                                            onClick = {
                                                                 AppHapticManager.playClick()
                                                                 coroutineScope.launch {
                                                                     if (transitionsEnabled) {
@@ -2179,8 +2289,8 @@ fun MinimalistApp() {
                                                     contentAlignment = Alignment.Center
                                                 ) {
                                                     Icon(
-                                                        icons[index], 
-                                                        contentDescription = item, 
+                                                        icons[index],
+                                                        contentDescription = item,
                                                         modifier = Modifier.size(28.dp),
                                                         tint = if (isSelected) MinTextPrimary else MinTextSecondary
                                                     )
@@ -2577,6 +2687,7 @@ fun MinimalistApp() {
 
     CompositionLocalProvider(
         LocalStyleType provides styleType,
+        LocalMaterialKit3Enabled provides materialKit3Enabled,
         LocalAppButtonColors provides AppButtonColorConfig(effectiveButtonBg, effectiveButtonText),
         LocalAppInputColors provides AppInputColorConfig(effectiveInputBg, effectiveInputText),
         androidx.compose.ui.platform.LocalDensity provides androidx.compose.ui.unit.Density(
@@ -2698,33 +2809,53 @@ fun MoonIcon(tint: Color) {
 
 @Composable
 fun ProfileSection(title: String, cardBg: Color, textSecondary: Color, content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit) {
+    if (!LocalMaterialKit3Enabled.current) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(22.dp)),
+            content = content
+        )
+        return
+    }
+    val isDark = textSecondary.luminance() > 0.35f || cardBg.luminance() < 0.45f
+    val m3GroupSurface = if (cardBg.alpha > 0.1f) {
+        cardBg.copy(alpha = cardBg.alpha.coerceAtLeast(0.78f))
+    } else if (isDark) {
+        Color(0xFF1D2027).copy(alpha = 0.78f)
+    } else {
+        Color(0xFFECEFF7).copy(alpha = 0.88f)
+    }
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp)),
+            .clip(RoundedCornerShape(26.dp))
+            .background(m3GroupSurface),
         content = content
     )
 }
 
 @Composable
 fun ProfileRow(label: String, icon: androidx.compose.ui.graphics.vector.ImageVector, tint: Color, divider: Color, textPrimary: Color, textSecondary: Color, isLast: Boolean = false, value: String? = null, onClick: () -> Unit) {
+    val isM3 = LocalMaterialKit3Enabled.current
     val isLargeFont = androidx.compose.ui.platform.LocalDensity.current.fontScale >= 1.35f
+    val badgeBg = textPrimary.copy(alpha = 0.08f)
     Column {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 52.dp)
+                .heightIn(min = if (isM3) 58.dp else 52.dp)
                 .clickable { AppHapticManager.playClick(); onClick() }
-                .padding(horizontal = 16.dp, vertical = 8.dp),
+                .padding(horizontal = 16.dp, vertical = if (isM3) 10.dp else 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
-                modifier = Modifier.size(36.dp),
+                modifier = if (isM3) Modifier.size(38.dp).clip(CircleShape).background(badgeBg) else Modifier.size(36.dp),
                 contentAlignment = Alignment.Center
             ) {
-                Icon(icon, contentDescription = null, tint = textSecondary, modifier = Modifier.size(20.dp))
+                Icon(icon, contentDescription = null, tint = if (isM3) textPrimary.copy(alpha = 0.86f) else textSecondary, modifier = Modifier.size(20.dp))
             }
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(if (isM3) 14.dp else 12.dp))
             if (isLargeFont && value != null) {
                 Column(modifier = Modifier.weight(1f)) {
                     Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -2735,17 +2866,28 @@ fun ProfileRow(label: String, icon: androidx.compose.ui.graphics.vector.ImageVec
                 Text(label, fontSize = 16.sp, fontWeight = FontWeight.Medium, color = textPrimary, maxLines = 2, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 if (value != null) {
                     Spacer(modifier = Modifier.width(8.dp))
-                    Text(value, fontSize = 15.sp, color = textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 130.dp))
+                    if (isM3) {
+                        Box(
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(textPrimary.copy(alpha = 0.07f))
+                                .padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Text(value, fontSize = 13.5.sp, fontWeight = FontWeight.Medium, color = textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 124.dp))
+                        }
+                    } else {
+                        Text(value, fontSize = 15.sp, color = textSecondary, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.widthIn(max = 130.dp))
+                    }
                     Spacer(modifier = Modifier.width(6.dp))
                 }
             }
-            Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = null, tint = textSecondary.copy(alpha = 0.5f), modifier = Modifier.size(20.dp))
+            Icon(Icons.Outlined.KeyboardArrowRight, contentDescription = null, tint = textSecondary.copy(alpha = 0.55f), modifier = Modifier.size(20.dp))
         }
         if (!isLast) {
             androidx.compose.material3.HorizontalDivider(
-                color = divider.copy(alpha = 0.3f),
-                thickness = 0.5.dp,
-                modifier = Modifier.padding(start = 64.dp)
+                color = divider.copy(alpha = 0.28f),
+                thickness = if (isM3) 0.75.dp else 0.5.dp,
+                modifier = Modifier.padding(start = if (isM3) 68.dp else 64.dp, end = if (isM3) 16.dp else 0.dp)
             )
         }
     }

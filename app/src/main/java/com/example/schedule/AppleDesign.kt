@@ -269,12 +269,18 @@ fun AppleButtonPrimary(
     isDarkTheme: Boolean = false,
     icon: ImageVector? = null
 ) {
+    val isM3 = LocalMaterialKit3Enabled.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed && enabled) 0.95f else 1f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = 400f),
+        targetValue = if (isPressed && enabled) (if (isM3) 0.96f else 0.95f) else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 540f),
         label = "btnScale"
+    )
+    val cornerRadius by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (isM3 && isPressed && enabled) 12.dp else AppleTokens.RadiusPill,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 580f),
+        label = "btnM3Corner"
     )
 
     val customBtnColors = LocalAppButtonColors.current
@@ -300,7 +306,7 @@ fun AppleButtonPrimary(
             onClick()
         },
         enabled = enabled,
-        shape = RoundedCornerShape(AppleTokens.RadiusPill),
+        shape = RoundedCornerShape(cornerRadius),
         color = bgColor,
         contentColor = contentColor,
         interactionSource = interactionSource,
@@ -347,12 +353,18 @@ fun AppleButtonSecondaryPill(
     isDarkTheme: Boolean = false,
     icon: ImageVector? = null
 ) {
+    val isM3 = LocalMaterialKit3Enabled.current
     val interactionSource = remember { MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()
     val scale by animateFloatAsState(
-        targetValue = if (isPressed) 0.95f else 1f,
-        animationSpec = spring(dampingRatio = 0.7f, stiffness = 400f),
+        targetValue = if (isPressed) (if (isM3) 0.96f else 0.95f) else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = 540f),
         label = "secBtnScale"
+    )
+    val cornerRadius by androidx.compose.animation.core.animateDpAsState(
+        targetValue = if (isM3 && isPressed) 12.dp else AppleTokens.RadiusPill,
+        animationSpec = spring(dampingRatio = 0.68f, stiffness = 580f),
+        label = "secBtnM3Corner"
     )
 
     val customBtnColors = LocalAppButtonColors.current
@@ -369,9 +381,9 @@ fun AppleButtonSecondaryPill(
             AppHapticManager.playClick()
             onClick()
         },
-        shape = RoundedCornerShape(AppleTokens.RadiusPill),
-        color = Color.Transparent,
-        border = BorderStroke(1.dp, blueColor),
+        shape = RoundedCornerShape(cornerRadius),
+        color = if (isM3) blueColor.copy(alpha = if (isDarkTheme) 0.16f else 0.10f) else Color.Transparent,
+        border = BorderStroke(1.dp, if (isM3) blueColor.copy(alpha = 0.42f) else blueColor),
         interactionSource = interactionSource,
         modifier = modifier
             .scale(scale)
@@ -1414,31 +1426,53 @@ fun ApplePullToRefreshContainer(
             .fillMaxSize()
             .nestedScroll(nestedScrollConnection)
     ) {
-        // Pull-to-refresh Indicator
-        if (animatedOffset > 4f || isRefreshing) {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(animatedOffset.dp)
-                    .padding(top = 10.dp),
-                contentAlignment = Alignment.Center
-            ) {
-                if (isRefreshing) {
-                    androidx.compose.material3.CircularProgressIndicator(
-                        modifier = Modifier.size(24.dp),
-                        color = indicatorColor,
-                        strokeWidth = 2.5.dp
+        // Pull-to-Refresh Indicator (Material Kit 3 Morphing vs Classic)
+        val isM3 = LocalMaterialKit3Enabled.current
+        if (animatedOffset > 6f || isRefreshing) {
+            if (isM3) {
+                val pullFrac = (animatedOffset / triggerDistance).coerceIn(0f, 1f)
+                val isDarkIndicator = (indicatorColor.red + indicatorColor.green + indicatorColor.blue) > 1.5f
+                val containerBg = if (isDarkIndicator) Color(0xFF232732) else Color(0xFFEEF2FA)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(animatedOffset.dp.coerceAtLeast(48.dp))
+                        .padding(top = 8.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    MaterialKitMorphingIndicator(
+                        isAnimating = isRefreshing,
+                        pullProgress = pullFrac,
+                        accentColor = accentColor,
+                        containerColor = containerBg,
+                        size = 42.dp
                     )
-                } else {
-                    val rotation = (animatedOffset / triggerDistance * 180f).coerceIn(0f, 180f)
-                    Icon(
-                        imageVector = Icons.Outlined.Refresh,
-                        contentDescription = "Потяните для обновления",
-                        tint = if (animatedOffset >= triggerDistance) indicatorColor else indicatorColor.copy(alpha = 0.5f),
-                        modifier = Modifier
-                            .size(24.dp)
-                            .graphicsLayer { rotationZ = rotation }
-                    )
+                }
+            } else {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(animatedOffset.dp)
+                        .padding(top = 10.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    if (isRefreshing) {
+                        androidx.compose.material3.CircularProgressIndicator(
+                            modifier = Modifier.size(24.dp),
+                            color = indicatorColor,
+                            strokeWidth = 2.5.dp
+                        )
+                    } else {
+                        val rotation = (animatedOffset / triggerDistance * 180f).coerceIn(0f, 180f)
+                        Icon(
+                            imageVector = Icons.Outlined.Refresh,
+                            contentDescription = "Потяните для обновления",
+                            tint = if (animatedOffset >= triggerDistance) indicatorColor else indicatorColor.copy(alpha = 0.5f),
+                            modifier = Modifier
+                                .size(24.dp)
+                                .graphicsLayer { rotationZ = rotation }
+                        )
+                    }
                 }
             }
         }
