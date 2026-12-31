@@ -148,7 +148,7 @@ fun MaterialKitSlider(
     )
     val haloAlpha by animateFloatAsState(
         targetValue = if (activeInteraction) 0.16f else 0f,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 500f),
+        animationSpec = spring(dampingRatio = 1.0f, stiffness = 500f),
         label = "mkSliderHalo"
     )
 
@@ -333,11 +333,12 @@ fun MaterialKitSlider(
             }
 
             // 4. Soft press/drag halo behind vertical handle
-            if (haloAlpha > 0.005f) {
+            val safeHaloAlpha = haloAlpha.coerceIn(0f, 1f)
+            if (safeHaloAlpha > 0.005f) {
                 val haloW = 18.dp.toPx()
                 val haloH = handleH + 8.dp.toPx()
                 drawRoundRect(
-                    color = thumbColor.copy(alpha = haloAlpha),
+                    color = thumbColor.copy(alpha = safeHaloAlpha),
                     topLeft = Offset(thumbCx - haloW * 0.5f, cy - haloH * 0.5f),
                     size = androidx.compose.ui.geometry.Size(haloW, haloH),
                     cornerRadius = CornerRadius(haloW * 0.5f, haloW * 0.5f)

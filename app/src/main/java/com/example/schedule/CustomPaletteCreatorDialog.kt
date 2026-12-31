@@ -1,9 +1,11 @@
 package com.example.schedule
 
+import android.content.Context
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.Arrangement
@@ -44,6 +46,7 @@ import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -51,6 +54,71 @@ import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
+
+/**
+ * Collects colors already used or saved in the app (current theme primary/bg,
+ * button/input overrides, particle color, saved custom palettes, and custom bubble lesson colors)
+ * deduplicated by RGB so any color picker offers 1-tap reuse of existing colors.
+ */
+fun collectExistingAppColors(
+    context: Context,
+    extraColors: List<Color> = emptyList()
+): List<Color> {
+    val sp = context.getSharedPreferences("app_prefs", Context.MODE_PRIVATE)
+    val seen = LinkedHashSet<Int>()
+    val result = ArrayList<Color>()
+
+    fun addIfValid(c: Color?) {
+        if (c == null || c == Color.Unspecified || c.alpha < 0.05f) return
+        val rgb = c.toArgb() and 0xFFFFFF
+        if (seen.add(rgb)) {
+            result.add(Color(rgb or (0xFF shl 24)))
+        }
+    }
+
+    fun addPrefInt(key: String) {
+        val v = sp.getInt(key, -1)
+        if (v != -1 && v != 0) addIfValid(Color(v))
+    }
+
+    extraColors.forEach { addIfValid(it) }
+    addPrefInt("customPrimaryColor")
+    addPrefInt("customBackgroundColor")
+    addPrefInt("custom_button_bg_color")
+    addPrefInt("custom_button_text_color")
+    addPrefInt("custom_input_bg_color")
+    addPrefInt("custom_input_text_color")
+    addPrefInt("customParticleColor")
+
+    // Colors from all saved custom palettes
+    val savedPalettes = sp.getString("saved_palettes", "") ?: ""
+    savedPalettes.split(";").filter { it.isNotBlank() }.forEach { pairStr ->
+        val parts = pairStr.split(",")
+        parts.forEach { raw ->
+            runCatching { addIfValid(Color(raw.toULong())) }
+        }
+    }
+
+    // Custom lesson-type bubble colors
+    BubbleCardPrefs.read(sp).typeColors.values.forEach { argb ->
+        if (argb != 0) addIfValid(Color(argb))
+    }
+
+    // Built-in palette & lesson-type colors already present in the app
+    val builtInExisting = listOf(
+        Color(0xFF4ADE80), Color(0xFFC084FC), Color(0xFFFB923C),
+        Color(0xFFFF6961), Color(0xFF64D2FF), Color(0xFFFFB340),
+        Color(0xFFE53935), Color(0xFFFFEBEE), Color(0xFF43A047), Color(0xFFE8F5E9),
+        Color(0xFF1E88E5), Color(0xFFE3F2FD), Color(0xFFFFB300), Color(0xFF333333),
+        Color(0xFF00E5FF), Color(0xFF111111), Color(0xFFE0E0E0), Color(0xFF000000),
+        Color(0xFF00FF41), Color(0xFF0D0D0D), Color(0xFF00FFFF), Color(0xFF001020),
+        Color(0xFFFF6600), Color(0xFF120800), Color(0xFFBD93F9), Color(0xFF1E1535),
+        Color(0xFF50FA7B), Color(0xFF0A1628)
+    )
+    builtInExisting.forEach { addIfValid(it) }
+
+    return result
+}
 
 /**
  * Interactive Custom Palette Creator opened by tapping "+" in "Сочетания цветов":
@@ -64,6 +132,22 @@ fun CustomPaletteCreatorDialog(
     onDismiss: () -> Unit,
     onSave: (accent: Color, background: Color) -> Unit
 ) {
+    val context = LocalContext.current
+    val currentBtnColors = LocalAppButtonColors.current
+    val currentInputColors = LocalAppInputColors.current
+    val existingAppColors = remember(initialAccent, initialBackground, currentBtnColors, currentInputColors) {
+        collectExistingAppColors(
+            context = context,
+            extraColors = listOf(
+                initialAccent,
+                initialBackground,
+                currentBtnColors.containerColor,
+                currentBtnColors.contentColor,
+                currentInputColors.containerColor,
+                currentInputColors.textColor
+            )
+        )
+    }
     // 0 = Акцент / текст, 1 = Фон
     var activeTarget by remember { mutableIntStateOf(0) }
 
@@ -322,6 +406,46 @@ fun CustomPaletteCreatorDialog(
                     cursorBrush = SolidColor(accentColor),
                     modifier = Modifier.weight(1f)
                 )
+            }
+
+            // Existing App Colors (1-tap reuse of colors already used/saved in theme & palettes)
+            if (existingAppColors.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "Уже есть в приложении",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF9EA2B0)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        existingAppColors.forEach { sw ->
+                            val isSelected = (sw.toArgb() and 0xFFFFFF) == (curColor.toArgb() and 0xFFFFFF)
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(sw)
+                                    .border(
+                                        width = if (isSelected) 2.5.dp else 1.dp,
+                                        color = if (isSelected) Color.White else Color.White.copy(alpha = 0.28f),
+                                        shape = CircleShape
+                                    )
+                                    .clickable {
+                                        AppHapticManager.playTick()
+                                        isEditingHex = false
+                                        val hsv = FloatArray(3)
+                                        android.graphics.Color.colorToHSV(sw.toArgb(), hsv)
+                                        setCurHsv(hsv[0], hsv[1], hsv[2])
+                                    }
+                            )
+                        }
+                    }
+                }
             }
 
             // Quick Swatches

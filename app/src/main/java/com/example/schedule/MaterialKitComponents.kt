@@ -154,7 +154,7 @@ fun MaterialKitMorphingIndicator(
 
             drawPath(
                 path = path,
-                color = accentColor.copy(alpha = if (isAnimating) 1f else (0.45f + 0.55f * progress))
+                color = accentColor.copy(alpha = if (isAnimating) 1f else (0.45f + 0.55f * progress).coerceIn(0f, 1f))
             )
         }
     }
@@ -180,7 +180,7 @@ fun MaterialKitSegmentedButtonGroup(
 ) {
     if (items.isEmpty()) return
 
-    val scrollSegments = LocalDensity.current.fontScale >= 1.32f && items.size >= 3
+    val scrollSegments = (LocalDensity.current.fontScale >= 1.65f && items.size >= 3) || items.size >= 4
     val outerShape = RoundedCornerShape(22.dp)
     val baseBg = containerColor ?: if (isDarkTheme) Color(0xFF1D2027) else Color(0xFFECEFF7)
     val outline = borderColor ?: if (isDarkTheme) Color(0xFF44474F) else Color(0xFFC4C6D0)
@@ -212,12 +212,12 @@ fun MaterialKitSegmentedButtonGroup(
                 val isSelected = index == selectedIndex
                 val segBg by animateColorAsState(
                     targetValue = if (isSelected) selectedBg else Color.Transparent,
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 520f),
+                    animationSpec = spring(dampingRatio = 1.0f, stiffness = 520f),
                     label = "m3SegBg_$index"
                 )
                 val segFg by animateColorAsState(
                     targetValue = if (isSelected) selectedFg else unselectedFg,
-                    animationSpec = spring(dampingRatio = 0.85f, stiffness = 520f),
+                    animationSpec = spring(dampingRatio = 1.0f, stiffness = 520f),
                     label = "m3SegFg_$index"
                 )
 
@@ -247,7 +247,7 @@ fun MaterialKitSegmentedButtonGroup(
                                 onSelectIndex(index)
                             }
                         )
-                        .padding(horizontal = if (scrollSegments) 14.dp else 8.dp, vertical = 8.dp),
+                        .padding(horizontal = if (scrollSegments) 12.dp else 6.dp, vertical = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
                     Row(

@@ -2936,6 +2936,21 @@ fun ColorPickerDialog(
     onColorSelected: (Color) -> Unit,
     onDismiss: () -> Unit
 ) {
+    val pickerContext = androidx.compose.ui.platform.LocalContext.current
+    val currentBtnColors = LocalAppButtonColors.current
+    val currentInputColors = LocalAppInputColors.current
+    val existingAppColors = remember(initialColor, currentBtnColors, currentInputColors) {
+        collectExistingAppColors(
+            context = pickerContext,
+            extraColors = listOf(
+                initialColor,
+                currentBtnColors.containerColor,
+                currentBtnColors.contentColor,
+                currentInputColors.containerColor,
+                currentInputColors.textColor
+            )
+        )
+    }
     val initHsv = remember(initialColor) {
         FloatArray(3).also { android.graphics.Color.colorToHSV(initialColor.toArgb(), it) }
     }
@@ -3146,6 +3161,48 @@ fun ColorPickerDialog(
                     cursorBrush = androidx.compose.ui.graphics.SolidColor(Color.White),
                     modifier = Modifier.weight(1f)
                 )
+            }
+
+            // Existing App Colors (1-tap reuse of colors already used/saved in app)
+            if (existingAppColors.isNotEmpty()) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        "Уже есть в приложении",
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = Color(0xFF9EA2B0)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        existingAppColors.forEach { sw ->
+                            val isSelected = (sw.toArgb() and 0xFFFFFF) == (currentColor.toArgb() and 0xFFFFFF)
+                            Box(
+                                modifier = Modifier
+                                    .size(30.dp)
+                                    .clip(CircleShape)
+                                    .background(sw)
+                                    .border(
+                                        width = if (isSelected) 2.5.dp else 1.dp,
+                                        color = if (isSelected) Color.White else Color.White.copy(alpha = 0.28f),
+                                        shape = CircleShape
+                                    )
+                                    .clickable {
+                                        AppHapticManager.playTick()
+                                        isEditingHex = false
+                                        val hsv = FloatArray(3)
+                                        android.graphics.Color.colorToHSV(sw.toArgb(), hsv)
+                                        hue = hsv[0]
+                                        saturation = hsv[1]
+                                        value = hsv[2]
+                                    }
+                            )
+                        }
+                    }
+                }
             }
 
             // Quick preset swatches

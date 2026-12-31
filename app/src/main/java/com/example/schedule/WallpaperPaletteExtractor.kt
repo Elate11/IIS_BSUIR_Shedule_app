@@ -447,6 +447,184 @@ object WallpaperPaletteExtractor {
         )
     }
 
+    /**
+     * Builds 4 cohesive, high-contrast UI palettes tailored to a plain solid or dynamic gradient
+     * background (when no photo or video wallpaper is active). Preserves the user's current
+     * background color while harmonizing text/accent, buttons, and input fields.
+     */
+    fun buildPresetsForPlainBackground(
+        backgroundColor: Color,
+        currentAccent: Color,
+        isDarkTheme: Boolean,
+        bgMode: String = "Solid"
+    ): List<WallpaperPalettePreset> {
+        val bgHsl = FloatArray(3)
+        rgbToHsl(backgroundColor.red, backgroundColor.green, backgroundColor.blue, bgHsl)
+        val accHsl = FloatArray(3)
+        rgbToHsl(currentAccent.red, currentAccent.green, currentAccent.blue, accHsl)
+
+        val bgLuma = relativeLuminance(backgroundColor.red, backgroundColor.green, backgroundColor.blue)
+        val isDark = bgLuma < 0.48f
+        val bgIsChromatic = bgHsl[1] >= 0.08f
+        val accIsChromatic = accHsl[1] >= 0.10f
+
+        val anchorHue = when {
+            bgIsChromatic -> bgHsl[0]
+            accIsChromatic -> accHsl[0]
+            else -> 212f
+        }
+        val anchorSat = when {
+            bgIsChromatic -> bgHsl[1].coerceIn(0.24f, 0.70f)
+            accIsChromatic -> accHsl[1].coerceIn(0.28f, 0.70f)
+            else -> 0.56f
+        }
+
+        fun buildSurfaceMatchedInputBg(hue: Float, sat: Float): Color {
+            val baseL = bgHsl[2]
+            val targetL = if (isDark) {
+                (baseL + 0.11f).coerceIn(0.14f, 0.28f)
+            } else {
+                (baseL - 0.07f).coerceIn(0.84f, 0.93f)
+            }
+            return hslToColor(hue, sat.coerceIn(0.06f, 0.36f), targetL)
+        }
+
+        fun buildPreset(
+            id: String,
+            name: String,
+            subtitle: String,
+            textHue: Float,
+            textSat: Float,
+            btnHue: Float,
+            btnSat: Float,
+            inputHue: Float,
+            inputSat: Float
+        ): WallpaperPalettePreset {
+            val inputBg = buildSurfaceMatchedInputBg(inputHue, inputSat)
+            val primarySeed = if (isDark) {
+                hslToColor(textHue, textSat.coerceIn(0.06f, 0.58f), 0.85f)
+            } else {
+                hslToColor(textHue, textSat.coerceIn(0.08f, 0.56f), 0.22f)
+            }
+            val primary = ensureReadablePrimary(primarySeed, backgroundColor, backgroundColor, isDark)
+            val btnBg = buildHarmoniousButton(btnHue, btnSat, isDark)
+            val btnText = bestTextOn(btnBg)
+            val inputText = bestTextOn(inputBg)
+            return WallpaperPalettePreset(
+                id = id,
+                name = name,
+                subtitle = subtitle,
+                recommendedDarkTheme = isDark,
+                accentColor = primary,
+                backgroundColor = backgroundColor,
+                buttonBgColor = btnBg,
+                buttonTextColor = btnText,
+                inputBgColor = inputBg,
+                inputTextColor = inputText
+            )
+        }
+
+        return if (bgIsChromatic) {
+            listOf(
+                buildPreset(
+                    id = "plain_tonal",
+                    name = "Тон в тон",
+                    subtitle = "В цвет фона",
+                    textHue = anchorHue,
+                    textSat = (anchorSat * 0.72f).coerceIn(0.18f, 0.46f),
+                    btnHue = anchorHue,
+                    btnSat = (anchorSat * 0.92f).coerceIn(0.30f, 0.64f),
+                    inputHue = anchorHue,
+                    inputSat = (anchorSat * 0.62f).coerceIn(0.16f, 0.36f)
+                ),
+                buildPreset(
+                    id = "plain_analogous",
+                    name = "Мягкий контраст",
+                    subtitle = "Соседний оттенок",
+                    textHue = (anchorHue + 34f) % 360f,
+                    textSat = (anchorSat * 0.82f).coerceIn(0.24f, 0.52f),
+                    btnHue = (anchorHue + 34f) % 360f,
+                    btnSat = (anchorSat * 0.95f).coerceIn(0.34f, 0.66f),
+                    inputHue = anchorHue,
+                    inputSat = (anchorSat * 0.48f).coerceIn(0.14f, 0.32f)
+                ),
+                buildPreset(
+                    id = "plain_accent",
+                    name = "Яркий акцент",
+                    subtitle = "Контрастная пара",
+                    textHue = (anchorHue + 155f) % 360f,
+                    textSat = (anchorSat * 0.85f).coerceIn(0.28f, 0.56f),
+                    btnHue = (anchorHue + 155f) % 360f,
+                    btnSat = (anchorSat * 0.95f).coerceIn(0.38f, 0.68f),
+                    inputHue = anchorHue,
+                    inputSat = (anchorSat * 0.42f).coerceIn(0.12f, 0.28f)
+                ),
+                buildPreset(
+                    id = "plain_mono",
+                    name = "Монохром",
+                    subtitle = "Спокойный стиль",
+                    textHue = anchorHue,
+                    textSat = 0.08f,
+                    btnHue = anchorHue,
+                    btnSat = 0.18f,
+                    inputHue = anchorHue,
+                    inputSat = 0.14f
+                )
+            )
+        } else {
+            val secondHue = if (hueDistance(anchorHue, 212f) < 28f) 156f else 212f
+            val secondName = if (secondHue == 156f) "Изумруд" else "Небесный"
+            val thirdHue = if (hueDistance(anchorHue, 32f) < 28f) 268f else 32f
+            val thirdName = if (thirdHue == 268f) "Лаванда" else "Янтарь"
+            listOf(
+                buildPreset(
+                    id = "plain_anchor",
+                    name = if (bgMode == "Gradient") "Под градиент" else "В тон теме",
+                    subtitle = "Баланс тонов",
+                    textHue = anchorHue,
+                    textSat = 0.42f,
+                    btnHue = anchorHue,
+                    btnSat = 0.62f,
+                    inputHue = anchorHue,
+                    inputSat = 0.24f
+                ),
+                buildPreset(
+                    id = "plain_cool",
+                    name = secondName,
+                    subtitle = "Свежий акцент",
+                    textHue = secondHue,
+                    textSat = 0.44f,
+                    btnHue = secondHue,
+                    btnSat = 0.60f,
+                    inputHue = secondHue,
+                    inputSat = 0.22f
+                ),
+                buildPreset(
+                    id = "plain_warm",
+                    name = thirdName,
+                    subtitle = "Выразительный",
+                    textHue = thirdHue,
+                    textSat = 0.48f,
+                    btnHue = thirdHue,
+                    btnSat = 0.64f,
+                    inputHue = thirdHue,
+                    inputSat = 0.20f
+                ),
+                buildPreset(
+                    id = "plain_mono",
+                    name = "Монохром",
+                    subtitle = "Минимализм",
+                    textHue = anchorHue,
+                    textSat = 0.06f,
+                    btnHue = anchorHue,
+                    btnSat = 0.14f,
+                    inputHue = anchorHue,
+                    inputSat = 0.08f
+                )
+            )
+        }
+    }
+
     private fun buildSurfaceColor(hue: Float, isDark: Boolean, tintSat: Float): Color {
         return if (isDark) {
             hslToColor(hue, tintSat.coerceIn(0.06f, 0.24f), 0.08f)

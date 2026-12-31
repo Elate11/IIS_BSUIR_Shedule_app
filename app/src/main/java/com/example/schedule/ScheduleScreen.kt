@@ -341,8 +341,8 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     var showInlineLessonProgress by remember {
         mutableStateOf(appDisplayPrefs.getBoolean("inline_lesson_progress_enabled", false))
     }
-    var bubbleLessonCardsEnabled by remember {
-        mutableStateOf(appDisplayPrefs.getBoolean("bubble_lesson_cards_enabled", false))
+    var bubbleCardConfig by remember {
+        mutableStateOf(BubbleCardPrefs.read(appDisplayPrefs))
     }
     var weeklyScrollScheduleEnabled by remember {
         mutableStateOf(appDisplayPrefs.getBoolean("weekly_scroll_schedule_enabled", false))
@@ -359,9 +359,6 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 "inline_lesson_progress_enabled" -> {
                     showInlineLessonProgress = sp.getBoolean("inline_lesson_progress_enabled", false)
                 }
-                "bubble_lesson_cards_enabled" -> {
-                    bubbleLessonCardsEnabled = sp.getBoolean("bubble_lesson_cards_enabled", false)
-                }
                 "weekly_scroll_schedule_enabled" -> {
                     weeklyScrollScheduleEnabled = sp.getBoolean("weekly_scroll_schedule_enabled", false)
                 }
@@ -370,6 +367,11 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 }
                 "accelerometer_enabled" -> {
                     accelerometerEnabled = sp.getBoolean("accelerometer_enabled", true)
+                }
+                else -> {
+                    if (BubbleCardPrefs.isBubblePrefKey(key)) {
+                        bubbleCardConfig = BubbleCardPrefs.read(sp)
+                    }
                 }
             }
         }
@@ -1932,6 +1934,8 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 isDarkTheme = isDarkTheme,
                                 MinCardBg = MinCardBg,
                                 MinBorder = MinBorder,
+                                currentTimeMillis = currentTimeMillis,
+                                bubbleConfig = bubbleCardConfig,
                                 onClick = {
                                     AppHapticManager.playClick()
                                     selectedLessonForSheet = exam
@@ -2179,7 +2183,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 isDarkTheme = isDarkTheme,
                                 currentTimeMillis = currentTimeMillis,
                                 showInlineProgress = showInlineLessonProgress,
-                                useBubbleStyle = bubbleLessonCardsEnabled,
+                                bubbleConfig = bubbleCardConfig,
                                 onClick = {
                                     AppHapticManager.playClick()
                                     selectedDayIndex = matchedDayIdx
@@ -2364,7 +2368,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             isDarkTheme = isDarkTheme,
                             currentTimeMillis = currentTimeMillis,
                             showInlineProgress = showInlineLessonProgress,
-                            useBubbleStyle = bubbleLessonCardsEnabled,
+                            bubbleConfig = bubbleCardConfig,
                             onClick = {
                                 AppHapticManager.playClick()
                                 selectedDayIndex = row.dayIdx
@@ -2491,7 +2495,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             isDarkTheme = isDarkTheme,
                             currentTimeMillis = currentTimeMillis,
                             showInlineProgress = showInlineLessonProgress,
-                            useBubbleStyle = bubbleLessonCardsEnabled,
+                            bubbleConfig = bubbleCardConfig,
                             onClick = {
                                 AppHapticManager.playClick()
                                 selectedLessonForSheet = lesson
@@ -2802,8 +2806,8 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
             }
         }
 
-        // Lesson Details: Material 3 Expressive Modal Bottom Sheet vs Classic Center Dialog
-        val isM3Sheet = LocalMaterialKit3Enabled.current
+        // Lesson Details: always use Classic Center Dialog (even when Material Kit 3 style is enabled)
+        val isM3Sheet = false
         val sheetBg = if (isM3Sheet) {
             if (isDarkTheme) Color(0xFF1D2027) else Color(0xFF21242C)
         } else {
@@ -3709,14 +3713,14 @@ fun MinLessonCard(
     isDarkTheme: Boolean = true,
     currentTimeMillis: Long = System.currentTimeMillis(),
     showInlineProgress: Boolean = false,
-    useBubbleStyle: Boolean = false,
+    bubbleConfig: BubbleCardConfig = BubbleCardConfig(),
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = {},
     onTeacherClick: (String, String) -> Unit = { _, _ -> }
 ) {
     val styleType = LocalStyleType.current
     val isTechno = styleType == StyleType.Techno
-    if (useBubbleStyle && !isTechno) {
+    if (bubbleConfig.enabled && !isTechno) {
         MaterialKitBubbleLessonCard(
             lesson = lesson,
             minAccent = MinAccent,
@@ -3724,6 +3728,7 @@ fun MinLessonCard(
             currentTimeMillis = currentTimeMillis,
             hasNotes = hasNotes,
             notePreview = notePreview,
+            config = bubbleConfig,
             onClick = onClick,
             onLongClick = onLongClick
         )
@@ -4312,9 +4317,25 @@ fun SessionExamCard(
     isDarkTheme: Boolean,
     MinCardBg: Color = if (isDarkTheme) AppleTokens.Tile2 else AppleTokens.SurfacePearl,
     MinBorder: Color = if (isDarkTheme) AppleTokens.HairlineDark else AppleTokens.HairlineLight,
+    currentTimeMillis: Long = System.currentTimeMillis(),
+    bubbleConfig: BubbleCardConfig = BubbleCardConfig(),
     onClick: () -> Unit,
     onTeacherClick: ((String, String) -> Unit)? = null
 ) {
+    val isTechno = LocalStyleType.current == StyleType.Techno
+    if (bubbleConfig.enabled && !isTechno) {
+        MaterialKitBubbleLessonCard(
+            lesson = exam,
+            minAccent = MinAccent,
+            isDarkTheme = isDarkTheme,
+            currentTimeMillis = currentTimeMillis,
+            hasNotes = false,
+            notePreview = exam.note,
+            config = bubbleConfig,
+            onClick = onClick
+        )
+        return
+    }
     val cardShape = RoundedCornerShape(AppleTokens.RadiusLg)
     val interactionSource = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
     val isPressed by interactionSource.collectIsPressedAsState()

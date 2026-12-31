@@ -151,22 +151,22 @@ fun MaterialKitSwitch(
     )
     val trackColor by animateColorAsState(
         targetValue = if (checked) onTrackTarget else offTrackTarget,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 520f),
+        animationSpec = spring(dampingRatio = 1.0f, stiffness = 520f),
         label = "mkSwitchTrackColor"
     )
     val thumbColor by animateColorAsState(
         targetValue = if (checked) onThumbTarget else offThumbTarget,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 520f),
+        animationSpec = spring(dampingRatio = 1.0f, stiffness = 520f),
         label = "mkSwitchThumbColor"
     )
     val borderAlpha by animateFloatAsState(
         targetValue = if (checked) 0f else 1f,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 560f),
+        animationSpec = spring(dampingRatio = 1.0f, stiffness = 560f),
         label = "mkSwitchBorderAlpha"
     )
     val haloAlpha by animateFloatAsState(
         targetValue = if (isPressed) 0.14f else 0f,
-        animationSpec = spring(dampingRatio = 0.85f, stiffness = 500f),
+        animationSpec = spring(dampingRatio = 1.0f, stiffness = 500f),
         label = "mkSwitchHalo"
     )
 
@@ -235,11 +235,12 @@ fun MaterialKitSwitch(
             )
 
             // 2. Crisp 2dp M3 Outline when unchecked
-            if (borderAlpha > 0.01f) {
+            val safeBorderAlpha = borderAlpha.coerceIn(0f, 1f)
+            if (safeBorderAlpha > 0.01f) {
                 val strokeW = 2.dp.toPx()
                 val halfStroke = strokeW * 0.5f
                 drawRoundRect(
-                    color = offBorderTarget.copy(alpha = offBorderTarget.alpha * borderAlpha),
+                    color = offBorderTarget.copy(alpha = (offBorderTarget.alpha * safeBorderAlpha).coerceIn(0f, 1f)),
                     topLeft = Offset(halfStroke, halfStroke),
                     size = Size(w - strokeW, h - strokeW),
                     cornerRadius = CornerRadius(trackRadius - halfStroke, trackRadius - halfStroke),
@@ -252,12 +253,13 @@ fun MaterialKitSwitch(
             val endCx = w - h * 0.5f
             val thumbCx = startCx + (endCx - startCx) * thumbProgress
             val thumbCy = h * 0.5f
-            val thumbR = thumbDiameterDp.toPx() * 0.5f
+            val thumbR = (thumbDiameterDp.toPx() * 0.5f).coerceAtLeast(1f)
 
             // 3. Soft M3 state-layer halo on press
-            if (haloAlpha > 0.005f) {
+            val safeHaloAlpha = haloAlpha.coerceIn(0f, 1f)
+            if (safeHaloAlpha > 0.005f) {
                 drawCircle(
-                    color = (if (checked) resolvedAccent else offThumbTarget).copy(alpha = haloAlpha),
+                    color = (if (checked) resolvedAccent else offThumbTarget).copy(alpha = safeHaloAlpha),
                     radius = 20.dp.toPx(),
                     center = Offset(thumbCx, thumbCy)
                 )
@@ -280,7 +282,7 @@ fun MaterialKitSwitch(
                 checkPath.lineTo(thumbCx + s * 0.62f, thumbCy - s * 0.42f)
                 drawPath(
                     path = checkPath,
-                    color = checkStrokeColor.copy(alpha = checkStrokeColor.alpha * checkAlpha),
+                    color = checkStrokeColor.copy(alpha = (checkStrokeColor.alpha * checkAlpha).coerceIn(0f, 1f)),
                     style = Stroke(
                         width = 2.0.dp.toPx(),
                         cap = StrokeCap.Round,
