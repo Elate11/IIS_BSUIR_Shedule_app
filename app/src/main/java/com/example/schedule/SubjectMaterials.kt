@@ -359,7 +359,29 @@ object SubjectMaterialsStore {
         }
     }
 
-    // Pure JVM serialization for Google Calendar cloud backup (unit-testable)
+    private fun escapeField(s: String): String =
+        s.replace("\\", "\\\\").replace("|", "\\p").replace("\n", "\\n").replace("\r", "")
+
+    private fun unescapeField(s: String): String {
+        val sb = StringBuilder(s.length)
+        var i = 0
+        while (i < s.length) {
+            if (s[i] == '\\' && i + 1 < s.length) {
+                when (s[i + 1]) {
+                    'p' -> { sb.append('|'); i += 2 }
+                    'n' -> { sb.append('\n'); i += 2 }
+                    '\\' -> { sb.append('\\'); i += 2 }
+                    else -> { sb.append(s[i]); i++ }
+                }
+            } else {
+                sb.append(s[i])
+                i++
+            }
+        }
+        return sb.toString()
+    }
+
+    // Pure JVM serialization for Google Calendar cloud backup (zero Android stub dependencies, unit-testable)
     fun buildCalendarVaultDescription(items: List<SubjectMaterial>): String {
         val linkItems = items.filter { it.type == SubjectMaterialType.LINK }
         val sb = StringBuilder()
@@ -375,20 +397,14 @@ object SubjectMaterialsStore {
         } else {
             sb.append("Хранилище материалов ИИС БГУИР\n\n")
         }
-        val arr = JSONArray()
-        linkItems.forEach { m ->
-            arr.put(
-                JSONObject().apply {
-                    put("id", m.id)
-                    put("s", m.subjectKey)
-                    put("t", m.title)
-                    put("u", m.target)
-                    put("a", m.addedAt)
-                }
-            )
-        }
         sb.append(CALENDAR_META_START).append("\n")
-        sb.append(arr.toString()).append("\n")
+        linkItems.forEach { m ->
+            sb.append(escapeField(m.id)).append("|")
+                .append(escapeField(m.subjectKey)).append("|")
+                .append(escapeField(m.title)).append("|")
+                .append(escapeField(m.target)).append("|")
+                .append(m.addedAt).append("\n")
+        }
         sb.append(CALENDAR_META_END)
         return sb.toString()
     }
@@ -399,29 +415,32 @@ object SubjectMaterialsStore {
         if (startIdx < 0) return emptyList()
         val payloadStart = startIdx + CALENDAR_META_START.length
         val endIdx = description.indexOf(CALENDAR_META_END, payloadStart)
-        val jsonStr = (if (endIdx > payloadStart) description.substring(payloadStart, endIdx) else description.substring(payloadStart)).trim()
-        if (jsonStr.isBlank()) return emptyList()
+        val rawPayload = (if (endIdx > payloadStart) description.substring(payloadStart, endIdx) else description.substring(payloadStart)).trim()
+        if (rawPayload.isBlank()) return emptyList()
+
         val out = mutableListOf<SubjectMaterial>()
-        runCatching {
-            val arr = JSONArray(jsonStr)
-            for (i in 0 until arr.length()) {
-                val o = arr.getJSONObject(i)
-                val subj = o.optString("s").trim()
-                val url = normalizeUrl(o.optString("u"))
-                if (subj.isBlank() || url.isBlank()) continue
-                val title = o.optString("t").trim().ifBlank { inferLinkTitle(url) }
-                val id = o.optString("id").trim().ifBlank { UUID.randomUUID().toString() }
-                val addedAt = o.optLong("a", System.currentTimeMillis())
-                out.add(
-                    SubjectMaterial(
-                        id = id,
-                        subjectKey = subj,
-                        type = SubjectMaterialType.LINK,
-                        title = title,
-                        target = url,
-                        addedAt = addedAt
+        rawPayload.lines().forEach { line ->
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) return@forEach
+            val parts = trimmed.split("|")
+            if (parts.size >= 4) {
+                val id = unescapeField(parts[0]).trim().ifBlank { UUID.randomUUID().toString() }
+                val subj = unescapeField(parts[1]).trim()
+                val title = unescapeField(parts[2]).trim()
+                val url = normalizeUrl(unescapeField(parts[3]))
+                val addedAt = parts.getOrNull(4)?.trim()?.toLongOrNull() ?: System.currentTimeMillis()
+                if (subj.isNotBlank() && url.isNotBlank()) {
+                    out.add(
+                        SubjectMaterial(
+                            id = id,
+                            subjectKey = subj,
+                            type = SubjectMaterialType.LINK,
+                            title = title.ifBlank { inferLinkTitle(url) },
+                            target = url,
+                            addedAt = addedAt
+                        )
                     )
-                )
+                }
             }
         }
         return out
