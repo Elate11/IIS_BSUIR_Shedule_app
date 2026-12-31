@@ -73,8 +73,7 @@ enum class BubbleCardLayout(val id: String, val label: String) {
 
 enum class BubbleBgStyle(val id: String, val label: String) {
     SOLID("solid", "Сплошной"),
-    GRADIENT("gradient", "Градиент"),
-    GLASS("glass", "Стекло");
+    GRADIENT("gradient", "Градиент");
 
     companion object {
         fun fromId(id: String?): BubbleBgStyle =
@@ -136,6 +135,7 @@ data class BubbleCardConfig(
     val enabled: Boolean = false,
     val bgAlpha: Float = 0.92f,
     val bgStyle: BubbleBgStyle = BubbleBgStyle.SOLID,
+    val gradientIntensity: Float = 0.55f,
     val colorVividness: Float = 1.0f,
     val cornerRadiusDp: Int = 26,
     val borderWidthDp: Float = 1.0f,
@@ -165,6 +165,7 @@ data class BubbleCardConfig(
     val hasCustomVisuals: Boolean
         get() = abs(bgAlpha - 0.92f) > 0.01f ||
             bgStyle != BubbleBgStyle.SOLID ||
+            abs(gradientIntensity - 0.55f) > 0.02f ||
             abs(colorVividness - 1.0f) > 0.02f ||
             cornerRadiusDp != 26 ||
             abs(borderWidthDp - 1.0f) > 0.05f ||
@@ -186,6 +187,7 @@ data class BubbleCardConfig(
 
 data class BubblePalette(
     val bubbleBg: Color,
+    val bubbleBgStart: Color,
     val bubbleBgEnd: Color,
     val accent: Color,
     val primaryInk: Color,
@@ -196,6 +198,7 @@ object BubbleCardPrefs {
     const val KEY_ENABLED = "bubble_lesson_cards_enabled"
     const val KEY_BG_ALPHA = "bubble_card_bg_alpha"
     const val KEY_BG_STYLE = "bubble_card_bg_style"
+    const val KEY_GRADIENT_INTENSITY = "bubble_card_gradient_intensity"
     const val KEY_COLOR_VIVIDNESS = "bubble_card_color_vividness"
     const val KEY_CORNER_RADIUS = "bubble_card_corner_radius"
     const val KEY_BORDER_WIDTH = "bubble_card_border_width"
@@ -230,6 +233,7 @@ object BubbleCardPrefs {
             enabled = sp.getBoolean(KEY_ENABLED, false),
             bgAlpha = sp.getFloat(KEY_BG_ALPHA, 0.92f).coerceIn(0.10f, 1.0f),
             bgStyle = BubbleBgStyle.fromId(sp.getString(KEY_BG_STYLE, BubbleBgStyle.SOLID.id)),
+            gradientIntensity = sp.getFloat(KEY_GRADIENT_INTENSITY, 0.55f).coerceIn(0.10f, 1.0f),
             colorVividness = sp.getFloat(KEY_COLOR_VIVIDNESS, 1.0f).coerceIn(0.5f, 1.5f),
             cornerRadiusDp = sp.getInt(KEY_CORNER_RADIUS, 26).coerceIn(8, 36),
             borderWidthDp = sp.getFloat(KEY_BORDER_WIDTH, 1.0f).coerceIn(0f, 3.0f),
@@ -253,6 +257,7 @@ object BubbleCardPrefs {
     fun setEnabled(sp: SharedPreferences, enabled: Boolean) = sp.edit().putBoolean(KEY_ENABLED, enabled).apply()
     fun setBgAlpha(sp: SharedPreferences, alpha: Float) = sp.edit().putFloat(KEY_BG_ALPHA, alpha.coerceIn(0.10f, 1.0f)).apply()
     fun setBgStyle(sp: SharedPreferences, style: BubbleBgStyle) = sp.edit().putString(KEY_BG_STYLE, style.id).apply()
+    fun setGradientIntensity(sp: SharedPreferences, intensity: Float) = sp.edit().putFloat(KEY_GRADIENT_INTENSITY, intensity.coerceIn(0.10f, 1.0f)).apply()
     fun setColorVividness(sp: SharedPreferences, v: Float) = sp.edit().putFloat(KEY_COLOR_VIVIDNESS, v.coerceIn(0.5f, 1.5f)).apply()
     fun setCornerRadius(sp: SharedPreferences, dp: Int) = sp.edit().putInt(KEY_CORNER_RADIUS, dp.coerceIn(8, 36)).apply()
     fun setBorderWidth(sp: SharedPreferences, dp: Float) = sp.edit().putFloat(KEY_BORDER_WIDTH, dp.coerceIn(0f, 3.0f)).apply()
@@ -287,6 +292,7 @@ object BubbleCardPrefs {
         sp.edit().apply {
             putFloat(KEY_BG_ALPHA, 0.92f)
             putString(KEY_BG_STYLE, BubbleBgStyle.SOLID.id)
+            putFloat(KEY_GRADIENT_INTENSITY, 0.55f)
             putFloat(KEY_COLOR_VIVIDNESS, 1.0f)
             putInt(KEY_CORNER_RADIUS, 26)
             putFloat(KEY_BORDER_WIDTH, 1.0f)
@@ -354,12 +360,23 @@ object BubbleCardPrefs {
         return Color(android.graphics.Color.HSVToColor(hsv))
     }
 
-    private fun makeGradientEnd(base: Color, isDarkTheme: Boolean): Color {
+    private fun makeGradientStart(base: Color, isDarkTheme: Boolean, intensity: Float): Color {
+        val k = intensity.coerceIn(0f, 1f)
         val hsv = FloatArray(3)
         android.graphics.Color.colorToHSV(base.toArgb(), hsv)
-        hsv[0] = (hsv[0] + 18f) % 360f
-        hsv[1] = (hsv[1] * 1.12f).coerceIn(0f, 1f)
-        hsv[2] = if (isDarkTheme) (hsv[2] * 0.72f).coerceIn(0.08f, 0.45f) else (hsv[2] * 0.94f).coerceIn(0.80f, 0.98f)
+        hsv[0] = (hsv[0] - 14f * k + 360f) % 360f
+        hsv[1] = if (isDarkTheme) (hsv[1] * (1f + 0.14f * k)).coerceIn(0f, 1f) else (hsv[1] * (1f - 0.18f * k)).coerceIn(0f, 1f)
+        hsv[2] = if (isDarkTheme) (hsv[2] * (1f + 0.42f * k)).coerceIn(0.12f, 0.62f) else (hsv[2] + 0.04f * k).coerceIn(0.84f, 0.99f)
+        return Color(android.graphics.Color.HSVToColor(hsv))
+    }
+
+    private fun makeGradientEnd(base: Color, isDarkTheme: Boolean, intensity: Float): Color {
+        val k = intensity.coerceIn(0f, 1f)
+        val hsv = FloatArray(3)
+        android.graphics.Color.colorToHSV(base.toArgb(), hsv)
+        hsv[0] = (hsv[0] + 34f * k) % 360f
+        hsv[1] = (hsv[1] * (1f + 0.28f * k)).coerceIn(0f, 1f)
+        hsv[2] = if (isDarkTheme) (hsv[2] * (1f - 0.52f * k)).coerceIn(0.06f, 0.48f) else (hsv[2] * (1f - 0.14f * k)).coerceIn(0.74f, 0.98f)
         return Color(android.graphics.Color.HSVToColor(hsv))
     }
 
@@ -369,10 +386,12 @@ object BubbleCardPrefs {
         minAccent: Color,
         isDarkTheme: Boolean,
         bgAlpha: Float,
-        vividness: Float = 1.0f
+        vividness: Float = 1.0f,
+        gradientIntensity: Float = 0.55f
     ): BubblePalette {
         val clampedAlpha = bgAlpha.coerceIn(0.10f, 1.0f)
         val clampedVivid = vividness.coerceIn(0.5f, 1.5f)
+        val clampedGrad = gradientIntensity.coerceIn(0.10f, 1.0f)
 
         if (customColorArgb != null && customColorArgb != 0) {
             val hsv = FloatArray(3)
@@ -401,8 +420,9 @@ object BubbleCardPrefs {
                 val ink2 = Color(
                     android.graphics.Color.HSVToColor(floatArrayOf(h, (s * 0.28f).coerceAtMost(0.32f), 0.86f))
                 )
-                val bgEnd = makeGradientEnd(bgBase, true)
-                BubblePalette(bgBase.copy(alpha = clampedAlpha), bgEnd.copy(alpha = clampedAlpha), accent, ink1, ink2)
+                val bgStart = makeGradientStart(bgBase, true, clampedGrad)
+                val bgEnd = makeGradientEnd(bgBase, true, clampedGrad)
+                BubblePalette(bgBase.copy(alpha = clampedAlpha), bgStart.copy(alpha = clampedAlpha), bgEnd.copy(alpha = clampedAlpha), accent, ink1, ink2)
             } else {
                 val bgBase = adjustVividness(
                     Color(
@@ -424,8 +444,9 @@ object BubbleCardPrefs {
                 val ink2 = Color(
                     android.graphics.Color.HSVToColor(floatArrayOf(h, (s * 0.55f).coerceAtMost(0.60f), 0.38f))
                 )
-                val bgEnd = makeGradientEnd(bgBase, false)
-                BubblePalette(bgBase.copy(alpha = clampedAlpha), bgEnd.copy(alpha = clampedAlpha), accent, ink1, ink2)
+                val bgStart = makeGradientStart(bgBase, false, clampedGrad)
+                val bgEnd = makeGradientEnd(bgBase, false, clampedGrad)
+                BubblePalette(bgBase.copy(alpha = clampedAlpha), bgStart.copy(alpha = clampedAlpha), bgEnd.copy(alpha = clampedAlpha), accent, ink1, ink2)
             }
         }
 
@@ -467,8 +488,9 @@ object BubbleCardPrefs {
             }
         }
         val bgBase = adjustVividness(rawBgBase, clampedVivid, isDarkBg = isDarkTheme)
-        val bgEnd = makeGradientEnd(bgBase, isDarkTheme)
-        return BubblePalette(bgBase.copy(alpha = clampedAlpha), bgEnd.copy(alpha = clampedAlpha), accent, ink1, ink2)
+        val bgStart = makeGradientStart(bgBase, isDarkTheme, clampedGrad)
+        val bgEnd = makeGradientEnd(bgBase, isDarkTheme, clampedGrad)
+        return BubblePalette(bgBase.copy(alpha = clampedAlpha), bgStart.copy(alpha = clampedAlpha), bgEnd.copy(alpha = clampedAlpha), accent, ink1, ink2)
     }
 }
 
@@ -510,17 +532,19 @@ fun MaterialKitBubbleLessonCard(
     }
 
     val customColorArgb = classifiedType?.let { config.typeColors[it] }
-    val palette = remember(classifiedType, customColorArgb, minAccent, isDarkTheme, config.bgAlpha, config.colorVividness) {
+    val palette = remember(classifiedType, customColorArgb, minAccent, isDarkTheme, config.bgAlpha, config.colorVividness, config.gradientIntensity) {
         BubbleCardPrefs.resolvePalette(
             type = classifiedType,
             customColorArgb = customColorArgb,
             minAccent = minAccent,
             isDarkTheme = isDarkTheme,
             bgAlpha = config.bgAlpha,
-            vividness = config.colorVividness
+            vividness = config.colorVividness,
+            gradientIntensity = config.gradientIntensity
         )
     }
     val bubbleBg = palette.bubbleBg
+    val bubbleBgStart = palette.bubbleBgStart
     val bubbleBgEnd = palette.bubbleBgEnd
     val accentCol = palette.accent
     val primaryInk = palette.primaryInk
@@ -650,17 +674,7 @@ fun MaterialKitBubbleLessonCard(
         val bgModifier = when (config.bgStyle) {
             BubbleBgStyle.SOLID -> Modifier.background(bubbleBg)
             BubbleBgStyle.GRADIENT -> Modifier.background(
-                Brush.linearGradient(colors = listOf(bubbleBg, bubbleBgEnd))
-            )
-            BubbleBgStyle.GLASS -> Modifier.background(
-                Brush.verticalGradient(
-                    colors = listOf(
-                        if (isDarkTheme) Color.White.copy(alpha = (0.14f * config.bgAlpha).coerceIn(0.04f, 0.22f))
-                        else Color.White.copy(alpha = (0.45f * config.bgAlpha).coerceIn(0.15f, 0.55f)),
-                        bubbleBg,
-                        bubbleBgEnd
-                    )
-                )
+                Brush.linearGradient(colors = listOf(bubbleBgStart, bubbleBg, bubbleBgEnd))
             )
         }
         val effectiveBorderWidth = if (config.borderWidthDp <= 0.05f) 0.dp else {
@@ -669,11 +683,7 @@ fun MaterialKitBubbleLessonCard(
         val borderModifier = if (effectiveBorderWidth > 0.dp) {
             Modifier.border(
                 width = effectiveBorderWidth,
-                color = if (config.bgStyle == BubbleBgStyle.GLASS) {
-                    Color.White.copy(alpha = if (lesson.isActive) 0.42f else if (isDarkTheme) 0.24f else 0.55f)
-                } else {
-                    accentCol.copy(alpha = if (lesson.isActive) 0.72f else if (isDarkTheme) 0.30f else 0.25f)
-                },
+                color = accentCol.copy(alpha = if (lesson.isActive) 0.72f else if (isDarkTheme) 0.30f else 0.25f),
                 shape = bubbleShape
             )
         } else {

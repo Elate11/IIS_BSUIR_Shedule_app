@@ -2692,6 +2692,32 @@ fun MinCustomizationView(
                     showCheckmark = false
                 )
 
+                if (bubbleCardConfig.bgStyle == BubbleBgStyle.GRADIENT) {
+                    Spacer(modifier = Modifier.height(10.dp))
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text("Интенсивность градиента", fontSize = 14.5.sp, fontWeight = FontWeight.SemiBold, color = MinTextPrimary)
+                        Text("${(bubbleCardConfig.gradientIntensity * 100).toInt()}%", fontSize = 13.5.sp, fontWeight = FontWeight.Bold, color = currentAccent)
+                    }
+                    Spacer(modifier = Modifier.height(2.dp))
+                    MaterialKitSlider(
+                        value = bubbleCardConfig.gradientIntensity,
+                        onValueChange = { nextIntensity ->
+                            bubbleCardConfig = bubbleCardConfig.copy(gradientIntensity = nextIntensity)
+                            BubbleCardPrefs.setGradientIntensity(displayPrefs, nextIntensity)
+                        },
+                        valueRange = 0.10f..1.0f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = currentAccent,
+                            activeTrackColor = currentAccent,
+                            inactiveTrackColor = MinBorder
+                        )
+                    )
+                }
+
                 Spacer(modifier = Modifier.height(12.dp))
 
                 Row(
