@@ -61,8 +61,8 @@ import kotlin.math.abs
 import kotlin.math.sin
 
 enum class BubbleCardLayout(val id: String, val label: String) {
-    CENTERED("centered", "Как сейчас"),
-    CLASSIC("classic", "Дефолтное"),
+    CENTERED("centered", "По центру"),
+    CLASSIC("classic", "Классика"),
     COMPACT("compact", "Компакт");
 
     companion object {

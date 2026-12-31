@@ -1563,7 +1563,9 @@ fun MinimalistApp() {
     LaunchedEffect(CustomFontManager.activeFontFamily) {
         fontFamily = CustomFontManager.activeFontFamily
     }
-    var textSizeMultiplier by remember { mutableStateOf(sharedPreferences.getFloat("textSizeMultiplier", 1.25f).let { if (it == 1f) 1.25f else it }) }
+    var textSizeMultiplier by remember {
+        mutableStateOf(sharedPreferences.getFloat("textSizeMultiplier", 1.25f).coerceIn(0.8f, 1.4f))
+    }
     var isLoggedIn by remember { mutableStateOf(sharedPreferences.getBoolean("is_logged_in", false)) }
     var selectedGroup by remember { mutableStateOf(
         groupPrefs.getString("default_schedule_target", null)?.takeIf { it.isNotBlank() }
@@ -1658,7 +1660,9 @@ fun MinimalistApp() {
         ScheduleWidgetProvider.updateAllWidgets(context)
     }
     androidx.compose.runtime.LaunchedEffect(customParticleColor) { sharedPreferences.edit().putInt("customParticleColor", customParticleColor?.toArgb() ?: -1).apply() }
-    androidx.compose.runtime.LaunchedEffect(textSizeMultiplier) { sharedPreferences.edit().putFloat("textSizeMultiplier", textSizeMultiplier).apply() }
+    androidx.compose.runtime.LaunchedEffect(textSizeMultiplier) {
+        sharedPreferences.edit().putFloat("textSizeMultiplier", textSizeMultiplier.coerceIn(0.8f, 1.4f)).commit()
+    }
     androidx.compose.runtime.LaunchedEffect(selectedGroup) {
         if (selectedGroup.isNotBlank()) {
             sharedPreferences.edit().putString("selectedGroup", selectedGroup).apply()
@@ -2377,7 +2381,11 @@ fun MinimalistApp() {
                                 customBackgroundColor = null
                                 customParticleColor = null
                                 sharedPreferences.edit().remove("customPrimaryColor").remove("customBackgroundColor").remove("customParticleColor").apply()
-                            }, { customPrimaryColor = it }, { particlesEnabled = it }, { particleSizeMultiplier = it }, { transitionsEnabled = it }, { transitionType = it }, { transitionSpeedMultiplier = it }, { fontFamily = it }, { textSizeMultiplier = it }, {
+                            }, { customPrimaryColor = it }, { particlesEnabled = it }, { particleSizeMultiplier = it }, { transitionsEnabled = it }, { transitionType = it }, { transitionSpeedMultiplier = it }, { fontFamily = it }, {
+                                val clamped = it.coerceIn(0.8f, 1.4f)
+                                textSizeMultiplier = clamped
+                                sharedPreferences.edit().putFloat("textSizeMultiplier", clamped).commit()
+                            }, {
                                 if (it != null && systemDynamicThemeEnabled) {
                                     systemDynamicThemeEnabled = false
                                     sharedPreferences.edit().putBoolean("system_dynamic_theme_enabled", false).apply()
@@ -2590,7 +2598,11 @@ fun MinimalistApp() {
                     onTransitionTypeChange = { transitionType = it },
                     onTransitionSpeedChange = { transitionSpeedMultiplier = it },
                     onFontChange = { fontFamily = it },
-                    onTextSizeChange = { textSizeMultiplier = it },
+                    onTextSizeChange = {
+                        val clamped = it.coerceIn(0.8f, 1.4f)
+                        textSizeMultiplier = clamped
+                        sharedPreferences.edit().putFloat("textSizeMultiplier", clamped).commit()
+                    },
                     onPrimaryColorChange = {
                         if (it != null && systemDynamicThemeEnabled) {
                             systemDynamicThemeEnabled = false

@@ -1912,6 +1912,15 @@ fun MinCustomizationView(
             LaunchedEffect(textSizeMultiplier) {
                 draftTextScale = textSizeMultiplier
             }
+            DisposableEffect(Unit) {
+                onDispose {
+                    val snapped = (kotlin.math.round(draftTextScale * 20f) / 20f).coerceIn(0.8f, 1.4f)
+                    if (kotlin.math.abs(snapped - textSizeMultiplier) > 0.005f) {
+                        displayPrefs.edit().putFloat("textSizeMultiplier", snapped).commit()
+                        onTextSizeChange(snapped)
+                    }
+                }
+            }
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1951,10 +1960,13 @@ fun MinCustomizationView(
             }
             Slider(
                 value = draftTextScale,
-                onValueChange = { draftTextScale = it },
+                onValueChange = {
+                    draftTextScale = it
+                },
                 onValueChangeFinished = {
                     val snapped = (kotlin.math.round(draftTextScale * 20f) / 20f).coerceIn(0.8f, 1.4f)
                     draftTextScale = snapped
+                    displayPrefs.edit().putFloat("textSizeMultiplier", snapped).commit()
                     onTextSizeChange(snapped)
                 },
                 valueRange = 0.8f..1.4f,
@@ -2627,7 +2639,7 @@ fun MinCustomizationView(
                 )
                 Text(
                     when (bubbleCardConfig.layout) {
-                        BubbleCardLayout.CLASSIC -> "Дефолтное расположение (время слева, тип, предмет с преподавателем, аудитория справа) с фоном пузыря"
+                        BubbleCardLayout.CLASSIC -> "Классическое расположение (время слева, тип, предмет с преподавателем, аудитория справа) с фоном пузыря"
                         BubbleCardLayout.COMPACT -> "Компактная строка: интервал времени, предмет и аудитория"
                         BubbleCardLayout.CENTERED -> "Время по краям, сокращённый предмет и аудитория по центру"
                     },

@@ -210,41 +210,49 @@ fun MaterialKitSlider(
                     lastHapticBucket = -1
                     var lockedHorizontal = false
                     var cancelledByVerticalScroll = false
+                    var finishedInvoked = false
 
-                    while (true) {
-                        val event = awaitPointerEvent()
-                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
-                        if (!change.pressed) {
-                            if (!cancelledByVerticalScroll) {
-                                // Clean tap or drag finish -> commit final position
-                                emitValueForX(change.position.x, padPx)
-                                currentOnFinished?.invoke()
-                            }
-                            break
-                        }
-                        val dx = change.position.x - downPos.x
-                        val dy = change.position.y - downPos.y
-                        if (!lockedHorizontal) {
-                            if (kotlin.math.abs(dy) > touchSlop && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.4f) {
-                                // User is scrolling the parent list vertically -> yield cleanly
-                                cancelledByVerticalScroll = true
+                    try {
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                            if (!change.pressed) {
+                                if (!cancelledByVerticalScroll) {
+                                    // Clean tap or drag finish -> commit final position
+                                    emitValueForX(change.position.x, padPx)
+                                    finishedInvoked = true
+                                    currentOnFinished?.invoke()
+                                }
                                 break
                             }
-                            if (kotlin.math.abs(dx) > 4f || kotlin.math.abs(dy) < touchSlop) {
-                                if (kotlin.math.abs(dx) > touchSlop * 0.35f) {
-                                    lockedHorizontal = true
-                                    isDragging = true
-                                    change.consume()
-                                    emitValueForX(change.position.x, padPx)
+                            val dx = change.position.x - downPos.x
+                            val dy = change.position.y - downPos.y
+                            if (!lockedHorizontal) {
+                                if (kotlin.math.abs(dy) > touchSlop && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.4f) {
+                                    // User is scrolling the parent list vertically -> yield cleanly
+                                    cancelledByVerticalScroll = true
+                                    break
                                 }
+                                if (kotlin.math.abs(dx) > 4f || kotlin.math.abs(dy) < touchSlop) {
+                                    if (kotlin.math.abs(dx) > touchSlop * 0.35f) {
+                                        lockedHorizontal = true
+                                        isDragging = true
+                                        change.consume()
+                                        emitValueForX(change.position.x, padPx)
+                                    }
+                                }
+                            } else {
+                                change.consume()
+                                emitValueForX(change.position.x, padPx)
                             }
-                        } else {
-                            change.consume()
-                            emitValueForX(change.position.x, padPx)
                         }
+                    } finally {
+                        if (lockedHorizontal && !finishedInvoked && !cancelledByVerticalScroll) {
+                            currentOnFinished?.invoke()
+                        }
+                        isPressed = false
+                        isDragging = false
                     }
-                    isPressed = false
-                    isDragging = false
                 }
             },
         contentAlignment = Alignment.Center
