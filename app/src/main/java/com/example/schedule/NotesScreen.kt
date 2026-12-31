@@ -349,6 +349,110 @@ fun calculateReminderTime(timing: String, d: Int, m: Int, y: Int, hour: Int = 9,
 }
 
 object GoogleCalendarSync {
+    private const val META_PREFIX = "[IIS_BSUIR_NOTE v1"
+
+    fun buildCalendarDescription(note: Note): String {
+        val cleanBody = note.text.trimEnd()
+        val safeSubject = note.subject.replace("|", "/").replace("]", ")").trim()
+        val safeType = note.lessonType.replace("|", "/").replace("]", ")").trim()
+        val safeTime = note.time.orEmpty().replace("|", "").replace("]", "").trim()
+        val metaLine = "$META_PREFIX | id=${note.id} | subject=$safeSubject | type=$safeType | event=${if (note.isEvent) 1 else 0} | pinned=${if (note.isPinned) 1 else 0} | time=$safeTime]"
+        return if (cleanBody.isEmpty()) metaLine else "$cleanBody\n\n$metaLine"
+    }
+
+    fun parseCalendarEventToNote(
+        eventId: Long,
+        title: String?,
+        description: String?,
+        dtStartMillis: Long
+    ): Note? {
+        val rawTitle = title?.trim().orEmpty()
+        val rawDesc = description?.trim().orEmpty()
+        if (rawTitle.isEmpty() && rawDesc.isEmpty()) return null
+
+        val cal = java.util.Calendar.getInstance().apply { timeInMillis = dtStartMillis }
+        val dateStr = "%02d.%02d.%04d".format(
+            cal.get(java.util.Calendar.DAY_OF_MONTH),
+            cal.get(java.util.Calendar.MONTH) + 1,
+            cal.get(java.util.Calendar.YEAR)
+        )
+        val calTimeStr = "%02d:%02d".format(
+            cal.get(java.util.Calendar.HOUR_OF_DAY),
+            cal.get(java.util.Calendar.MINUTE)
+        )
+
+        // 1. Lossless extraction for tagged IIS BSUIR notes ([IIS_BSUIR_NOTE v1 | ...])
+        val metaIdx = rawDesc.lastIndexOf(META_PREFIX)
+        if (metaIdx >= 0) {
+            val endIdx = rawDesc.indexOf(']', metaIdx)
+            if (endIdx > metaIdx) {
+                val metaContent = rawDesc.substring(metaIdx + META_PREFIX.length, endIdx)
+                val fields = mutableMapOf<String, String>()
+                metaContent.split("|").forEach { part ->
+                    val eq = part.indexOf('=')
+                    if (eq > 0) {
+                        val k = part.substring(0, eq).trim()
+                        val v = part.substring(eq + 1).trim()
+                        if (k.isNotEmpty()) fields[k] = v
+                    }
+                }
+                val body = rawDesc.substring(0, metaIdx).trimEnd()
+                val subject = fields["subject"]?.takeIf { it.isNotBlank() }
+                    ?: rawTitle.substringBefore(": ", "Общее").trim().ifBlank { "Общее" }
+                val noteId = fields["id"]?.takeIf { it.isNotBlank() } ?: "cal_$eventId"
+                val lessonType = fields["type"].orEmpty()
+                val isEvent = fields["event"] == "1"
+                val isPinned = fields["pinned"] == "1"
+                val timeStr = fields["time"]?.takeIf { it.isNotBlank() } ?: calTimeStr
+                val text = body.ifBlank {
+                    rawTitle.substringAfter(": ", rawTitle).trim()
+                }
+                if (text.isBlank()) return null
+                return Note(
+                    id = noteId,
+                    subject = subject,
+                    text = text,
+                    date = dateStr,
+                    time = timeStr,
+                    isEvent = isEvent,
+                    isPinned = isPinned,
+                    lessonType = lessonType,
+                    calendarEventId = eventId
+                )
+            }
+        }
+
+        // 2. Legacy recovery for events saved by older app versions:
+        //    TITLE == "<subject>: <first line of DESCRIPTION>" and DESCRIPTION == note.text
+        val colonIdx = rawTitle.indexOf(": ")
+        if (colonIdx in 1..60 && rawDesc.isNotBlank()) {
+            val subjectCandidate = rawTitle.substring(0, colonIdx).trim()
+            val titleSuffix = rawTitle.substring(colonIdx + 2).trim()
+            val firstDescLine = rawDesc.lines().firstOrNull()?.trim().orEmpty()
+            if (subjectCandidate.isNotBlank() && titleSuffix.isNotEmpty() && firstDescLine == titleSuffix) {
+                val inferredType = when {
+                    rawDesc.contains("ЛР", ignoreCase = true) || rawDesc.contains("лаб", ignoreCase = true) -> "ЛР"
+                    rawDesc.contains("ПЗ", ignoreCase = true) || rawDesc.contains("практ", ignoreCase = true) -> "ПЗ"
+                    rawDesc.contains("ЛК", ignoreCase = true) || rawDesc.contains("лекц", ignoreCase = true) -> "ЛК"
+                    else -> ""
+                }
+                return Note(
+                    id = "cal_legacy_$eventId",
+                    subject = subjectCandidate,
+                    text = rawDesc,
+                    date = dateStr,
+                    time = calTimeStr,
+                    isEvent = true,
+                    isPinned = false,
+                    lessonType = inferredType,
+                    calendarEventId = eventId
+                )
+            }
+        }
+
+        return null
+    }
+
     fun getPrimaryCalendarId(context: android.content.Context): Long? {
         if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CALENDAR) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
             return null
@@ -391,18 +495,23 @@ object GoogleCalendarSync {
         }
         try {
             val calId = getPrimaryCalendarId(context) ?: return null
+            val timeParts = note.time?.split(":")
+            val hour = timeParts?.getOrNull(0)?.trim()?.toIntOrNull()?.coerceIn(0, 23) ?: 9
+            val minute = timeParts?.getOrNull(1)?.trim()?.toIntOrNull()?.coerceIn(0, 59) ?: 0
             val startCal = java.util.Calendar.getInstance().apply {
-                set(y, m, d, 9, 0, 0)
+                set(y, m, d, hour, minute, 0)
+                set(java.util.Calendar.MILLISECOND, 0)
             }
             val endCal = java.util.Calendar.getInstance().apply {
-                set(y, m, d, 10, 30, 0)
+                timeInMillis = startCal.timeInMillis + 90L * 60L * 1000L
             }
 
+            val firstLine = note.text.lines().firstOrNull()?.trim().orEmpty()
             val values = android.content.ContentValues().apply {
                 put(android.provider.CalendarContract.Events.DTSTART, startCal.timeInMillis)
                 put(android.provider.CalendarContract.Events.DTEND, endCal.timeInMillis)
-                put(android.provider.CalendarContract.Events.TITLE, "${note.subject}: ${note.text.lines().firstOrNull() ?: ""}")
-                put(android.provider.CalendarContract.Events.DESCRIPTION, note.text)
+                put(android.provider.CalendarContract.Events.TITLE, "${note.subject}: $firstLine")
+                put(android.provider.CalendarContract.Events.DESCRIPTION, buildCalendarDescription(note))
                 put(android.provider.CalendarContract.Events.CALENDAR_ID, calId)
                 put(android.provider.CalendarContract.Events.EVENT_TIMEZONE, java.util.TimeZone.getDefault().id)
             }
@@ -412,7 +521,7 @@ object GoogleCalendarSync {
                     val updateUri = android.content.ContentUris.withAppendedId(android.provider.CalendarContract.Events.CONTENT_URI, note.calendarEventId)
                     val rows = context.contentResolver.update(updateUri, values, null, null)
                     if (rows > 0) return note.calendarEventId
-                } catch (e: Exception) {}
+                } catch (_: Exception) {}
             }
 
             val uri = context.contentResolver.insert(android.provider.CalendarContract.Events.CONTENT_URI, values)
@@ -421,6 +530,104 @@ object GoogleCalendarSync {
             e.printStackTrace()
             return null
         }
+    }
+
+    fun syncNoteByDate(context: android.content.Context, note: Note): Long? {
+        val parts = note.date.split(".")
+        val d = parts.getOrNull(0)?.toIntOrNull()
+        val m = parts.getOrNull(1)?.toIntOrNull()?.let { it - 1 }
+        val y = parts.getOrNull(2)?.toIntOrNull()
+        return if (d != null && m != null && y != null) {
+            syncEvent(context, note, d, m, y)
+        } else {
+            val now = java.util.Calendar.getInstance()
+            syncEvent(
+                context,
+                note,
+                now.get(java.util.Calendar.DAY_OF_MONTH),
+                now.get(java.util.Calendar.MONTH),
+                now.get(java.util.Calendar.YEAR)
+            )
+        }
+    }
+
+    fun extractNotesFromCalendar(
+        context: android.content.Context,
+        existingNotes: List<Note>
+    ): List<Note> {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CALENDAR) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            return emptyList()
+        }
+        val existingEventIds = existingNotes.mapNotNull { it.calendarEventId }.toHashSet()
+        val existingIds = existingNotes.map { it.id }.toHashSet()
+        val existingFingerprints = existingNotes.map {
+            "${it.subject.trim().lowercase()}|${it.date.trim()}|${it.text.trim().lowercase()}"
+        }.toHashSet()
+
+        val recovered = mutableListOf<Note>()
+        val projection = arrayOf(
+            android.provider.CalendarContract.Events._ID,
+            android.provider.CalendarContract.Events.TITLE,
+            android.provider.CalendarContract.Events.DESCRIPTION,
+            android.provider.CalendarContract.Events.DTSTART,
+            android.provider.CalendarContract.Events.DELETED
+        )
+        try {
+            context.contentResolver.query(
+                android.provider.CalendarContract.Events.CONTENT_URI,
+                projection,
+                "${android.provider.CalendarContract.Events.DELETED} != 1",
+                null,
+                "${android.provider.CalendarContract.Events.DTSTART} DESC"
+            )?.use { cursor ->
+                while (cursor.moveToNext()) {
+                    val eventId = cursor.getLong(0)
+                    if (eventId in existingEventIds) continue
+                    val title = cursor.getString(1)
+                    val desc = cursor.getString(2)
+                    val dtStart = cursor.getLong(3)
+                    val isDeleted = cursor.getInt(4) == 1
+                    if (isDeleted || dtStart <= 0L) continue
+
+                    val parsed = parseCalendarEventToNote(eventId, title, desc, dtStart) ?: continue
+                    if (parsed.id in existingIds) continue
+                    val fp = "${parsed.subject.trim().lowercase()}|${parsed.date.trim()}|${parsed.text.trim().lowercase()}"
+                    if (fp in existingFingerprints) continue
+
+                    existingEventIds.add(eventId)
+                    existingIds.add(parsed.id)
+                    existingFingerprints.add(fp)
+                    recovered.add(parsed)
+                }
+            }
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
+        return recovered
+    }
+
+    fun syncUnsyncedNotesToCalendar(
+        context: android.content.Context,
+        notes: List<Note>
+    ): Pair<List<Note>, Int> {
+        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.WRITE_CALENDAR) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
+            return notes to 0
+        }
+        var syncedCount = 0
+        val updated = notes.map { note ->
+            if (note.calendarEventId != null) {
+                note
+            } else {
+                val calId = syncNoteByDate(context, note)
+                if (calId != null) {
+                    syncedCount++
+                    note.copy(calendarEventId = calId)
+                } else {
+                    note
+                }
+            }
+        }
+        return updated to syncedCount
     }
 
     fun deleteEvent(context: android.content.Context, eventId: Long?) {
@@ -657,24 +864,81 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
     var searchQuery by remember { mutableStateOf("") }
     var showNewNoteDialog by remember { mutableStateOf(false) }
 
-    val calendarPermissionLauncher = rememberLauncherForActivityResult(
-        contract = androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
-    ) { }
+    var notes by remember { mutableStateOf<List<Note>>(emptyList()) }
+    var isCalendarRestoring by remember { mutableStateOf(false) }
+    var pendingManualCalendarRestore by remember { mutableStateOf(false) }
 
-    androidx.compose.runtime.LaunchedEffect(Unit) {
-        if (androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.WRITE_CALENDAR) != android.content.pm.PackageManager.PERMISSION_GRANTED) {
-            calendarPermissionLauncher.launch(arrayOf(android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.WRITE_CALENDAR))
+    fun runCalendarSyncAndRestore(showFeedbackToast: Boolean) {
+        if (isCalendarRestoring) return
+        isCalendarRestoring = true
+        scope.launch(kotlinx.coroutines.Dispatchers.IO) {
+            val type = object : com.google.gson.reflect.TypeToken<List<Note>>() {}.type
+            val currentLocal: List<Note> = try {
+                com.google.gson.Gson().fromJson<List<Note>>(prefs.getString("notes_data", "[]"), type) ?: emptyList()
+            } catch (_: Exception) { emptyList() }
+
+            val extracted = GoogleCalendarSync.extractNotesFromCalendar(context, currentLocal)
+            val merged = currentLocal + extracted
+            val (finalNotes, backedUpCount) = GoogleCalendarSync.syncUnsyncedNotesToCalendar(context, merged)
+
+            if (extracted.isNotEmpty() || backedUpCount > 0) {
+                prefs.edit().putString("notes_data", com.google.gson.Gson().toJson(finalNotes)).apply()
+            }
+            withContext(kotlinx.coroutines.Dispatchers.Main) {
+                notes = finalNotes
+                isCalendarRestoring = false
+                if (showFeedbackToast) {
+                    val msg = when {
+                        extracted.isNotEmpty() && backedUpCount > 0 ->
+                            "Восстановлено: ${extracted.size} · сохранено в календарь: $backedUpCount"
+                        extracted.isNotEmpty() ->
+                            "Восстановлено заметок из календаря: ${extracted.size}"
+                        backedUpCount > 0 ->
+                            "Сохранено в календарь: $backedUpCount"
+                        else ->
+                            "Календарь синхронизирован · новых заметок нет"
+                    }
+                    android.widget.Toast.makeText(context, msg, android.widget.Toast.LENGTH_SHORT).show()
+                } else if (extracted.isNotEmpty()) {
+                    android.widget.Toast.makeText(
+                        context,
+                        "Восстановлено заметок из календаря: ${extracted.size}",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
         }
     }
 
-    var notes by remember { mutableStateOf<List<Note>>(emptyList()) }
+    val calendarPermissionLauncher = rememberLauncherForActivityResult(
+        contract = androidx.activity.result.contract.ActivityResultContracts.RequestMultiplePermissions()
+    ) { grants ->
+        val readGranted = grants[android.Manifest.permission.READ_CALENDAR] == true ||
+            androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (readGranted) {
+            val manual = pendingManualCalendarRestore
+            pendingManualCalendarRestore = false
+            runCalendarSyncAndRestore(showFeedbackToast = manual)
+        } else {
+            pendingManualCalendarRestore = false
+        }
+    }
 
-    // Reload notes every time this composable becomes active
+    // Load local notes and auto-extract from Google Calendar on fresh install / empty notes
     androidx.compose.runtime.LaunchedEffect(Unit) {
-        try {
+        val loaded: List<Note> = try {
             val type = object : com.google.gson.reflect.TypeToken<List<Note>>() {}.type
-            notes = com.google.gson.Gson().fromJson<List<Note>>(prefs.getString("notes_data", "[]"), type) ?: emptyList()
-        } catch (e: Exception) { notes = emptyList() }
+            com.google.gson.Gson().fromJson<List<Note>>(prefs.getString("notes_data", "[]"), type) ?: emptyList()
+        } catch (_: Exception) { emptyList() }
+        notes = loaded
+
+        val hasRead = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        val hasWrite = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.WRITE_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (!hasRead || !hasWrite) {
+            calendarPermissionLauncher.launch(arrayOf(android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.WRITE_CALENDAR))
+        } else if (loaded.isEmpty() || loaded.any { it.calendarEventId == null }) {
+            runCalendarSyncAndRestore(showFeedbackToast = false)
+        }
     }
     var noteToDelete by remember { mutableStateOf<Note?>(null) }
     var noteToEdit by remember { mutableStateOf<Note?>(null) }
@@ -1386,18 +1650,6 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                                         val year = editYear
                                         val newDateStr = formatDate(day, month, year)
 
-                                        if (editIsEvent) {
-                                            val syncedId = GoogleCalendarSync.syncEvent(
-                                                context,
-                                                editingNote.copy(text = editText, subject = editSubject, date = newDateStr, isEvent = true),
-                                                day, month, year
-                                            )
-                                            if (syncedId != null) newCalEventId = syncedId
-                                        } else if (editingNote.calendarEventId != null) {
-                                            GoogleCalendarSync.deleteEvent(context, editingNote.calendarEventId)
-                                            newCalEventId = null
-                                        }
-
                                         val editCustomTriggerMillis = if (editIsEvent && editReminderCustomMode) {
                                             java.util.Calendar.getInstance().apply {
                                                 set(editCustomReminderYear, editCustomReminderMonth, editCustomReminderDay, editCustomReminderHour, editCustomReminderMinute, 0)
@@ -1406,7 +1658,7 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                                         } else {
                                             null
                                         }
-                                        val updated = editingNote.copy(
+                                        val draftUpdated = editingNote.copy(
                                             text = editText,
                                             subject = editSubject,
                                             date = newDateStr,
@@ -1418,6 +1670,9 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                                             calendarEventId = newCalEventId,
                                             reminderAtMillis = editCustomTriggerMillis
                                         )
+                                        val syncedId = GoogleCalendarSync.syncEvent(context, draftUpdated, day, month, year)
+                                        if (syncedId != null) newCalEventId = syncedId
+                                        val updated = draftUpdated.copy(calendarEventId = newCalEventId)
                                         saveNotes(notes.map { if (it.id == updated.id) updated else it })
                                         if (editIsEvent) {
                                             scheduleAlarm(
@@ -1539,9 +1794,9 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
 
     // Helper lambda for rendering a single modern Apple Note Card
     val renderNoteCard = @Composable { note: Note, isCompact: Boolean ->
-        val lines = note.text.lines()
-        val noteTitle = lines.firstOrNull()?.trim().orEmpty().ifBlank { "Без названия" }
-        val noteBody = lines.drop(1).joinToString("\n").trim()
+        val (noteTitle, noteBody) = remember(note.text, note.subject) {
+            extractSmartNoteTitle(note.text, note.subject)
+        }
         val noteAttachments = note.attachments ?: emptyList()
         val labelColor = MinTextPrimary
         val dotColor = when {
@@ -1651,10 +1906,7 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
             onRefresh = {
                 if (!isNotesRefreshing) {
                     isNotesRefreshing = true
-                    try {
-                        val type = object : com.google.gson.reflect.TypeToken<List<Note>>() {}.type
-                        notes = com.google.gson.Gson().fromJson<List<Note>>(prefs.getString("notes_data", "[]"), type) ?: emptyList()
-                    } catch (e: Exception) {}
+                    runCalendarSyncAndRestore(showFeedbackToast = false)
                     notesRefreshTrigger++
                 }
             },
@@ -1689,27 +1941,67 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                         )
                     }
 
-                    // Grid / List View Toggle Button
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(MinCardBg)
-                            .border(1.dp, MinBorder, CircleShape)
-                            .clickable {
-                                AppHapticManager.playClick()
-                                val nextGrid = !isGridMode
-                                isGridMode = nextGrid
-                                prefs.edit().putBoolean("notes_grid_mode", nextGrid).apply()
-                            },
-                        contentAlignment = Alignment.Center
+                    Row(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(
-                            if (isGridMode) Icons.Outlined.GridView else Icons.Outlined.ViewAgenda,
-                            contentDescription = "Вид",
-                            tint = if (isGridMode) MinAccent else MinTextPrimary,
-                            modifier = Modifier.size(20.dp)
-                        )
+                        // Restore & Sync Notes with Google Calendar
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(MinCardBg)
+                                .border(1.dp, if (isCalendarRestoring) MinAccent else MinBorder, CircleShape)
+                                .clickable(enabled = !isCalendarRestoring) {
+                                    AppHapticManager.playClick()
+                                    val hasRead = androidx.core.content.ContextCompat.checkSelfPermission(context, android.Manifest.permission.READ_CALENDAR) == android.content.pm.PackageManager.PERMISSION_GRANTED
+                                    if (!hasRead) {
+                                        pendingManualCalendarRestore = true
+                                        calendarPermissionLauncher.launch(arrayOf(android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.WRITE_CALENDAR))
+                                    } else {
+                                        runCalendarSyncAndRestore(showFeedbackToast = true)
+                                    }
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (isCalendarRestoring) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    color = MinAccent,
+                                    strokeWidth = 2.dp
+                                )
+                            } else {
+                                Icon(
+                                    Icons.Outlined.EventRepeat,
+                                    contentDescription = "Восстановить заметки из календаря",
+                                    tint = MinTextPrimary,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            }
+                        }
+
+                        // Grid / List View Toggle Button
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(MinCardBg)
+                                .border(1.dp, MinBorder, CircleShape)
+                                .clickable {
+                                    AppHapticManager.playClick()
+                                    val nextGrid = !isGridMode
+                                    isGridMode = nextGrid
+                                    prefs.edit().putBoolean("notes_grid_mode", nextGrid).apply()
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                if (isGridMode) Icons.Outlined.GridView else Icons.Outlined.ViewAgenda,
+                                contentDescription = "Вид",
+                                tint = if (isGridMode) MinAccent else MinTextPrimary,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
                     }
                 }
             }
@@ -2066,21 +2358,6 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
         val saveNewNote: () -> Unit = {
             if (newNoteText.isNotBlank() || pendingAttachments.isNotEmpty()) {
                 AppHapticManager.playClick()
-                var calId: Long? = null
-                if (newNoteIsEvent) {
-                    calId = GoogleCalendarSync.syncEvent(
-                        context,
-                        Note(
-                            subject = newNoteSubject,
-                            text = newNoteText,
-                            date = formatDate(selectedDay, selectedMonth, selectedYear),
-                            time = "%02d:%02d".format(selectedHour, selectedMinute),
-                            isEvent = true,
-                            isPinned = newNoteIsPinned
-                        ),
-                        selectedDay, selectedMonth, selectedYear
-                    )
-                }
                 val resolvedType = if (newNoteLessonType.isNotBlank()) {
                     newNoteLessonType
                 } else {
@@ -2100,7 +2377,7 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                 } else {
                     null
                 }
-                val note = Note(
+                val draftNote = Note(
                     subject = newNoteSubject,
                     text = newNoteText,
                     date = formatDate(selectedDay, selectedMonth, selectedYear),
@@ -2109,9 +2386,10 @@ fun MinNotesScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPrim
                     isPinned = newNoteIsPinned,
                     lessonType = resolvedType,
                     attachments = pendingAttachments,
-                    calendarEventId = calId,
                     reminderAtMillis = customTriggerMillis
                 )
+                val calId = GoogleCalendarSync.syncEvent(context, draftNote, selectedDay, selectedMonth, selectedYear)
+                val note = draftNote.copy(calendarEventId = calId)
                 saveNotes(notes + note)
                 if (newNoteIsEvent) {
                     scheduleAlarm(

@@ -151,6 +151,8 @@ private fun applyActiveStateForToday(lesson: Lesson, nowTotalSeconds: Int): Less
         if (nowTotalSeconds in sSec until eSec) {
             val prog = ((nowTotalSeconds - sSec).toFloat() / durSec.toFloat()).coerceIn(0f, 1f)
             lesson.copy(isActive = true, progress = prog)
+        } else if (nowTotalSeconds >= eSec) {
+            lesson.copy(isActive = false, progress = 1f)
         } else {
             lesson.copy(isActive = false, progress = null)
         }
@@ -339,6 +341,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     var showInlineLessonProgress by remember {
         mutableStateOf(appDisplayPrefs.getBoolean("inline_lesson_progress_enabled", false))
     }
+    var bubbleLessonCardsEnabled by remember {
+        mutableStateOf(appDisplayPrefs.getBoolean("bubble_lesson_cards_enabled", false))
+    }
     var weeklyScrollScheduleEnabled by remember {
         mutableStateOf(appDisplayPrefs.getBoolean("weekly_scroll_schedule_enabled", false))
     }
@@ -353,6 +358,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
             when (key) {
                 "inline_lesson_progress_enabled" -> {
                     showInlineLessonProgress = sp.getBoolean("inline_lesson_progress_enabled", false)
+                }
+                "bubble_lesson_cards_enabled" -> {
+                    bubbleLessonCardsEnabled = sp.getBoolean("bubble_lesson_cards_enabled", false)
                 }
                 "weekly_scroll_schedule_enabled" -> {
                     weeklyScrollScheduleEnabled = sp.getBoolean("weekly_scroll_schedule_enabled", false)
@@ -2171,6 +2179,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 isDarkTheme = isDarkTheme,
                                 currentTimeMillis = currentTimeMillis,
                                 showInlineProgress = showInlineLessonProgress,
+                                useBubbleStyle = bubbleLessonCardsEnabled,
                                 onClick = {
                                     AppHapticManager.playClick()
                                     selectedDayIndex = matchedDayIdx
@@ -2355,6 +2364,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             isDarkTheme = isDarkTheme,
                             currentTimeMillis = currentTimeMillis,
                             showInlineProgress = showInlineLessonProgress,
+                            useBubbleStyle = bubbleLessonCardsEnabled,
                             onClick = {
                                 AppHapticManager.playClick()
                                 selectedDayIndex = row.dayIdx
@@ -2481,6 +2491,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             isDarkTheme = isDarkTheme,
                             currentTimeMillis = currentTimeMillis,
                             showInlineProgress = showInlineLessonProgress,
+                            useBubbleStyle = bubbleLessonCardsEnabled,
                             onClick = {
                                 AppHapticManager.playClick()
                                 selectedLessonForSheet = lesson
@@ -2733,7 +2744,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                     targetLessonTypeStr.contains("ЛК", true) -> "ЛК"
                                     else -> targetLessonTypeStr.take(4).trim()
                                 }
-                                val newNote = Note(
+                                val draftQuickNote = Note(
                                     subject = targetLesson.title,
                                     text = noteText.trim(),
                                     date = targetDateStr,
@@ -2741,6 +2752,8 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                     isPinned = isPinnedQuick,
                                     lessonType = resolvedType
                                 )
+                                val syncedCalId = GoogleCalendarSync.syncNoteByDate(context, draftQuickNote)
+                                val newNote = draftQuickNote.copy(calendarEventId = syncedCalId)
                                 val currentNotesRaw = notesPrefs.getString("notes_data", "[]") ?: "[]"
                                 val type = object : com.google.gson.reflect.TypeToken<List<Note>>() {}.type
                                 val currentNotes: List<Note> = com.google.gson.Gson().fromJson(currentNotesRaw, type) ?: emptyList()
@@ -3696,12 +3709,26 @@ fun MinLessonCard(
     isDarkTheme: Boolean = true,
     currentTimeMillis: Long = System.currentTimeMillis(),
     showInlineProgress: Boolean = false,
+    useBubbleStyle: Boolean = false,
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = {},
     onTeacherClick: (String, String) -> Unit = { _, _ -> }
 ) {
     val styleType = LocalStyleType.current
     val isTechno = styleType == StyleType.Techno
+    if (useBubbleStyle && !isTechno) {
+        MaterialKitBubbleLessonCard(
+            lesson = lesson,
+            minAccent = MinAccent,
+            isDarkTheme = isDarkTheme,
+            currentTimeMillis = currentTimeMillis,
+            hasNotes = hasNotes,
+            notePreview = notePreview,
+            onClick = onClick,
+            onLongClick = onLongClick
+        )
+        return
+    }
     val monoFont = if (isTechno) vt323FontFamily else null
     val technoAccent = Color(0xFF00FF41)
 

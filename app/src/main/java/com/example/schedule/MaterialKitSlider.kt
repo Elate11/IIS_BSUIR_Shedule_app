@@ -4,8 +4,8 @@ import androidx.compose.animation.core.animateDpAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectHorizontalDragGestures
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.fillMaxSize
@@ -201,43 +201,51 @@ fun MaterialKitSlider(
             .pointerInput(enabled, start, end, currentSteps) {
                 if (!enabled) return@pointerInput
                 val padPx = horizontalInsetDp.toPx()
-                detectTapGestures(
-                    onPress = { offset ->
-                        isPressed = true
-                        lastHapticBucket = -1
-                        emitValueForX(offset.x, padPx)
-                        tryAwaitRelease()
-                        isPressed = false
-                        if (!isDragging) {
-                            currentOnFinished?.invoke()
+                val touchSlop = viewConfiguration.touchSlop
+                awaitEachGesture {
+                    val down = awaitFirstDown(requireUnconsumed = false)
+                    val downPos = down.position
+                    isPressed = true
+                    isDragging = false
+                    lastHapticBucket = -1
+                    var lockedHorizontal = false
+                    var cancelledByVerticalScroll = false
+
+                    while (true) {
+                        val event = awaitPointerEvent()
+                        val change = event.changes.firstOrNull { it.id == down.id } ?: break
+                        if (!change.pressed) {
+                            if (!cancelledByVerticalScroll) {
+                                // Clean tap or drag finish -> commit final position
+                                emitValueForX(change.position.x, padPx)
+                                currentOnFinished?.invoke()
+                            }
+                            break
+                        }
+                        val dx = change.position.x - downPos.x
+                        val dy = change.position.y - downPos.y
+                        if (!lockedHorizontal) {
+                            if (kotlin.math.abs(dy) > touchSlop && kotlin.math.abs(dy) > kotlin.math.abs(dx) * 1.4f) {
+                                // User is scrolling the parent list vertically -> yield cleanly
+                                cancelledByVerticalScroll = true
+                                break
+                            }
+                            if (kotlin.math.abs(dx) > 4f || kotlin.math.abs(dy) < touchSlop) {
+                                if (kotlin.math.abs(dx) > touchSlop * 0.35f) {
+                                    lockedHorizontal = true
+                                    isDragging = true
+                                    change.consume()
+                                    emitValueForX(change.position.x, padPx)
+                                }
+                            }
+                        } else {
+                            change.consume()
+                            emitValueForX(change.position.x, padPx)
                         }
                     }
-                )
-            }
-            .pointerInput(enabled, start, end, currentSteps) {
-                if (!enabled) return@pointerInput
-                val padPx = horizontalInsetDp.toPx()
-                var dragX = 0f
-                detectHorizontalDragGestures(
-                    onDragStart = { startOffset ->
-                        isDragging = true
-                        dragX = startOffset.x
-                        emitValueForX(dragX, padPx)
-                    },
-                    onHorizontalDrag = { change, dragAmount ->
-                        change.consume()
-                        dragX += dragAmount
-                        emitValueForX(dragX, padPx)
-                    },
-                    onDragEnd = {
-                        isDragging = false
-                        currentOnFinished?.invoke()
-                    },
-                    onDragCancel = {
-                        isDragging = false
-                        currentOnFinished?.invoke()
-                    }
-                )
+                    isPressed = false
+                    isDragging = false
+                }
             },
         contentAlignment = Alignment.Center
     ) {

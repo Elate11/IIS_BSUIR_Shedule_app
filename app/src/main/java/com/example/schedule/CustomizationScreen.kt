@@ -1174,19 +1174,40 @@ fun MinCustomizationView(
                     }
                 }
 
+                var showAddPaletteDialog by remember { mutableStateOf(false) }
+
                 Box(
                     modifier = Modifier
                         .size(60.dp)
                         .clip(RoundedCornerShape(12.dp))
                         .border(1.dp, MinTextSecondary.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
-                        .clickable { 
-                            val newStr = if (savedCustomPalettesStr.isEmpty()) "${currentAccent.value},${MinBg.value}" else "$savedCustomPalettesStr;${currentAccent.value},${MinBg.value}"
-                            customPrefs.edit().putString("saved_palettes", newStr).apply()
-                            savedCustomPalettesStr = newStr
+                        .clickable {
+                            AppHapticManager.playClick()
+                            showAddPaletteDialog = true
                         },
                     contentAlignment = Alignment.Center
                 ) {
-                    Icon(Icons.Outlined.Add, contentDescription = "Add custom", tint = MinTextPrimary)
+                    Icon(Icons.Outlined.Add, contentDescription = "Создать палитру", tint = MinTextPrimary)
+                }
+
+                if (showAddPaletteDialog) {
+                    CustomPaletteCreatorDialog(
+                        initialAccent = currentAccent,
+                        initialBackground = if (MinBg != Color.Transparent) MinBg else if (isDarkTheme) Color(0xFF101116) else Color(0xFFF5F5F7),
+                        onDismiss = { showAddPaletteDialog = false },
+                        onSave = { pickedAccent, pickedBg ->
+                            val newStr = if (savedCustomPalettesStr.isEmpty()) {
+                                "${pickedAccent.value},${pickedBg.value}"
+                            } else {
+                                "$savedCustomPalettesStr;${pickedAccent.value},${pickedBg.value}"
+                            }
+                            customPrefs.edit().putString("saved_palettes", newStr).apply()
+                            savedCustomPalettesStr = newStr
+                            onPrimaryColorChange(pickedAccent)
+                            onBackgroundColorChange(pickedBg)
+                            showAddPaletteDialog = false
+                        }
+                    )
                 }
 
                 androidx.compose.runtime.CompositionLocalProvider(
@@ -1822,14 +1843,59 @@ fun MinCustomizationView(
                 borderColor = MinBorder,
                 accentColor = currentAccent
             ) {
-            Text("Размер текста: ${String.format(java.util.Locale.US, "%.1f", textSizeMultiplier)}x", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = MinTextPrimary, style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple))
+            var draftTextScale by remember { mutableFloatStateOf(textSizeMultiplier) }
+            LaunchedEffect(textSizeMultiplier) {
+                draftTextScale = textSizeMultiplier
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "Размер текста",
+                    fontSize = 19.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = MinTextPrimary,
+                    modifier = Modifier.weight(1f).padding(end = 8.dp)
+                )
+                Text(
+                    "${String.format(java.util.Locale.US, "%.2f", draftTextScale)}x",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = currentAccent,
+                    maxLines = 1,
+                    softWrap = false
+                )
+            }
+            // Fixed-height live preview so dragging the slider NEVER shifts layout under your finger!
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(42.dp),
+                contentAlignment = Alignment.CenterStart
+            ) {
+                val relativeScale = (draftTextScale / textSizeMultiplier.coerceAtLeast(0.5f)).coerceIn(0.6f, 1.8f)
+                Text(
+                    text = "Пример текста расписания",
+                    fontSize = (15f * relativeScale).sp,
+                    color = MinTextSecondary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
             Slider(
-                value = textSizeMultiplier,
-                onValueChange = { onTextSizeChange(it) },
+                value = draftTextScale,
+                onValueChange = { draftTextScale = it },
+                onValueChangeFinished = {
+                    val snapped = (kotlin.math.round(draftTextScale * 20f) / 20f).coerceIn(0.8f, 1.4f)
+                    draftTextScale = snapped
+                    onTextSizeChange(snapped)
+                },
                 valueRange = 0.8f..1.4f,
                 colors = SliderDefaults.colors(
-                    thumbColor = MinTextPrimary,
-                    activeTrackColor = MinTextPrimary,
+                    thumbColor = currentAccent,
+                    activeTrackColor = currentAccent,
                     inactiveTrackColor = MinBorder
                 )
             )
@@ -2177,7 +2243,49 @@ fun MinCustomizationView(
             Spacer(modifier = Modifier.height(12.dp))
             HorizontalDivider(color = MinBorder, thickness = 1.dp)
             Spacer(modifier = Modifier.height(12.dp))
-                        var fullLessonDetailsEnabled by remember {
+            var bubbleLessonCardsEnabled by remember {
+                mutableStateOf(displayPrefs.getBoolean("bubble_lesson_cards_enabled", false))
+            }
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                    Text(
+                        "Карточки пар: пузыри M3",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MinTextPrimary,
+                        style = androidx.compose.material3.LocalTextStyle.current.copy(lineBreak = androidx.compose.ui.text.style.LineBreak.Simple)
+                    )
+                    Text(
+                        if (bubbleLessonCardsEnabled) "Цветной пузырь по типу пары, паттерн-обои и полоса прогресса" else "Классический стиль карточек расписания",
+                        fontSize = 13.sp,
+                        color = MinTextSecondary
+                    )
+                }
+                Switch(
+                    checked = bubbleLessonCardsEnabled,
+                    onCheckedChange = { enabled ->
+                        AppHapticManager.playClick()
+                        bubbleLessonCardsEnabled = enabled
+                        displayPrefs.edit().putBoolean("bubble_lesson_cards_enabled", enabled).apply()
+                    },
+                    colors = SwitchDefaults.colors(
+                        checkedThumbColor = currentAccent,
+                        checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                        checkedBorderColor = currentAccent,
+                        uncheckedThumbColor = MinTextSecondary,
+                        uncheckedTrackColor = MinBg,
+                        uncheckedBorderColor = MinBorder
+                    )
+                )
+            }
+
+            var fullLessonDetailsEnabled by remember {
                 mutableStateOf(displayPrefs.getBoolean("full_lesson_details_enabled", false))
             }
             Row(

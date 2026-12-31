@@ -1556,9 +1556,8 @@ fun MinimalistApp() {
             androidx.compose.ui.text.font.Font(com.example.schedule.R.font.google_sans_bold, androidx.compose.ui.text.font.FontWeight.Bold)
         )
     }
-    remember(context, GoogleSans) {
+    LaunchedEffect(context, GoogleSans) {
         CustomFontManager.init(context, GoogleSans)
-        true
     }
     var fontFamily: androidx.compose.ui.text.font.FontFamily by remember { mutableStateOf(CustomFontManager.activeFontFamily) }
     LaunchedEffect(CustomFontManager.activeFontFamily) {
