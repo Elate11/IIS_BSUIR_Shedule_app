@@ -2019,7 +2019,7 @@ fun MinimalistApp() {
         }
 
         Box(
-            modifier = rootModifier.snowTouchPassthrough(enabled = snowfallEnabled && snowfallInteractive)
+            modifier = rootModifier.snowTouchPassthrough(enabled = snowfallEnabled && snowfallInteractive && snowfallDriftHeight >= 0.005f)
         ) {
             Box(modifier = Modifier.fillMaxSize()) {
             val isCoveredByOverlay = showCustomization || showCampusFinder || activeProfileSubscreen != null

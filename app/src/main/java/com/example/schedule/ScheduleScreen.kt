@@ -30,7 +30,9 @@ import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.gestures.Orientation
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.gestures.awaitFirstDown
+import coil.compose.SubcomposeAsyncImageContent
 import okhttp3.MediaType.Companion.toMediaTypeOrNull
 import androidx.compose.foundation.horizontalScroll
 import dev.chrisbanes.haze.haze
@@ -344,6 +346,25 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     var bubbleCardConfig by remember {
         mutableStateOf(BubbleCardPrefs.read(appDisplayPrefs))
     }
+    var endedLessonRules by remember {
+        mutableStateOf(loadEndedLessonRules(schedulePrefs))
+    }
+    var hideEndedLessonsEnabled by remember {
+        mutableStateOf(appDisplayPrefs.getBoolean("hide_ended_lessons_enabled", false))
+    }
+    fun updateEndedLessonRules(next: List<EndedLessonRule>) {
+        endedLessonRules = next
+        saveEndedLessonRules(schedulePrefs, next)
+    }
+    DisposableEffect(schedulePrefs) {
+        val listener = android.content.SharedPreferences.OnSharedPreferenceChangeListener { sp, key ->
+            if (key == PREF_ENDED_LESSON_RULES) {
+                endedLessonRules = loadEndedLessonRules(sp)
+            }
+        }
+        schedulePrefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { schedulePrefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
     var weeklyScrollScheduleEnabled by remember {
         mutableStateOf(appDisplayPrefs.getBoolean("weekly_scroll_schedule_enabled", false))
     }
@@ -367,6 +388,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 }
                 "accelerometer_enabled" -> {
                     accelerometerEnabled = sp.getBoolean("accelerometer_enabled", true)
+                }
+                "hide_ended_lessons_enabled" -> {
+                    hideEndedLessonsEnabled = sp.getBoolean("hide_ended_lessons_enabled", false)
                 }
                 else -> {
                     if (BubbleCardPrefs.isBubblePrefKey(key)) {
@@ -686,7 +710,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
 
     // Умный таймер: тикает каждую секунду только пока реально идут пары сегодня,
     // между парами спит до следующей пары/минуты, а ночью или в выходной не тратит ресурсы.
-    LaunchedEffect(lessons, selectedSubgroup) {
+    LaunchedEffect(lessons, selectedSubgroup, endedLessonRules, effectiveGroup) {
         var wasLiveNotifActive = LiveClassNotificationManager.isEnabled(context)
         while (true) {
             val nowMillis = System.currentTimeMillis()
@@ -708,7 +732,8 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     (it.subgroup == 0 || it.subgroup == selectedSubgroup || selectedSubgroup == 0) &&
                     it.dayOfWeek == todayDow &&
                     (it.weeks.isEmpty() || it.weeks.contains(todayWeek)) &&
-                    (it.isAnnouncement || isLessonActiveOnDate(it.dateLesson, it.startLessonDate, it.endLessonDate, todayStr))
+                    (it.isAnnouncement || isLessonActiveOnDate(it.dateLesson, it.startLessonDate, it.endLessonDate, todayStr)) &&
+                    findMatchingEndedRule(endedLessonRules, effectiveGroup, it, todayStr) == null
             }.distinctBy {
                 "${it.startTime}|${it.endTime}|${it.title}|${it.lessonType}|${it.subgroup}|${it.auditory}|${it.note.orEmpty()}|${it.isAnnouncement}"
             }
@@ -792,7 +817,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         )
     }
 
-    val filteredLessons = remember(lessons, sessionExams, selectedSubgroup, selectedDayOfWeek, currentWeek, selectedDayIndex, selectedDateFormatted, currentTimeMillis) {
+    val filteredLessons = remember(lessons, sessionExams, selectedSubgroup, selectedDayOfWeek, currentWeek, selectedDayIndex, selectedDateFormatted, currentTimeMillis, hideEndedLessonsEnabled, endedLessonRules, effectiveGroup) {
         val nowCal = java.util.Calendar.getInstance().apply { timeInMillis = currentTimeMillis }
         val nowMinutes = nowCal.get(java.util.Calendar.HOUR_OF_DAY) * 60 + nowCal.get(java.util.Calendar.MINUTE)
         val nowSeconds = nowCal.get(java.util.Calendar.SECOND)
@@ -806,7 +831,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
             dayOfWeek = selectedDayOfWeek,
             weekNum = currentWeek,
             dateFormatted = selectedDateFormatted
-        ).map { lesson ->
+        ).filter { lesson ->
+            !hideEndedLessonsEnabled || findMatchingEndedRule(endedLessonRules, effectiveGroup, lesson, selectedDateFormatted) == null
+        }.map { lesson ->
             if (isTodaySelected) {
                 applyActiveStateForToday(lesson, nowTotalSeconds)
             } else {
@@ -815,7 +842,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
         }
     }
 
-    val weeklyScheduleData = remember(lessons, sessionExams, selectedSubgroup, weeklyScrollScheduleEnabled) {
+    val weeklyScheduleData = remember(lessons, sessionExams, selectedSubgroup, weeklyScrollScheduleEnabled, hideEndedLessonsEnabled, endedLessonRules, effectiveGroup) {
         if (!weeklyScrollScheduleEnabled) {
             emptyList<WeeklyScheduleRow>() to emptyMap<Int, Int>()
         } else {
@@ -865,7 +892,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     dayOfWeek = dow,
                     weekNum = weekNum,
                     dateFormatted = dateStr
-                )
+                ).filter { l ->
+                    !hideEndedLessonsEnabled || findMatchingEndedRule(endedLessonRules, effectiveGroup, l, dateStr) == null
+                }
                 if (dayLessons.isNotEmpty()) {
                     dayLessons.forEach { l ->
                         rows.add(WeeklyScheduleRow.LessonRow(dayIdx = dayIdx, dateFormatted = dateStr, lesson = l))
@@ -894,7 +923,36 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     val weeklyRows = weeklyScheduleData.first
     val weeklyDayToItemIndex = weeklyScheduleData.second
 
-    val fullWeeklyScheduleData = remember(lessons, selectedSubgroup, fullWeeklyScheduleEnabled) {
+    val railWeekDowToDayIndices = remember {
+        val map = mutableMapOf<Pair<Int, Int>, MutableList<Int>>()
+        for (idx in 0..90) {
+            val (dow, weekNum) = getBsuirWeekForCalendarDay(idx)
+            map.getOrPut(weekNum to dow) { mutableListOf() }.add(idx)
+        }
+        map.mapValues { it.value.toList() }
+    }
+
+    fun findRailDayIndexForFullWeek(weekNum: Int, dow: Int, anchorIdx: Int): Int {
+        val candidates = railWeekDowToDayIndices[weekNum to dow].orEmpty()
+        if (candidates.isEmpty()) return anchorIdx
+        return candidates.minWithOrNull(
+            compareBy<Int> { kotlin.math.abs(it - anchorIdx) }
+                .thenBy { if (it >= 7) 0 else 1 }
+        ) ?: anchorIdx
+    }
+
+    fun formatRailDayIndexDate(dayIdx: Int): String {
+        val cal = java.util.Calendar.getInstance()
+        cal.add(java.util.Calendar.DAY_OF_MONTH, -7 + dayIdx)
+        return "%02d.%02d.%04d".format(
+            cal.get(java.util.Calendar.DAY_OF_MONTH),
+            cal.get(java.util.Calendar.MONTH) + 1,
+            cal.get(java.util.Calendar.YEAR)
+        )
+    }
+
+    val fullWeeklyFilterAnchorIdx = if (hideEndedLessonsEnabled) selectedDayIndex else 7
+    val fullWeeklyScheduleData = remember(lessons, selectedSubgroup, fullWeeklyScheduleEnabled, hideEndedLessonsEnabled, endedLessonRules, effectiveGroup, fullWeeklyFilterAnchorIdx) {
         if (!fullWeeklyScheduleEnabled) {
             emptyList<FullWeeklyRow>() to emptyMap<Pair<Int, Int>, Int>()
         } else {
@@ -919,14 +977,18 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 val weekDayEntries = mutableListOf<Pair<Int, List<Lesson>>>()
 
                 for (dow in 1..6) {
+                    val dayDateForFilter = if (hideEndedLessonsEnabled) {
+                        formatRailDayIndexDate(findRailDayIndexForFullWeek(weekNum, dow, fullWeeklyFilterAnchorIdx))
+                    } else null
                     val dayLessons = lessons.filter { lesson ->
                         (lesson.subgroup == 0 || lesson.subgroup == selectedSubgroup || selectedSubgroup == 0) &&
                             lesson.dayOfWeek == dow &&
-                            if (!lesson.dateLesson.isNullOrBlank()) {
+                            (if (!lesson.dateLesson.isNullOrBlank()) {
                                 getBsuirWeekForDateString(lesson.dateLesson) == weekNum
                             } else {
                                 lesson.weeks.isEmpty() || lesson.weeks.contains(weekNum)
-                            }
+                            }) &&
+                            (!hideEndedLessonsEnabled || findMatchingEndedRule(endedLessonRules, effectiveGroup, lesson, dayDateForFilter) == null)
                     }.distinctBy {
                         "${it.startTime}|${it.endTime}|${it.title}|${it.lessonType}|${it.subgroup}|${it.auditory}|${it.note.orEmpty()}|${it.isAnnouncement}"
                     }.sortedBy {
@@ -996,34 +1058,6 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     }
     val fullWeeklyRows = fullWeeklyScheduleData.first
     val fullWeeklyPairToItemIndex = fullWeeklyScheduleData.second
-
-    val railWeekDowToDayIndices = remember {
-        val map = mutableMapOf<Pair<Int, Int>, MutableList<Int>>()
-        for (idx in 0..90) {
-            val (dow, weekNum) = getBsuirWeekForCalendarDay(idx)
-            map.getOrPut(weekNum to dow) { mutableListOf() }.add(idx)
-        }
-        map.mapValues { it.value.toList() }
-    }
-
-    fun findRailDayIndexForFullWeek(weekNum: Int, dow: Int, anchorIdx: Int): Int {
-        val candidates = railWeekDowToDayIndices[weekNum to dow].orEmpty()
-        if (candidates.isEmpty()) return anchorIdx
-        return candidates.minWithOrNull(
-            compareBy<Int> { kotlin.math.abs(it - anchorIdx) }
-                .thenBy { if (it >= 7) 0 else 1 }
-        ) ?: anchorIdx
-    }
-
-    fun formatRailDayIndexDate(dayIdx: Int): String {
-        val cal = java.util.Calendar.getInstance()
-        cal.add(java.util.Calendar.DAY_OF_MONTH, -7 + dayIdx)
-        return "%02d.%02d.%04d".format(
-            cal.get(java.util.Calendar.DAY_OF_MONTH),
-            cal.get(java.util.Calendar.MONTH) + 1,
-            cal.get(java.util.Calendar.YEAR)
-        )
-    }
 
     val weeklyDayLessonsMap = remember(weeklyRows) {
         weeklyRows.filterIsInstance<WeeklyScheduleRow.LessonRow>()
@@ -1102,7 +1136,14 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     }
 
     var selectedLessonForSheet by remember { mutableStateOf<Lesson?>(null) }
+    var selectedLessonIsEnded by remember { mutableStateOf(false) }
+    var selectedLessonDateStr by remember { mutableStateOf<String?>(null) }
+    var selectedLessonMatchedRule by remember { mutableStateOf<EndedLessonRule?>(null) }
     var noteLessonToAdd by remember { mutableStateOf<Lesson?>(null) }
+    var noteLessonDateStr by remember { mutableStateOf<String?>(null) }
+    var noteLessonIsEnded by remember { mutableStateOf(false) }
+    var noteLessonMatchedRule by remember { mutableStateOf<EndedLessonRule?>(null) }
+    var pendingEndAction by remember { mutableStateOf<Pair<Boolean, EndedLessonRule>?>(null) }
     val haptic = androidx.compose.ui.platform.LocalHapticFeedback.current
     val (tiltX, tiltY) = rememberDeviceTilt(enabled = accelerometerEnabled, onShake = {
         selectedDayIndex = 7
@@ -1185,15 +1226,23 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     )
 
     val styleType = LocalStyleType.current
-    val isDialogOpen = selectedLessonForSheet != null || showScheduleSettings || noteLessonToAdd != null
+    val isDialogOpen = selectedLessonForSheet != null || showScheduleSettings || noteLessonToAdd != null || pendingEndAction != null
 
     androidx.activity.compose.BackHandler(
         enabled = isActiveTab && (isDialogOpen || (expanded && selectedGroup.isNotBlank()) || inlineTeacherData != null || isSessionMode || navigationBackStack.isNotEmpty())
     ) {
-        if (selectedLessonForSheet != null) {
+        if (pendingEndAction != null) {
+            pendingEndAction = null
+        } else if (selectedLessonForSheet != null) {
             selectedLessonForSheet = null
+            selectedLessonIsEnded = false
+            selectedLessonDateStr = null
+            selectedLessonMatchedRule = null
         } else if (noteLessonToAdd != null) {
             noteLessonToAdd = null
+            noteLessonDateStr = null
+            noteLessonIsEnded = false
+            noteLessonMatchedRule = null
         } else if (showScheduleSettings) {
             showScheduleSettings = false
         } else if (expanded && selectedGroup.isNotBlank()) {
@@ -1316,6 +1365,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                 }
                 var renamingGroupTarget by remember { mutableStateOf<String?>(null) }
                 var renameAliasInput by remember { mutableStateOf("") }
+                var infoTarget by remember { mutableStateOf<ScheduleInfoTarget?>(null) }
 
                 fun saveGroupAlias(groupNum: String, alias: String) {
                     val clean = alias.trim()
@@ -1648,14 +1698,18 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                     IconButton(
                                         onClick = {
                                             AppHapticManager.playClick()
-                                            toggleDefaultSchedule(entryTarget)
+                                            infoTarget = ScheduleInfoTarget(
+                                                isGroup = !isTeacherEntry,
+                                                targetId = entryTarget,
+                                                fallbackTitle = displayPrimary
+                                            )
                                         },
                                         modifier = Modifier.size(26.dp)
                                     ) {
                                         Icon(
-                                            if (isDefaultEntry) Icons.Outlined.Star else Icons.Outlined.StarOutline,
-                                            contentDescription = if (isDefaultEntry) "Убрать по умолчанию" else "Сделать по умолчанию",
-                                            tint = if (isDefaultEntry) (if (styleType == StyleType.Techno) Color(0xFF00FF41) else Color(0xFFFFB300)) else MinTextSecondary.copy(alpha = 0.65f),
+                                            Icons.Outlined.ErrorOutline,
+                                            contentDescription = if (isTeacherEntry) "Информация о преподавателе" else "Информация о группе",
+                                            tint = MinTextSecondary.copy(alpha = 0.7f),
                                             modifier = Modifier.size(15.dp)
                                         )
                                     }
@@ -1773,6 +1827,25 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                     }
                                 }
                             }
+                        }
+
+                        infoTarget?.let { target ->
+                            val isTargetDefault = !defaultScheduleTarget.isNullOrBlank() &&
+                                defaultScheduleTarget.equals(target.targetId, ignoreCase = true)
+                            ScheduleTargetInfoDialog(
+                                target = target,
+                                allGroups = allGroups,
+                                allEmployees = allEmployees,
+                                minCardBg = MinCardBg,
+                                minBorder = MinBorder,
+                                minTextPrimary = MinTextPrimary,
+                                minTextSecondary = MinTextSecondary,
+                                currentAccent = MinAccent,
+                                isDarkTheme = isDarkTheme,
+                                isDefault = isTargetDefault,
+                                onToggleDefault = { toggleDefaultSchedule(target.targetId) },
+                                onDismiss = { infoTarget = null }
+                            )
                         }
                     }
                 }
@@ -1942,6 +2015,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 bubbleConfig = bubbleCardConfig,
                                 onClick = {
                                     AppHapticManager.playClick()
+                                    selectedLessonIsEnded = false
+                                    selectedLessonDateStr = exam.dateLesson
+                                    selectedLessonMatchedRule = null
                                     selectedLessonForSheet = exam
                                 },
                                 onTeacherClick = { urlId, name ->
@@ -2175,6 +2251,10 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             ) {
                                 findLessonNotePreview(allScheduleNotes, displayLesson, matchedDateFormatted, dayLessonsForPair)
                             }
+                            val matchedEndedRule = remember(endedLessonRules, effectiveGroup, displayLesson, matchedDateFormatted) {
+                                findMatchingEndedRule(endedLessonRules, effectiveGroup, displayLesson, matchedDateFormatted)
+                            }
+                            val isLessonEnded = matchedEndedRule != null
                             MinLessonCard(
                                 lesson = displayLesson,
                                 MinTextPrimary = MinTextPrimary,
@@ -2188,13 +2268,20 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 currentTimeMillis = currentTimeMillis,
                                 showInlineProgress = showInlineLessonProgress,
                                 bubbleConfig = bubbleCardConfig,
+                                isEnded = isLessonEnded,
                                 onClick = {
                                     AppHapticManager.playClick()
                                     selectedDayIndex = matchedDayIdx
+                                    selectedLessonIsEnded = isLessonEnded
+                                    selectedLessonDateStr = matchedDateFormatted
+                                    selectedLessonMatchedRule = matchedEndedRule
                                     selectedLessonForSheet = displayLesson
                                 },
                                 onLongClick = {
                                     selectedDayIndex = matchedDayIdx
+                                    noteLessonDateStr = matchedDateFormatted
+                                    noteLessonIsEnded = isLessonEnded
+                                    noteLessonMatchedRule = matchedEndedRule
                                     noteLessonToAdd = displayLesson
                                 },
                                 onTeacherClick = { urlId, name ->
@@ -2360,6 +2447,10 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                         ) {
                             findLessonNotePreview(allScheduleNotes, displayLesson, row.dateFormatted, dayLessonsForDate)
                         }
+                        val matchedEndedRule = remember(endedLessonRules, effectiveGroup, displayLesson, row.dateFormatted) {
+                            findMatchingEndedRule(endedLessonRules, effectiveGroup, displayLesson, row.dateFormatted)
+                        }
+                        val isLessonEnded = matchedEndedRule != null
                         MinLessonCard(
                             lesson = displayLesson,
                             MinTextPrimary = MinTextPrimary,
@@ -2373,13 +2464,20 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             currentTimeMillis = currentTimeMillis,
                             showInlineProgress = showInlineLessonProgress,
                             bubbleConfig = bubbleCardConfig,
+                            isEnded = isLessonEnded,
                             onClick = {
                                 AppHapticManager.playClick()
                                 selectedDayIndex = row.dayIdx
+                                selectedLessonIsEnded = isLessonEnded
+                                selectedLessonDateStr = row.dateFormatted
+                                selectedLessonMatchedRule = matchedEndedRule
                                 selectedLessonForSheet = displayLesson
                             },
                             onLongClick = {
                                 selectedDayIndex = row.dayIdx
+                                noteLessonDateStr = row.dateFormatted
+                                noteLessonIsEnded = isLessonEnded
+                                noteLessonMatchedRule = matchedEndedRule
                                 noteLessonToAdd = displayLesson
                             },
                             onTeacherClick = { urlId, name ->
@@ -2487,6 +2585,10 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                         ) {
                             findLessonNotePreview(allScheduleNotes, lesson, selectedDateFormatted, filteredLessons)
                         }
+                        val matchedEndedRule = remember(endedLessonRules, effectiveGroup, lesson, selectedDateFormatted) {
+                            findMatchingEndedRule(endedLessonRules, effectiveGroup, lesson, selectedDateFormatted)
+                        }
+                        val isLessonEnded = matchedEndedRule != null
                         MinLessonCard(
                             lesson = lesson,
                             MinTextPrimary = MinTextPrimary,
@@ -2500,11 +2602,20 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             currentTimeMillis = currentTimeMillis,
                             showInlineProgress = showInlineLessonProgress,
                             bubbleConfig = bubbleCardConfig,
+                            isEnded = isLessonEnded,
                             onClick = {
                                 AppHapticManager.playClick()
+                                selectedLessonIsEnded = isLessonEnded
+                                selectedLessonDateStr = selectedDateFormatted
+                                selectedLessonMatchedRule = matchedEndedRule
                                 selectedLessonForSheet = lesson
                             },
-                            onLongClick = { noteLessonToAdd = lesson },
+                            onLongClick = {
+                                noteLessonDateStr = selectedDateFormatted
+                                noteLessonIsEnded = isLessonEnded
+                                noteLessonMatchedRule = matchedEndedRule
+                                noteLessonToAdd = lesson
+                            },
                             onTeacherClick = { urlId, name ->
                                 navigateToTarget(urlId)
                                 saveHistory(listOf("teacher:$urlId|$name") + groupHistory.filter { it != name })
@@ -2562,164 +2673,381 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     }
 
     noteLessonToAdd?.let { targetLesson ->
-        var noteText by remember(targetLesson) { mutableStateOf("") }
-        var isPinnedQuick by remember(targetLesson) { mutableStateOf(false) }
         val selectedDayCal = remember(selectedDayIndex) {
             java.util.Calendar.getInstance().apply {
                 add(java.util.Calendar.DAY_OF_MONTH, -7 + selectedDayIndex)
             }
         }
         val currentDayStr = String.format("%02d.%02d.%04d", selectedDayCal.get(java.util.Calendar.DAY_OF_MONTH), selectedDayCal.get(java.util.Calendar.MONTH) + 1, selectedDayCal.get(java.util.Calendar.YEAR))
-        val nextLessonTarget = remember(targetLesson, effectiveGroup, selectedSubgroup, selectedDayCal) {
-            findNextLessonForSubject(
-                context = context,
-                group = effectiveGroup,
-                subject = targetLesson.title,
-                subgroup = selectedSubgroup,
-                baseCalendar = selectedDayCal,
-                afterTime = targetLesson.startTime.ifBlank { null }
-            )
+        val effectiveLessonDateStr = noteLessonDateStr?.takeIf { it.isNotBlank() } ?: currentDayStr
+        val endableType = remember(targetLesson.lessonType) { normalizeEndableLessonType(targetLesson.lessonType) }
+        val activeMatchedRule = remember(endedLessonRules, effectiveGroup, targetLesson, effectiveLessonDateStr) {
+            findMatchingEndedRule(endedLessonRules, effectiveGroup, targetLesson, effectiveLessonDateStr)
         }
-        var targetDateStr by remember(targetLesson, currentDayStr) {
-            mutableStateOf(currentDayStr)
-        }
-        var targetTimeStr by remember(targetLesson) {
-            mutableStateOf(targetLesson.startTime.ifBlank { "09:00" })
-        }
-        var targetLessonTypeStr by remember(targetLesson) {
-            mutableStateOf(targetLesson.lessonType)
+        val isTargetEnded = activeMatchedRule != null || noteLessonIsEnded
+        val closeNoteDialog = {
+            noteLessonToAdd = null
+            noteLessonDateStr = null
+            noteLessonIsEnded = false
+            noteLessonMatchedRule = null
         }
 
-        Dialog(onDismissRequest = { noteLessonToAdd = null }) {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(MinCardBg)
-                    .border(1.dp, MinBorder, RoundedCornerShape(24.dp))
-                    .verticalScroll(rememberScrollState())
-                    .padding(20.dp),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
+        if (isTargetEnded) {
+            val ruleForUndo = activeMatchedRule ?: noteLessonMatchedRule
+            Dialog(onDismissRequest = closeNoteDialog) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(18.dp))
+                        .background(MinCardBg)
+                        .border(1.dp, MinBorder, RoundedCornerShape(18.dp))
+                        .clickable {
+                            AppHapticManager.playClick()
+                            if (ruleForUndo != null) {
+                                pendingEndAction = false to ruleForUndo
+                            } else {
+                                val fallbackYmd = parseLessonDateYmd(effectiveLessonDateStr) ?: 0
+                                if (endableType != null && fallbackYmd > 0) {
+                                    pendingEndAction = false to EndedLessonRule(
+                                        target = effectiveGroup.trim(),
+                                        subject = targetLesson.title.trim(),
+                                        lessonType = endableType,
+                                        subgroup = targetLesson.subgroup,
+                                        fromDateYmd = fallbackYmd,
+                                        fromDateStr = effectiveLessonDateStr
+                                    )
+                                }
+                            }
+                        }
+                        .padding(horizontal = 18.dp, vertical = 15.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        "Заметка • ${targetLesson.title}",
-                        color = MinTextPrimary,
-                        fontSize = 19.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    IconButton(onClick = { noteLessonToAdd = null }, modifier = Modifier.size(28.dp)) {
-                        Icon(Icons.Outlined.Close, contentDescription = "Закрыть", tint = MinTextSecondary)
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.Restore,
+                            contentDescription = null,
+                            tint = MinAccent,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        AutoResizedText(
+                            text = "Отменить завершение",
+                            color = MinTextPrimary,
+                            fontSize = 15.sp,
+                            minFontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1
+                        )
                     }
                 }
+            }
+        } else {
+            var noteText by remember(targetLesson) { mutableStateOf("") }
+            var isPinnedQuick by remember(targetLesson) { mutableStateOf(false) }
+            val nextLessonTarget = remember(targetLesson, effectiveGroup, selectedSubgroup, selectedDayCal) {
+                findNextLessonForSubject(
+                    context = context,
+                    group = effectiveGroup,
+                    subject = targetLesson.title,
+                    subgroup = selectedSubgroup,
+                    baseCalendar = selectedDayCal,
+                    afterTime = targetLesson.startTime.ifBlank { null }
+                )
+            }
+            var targetDateStr by remember(targetLesson, effectiveLessonDateStr) {
+                mutableStateOf(effectiveLessonDateStr)
+            }
+            var targetTimeStr by remember(targetLesson) {
+                mutableStateOf(targetLesson.startTime.ifBlank { "09:00" })
+            }
+            var targetLessonTypeStr by remember(targetLesson) {
+                mutableStateOf(targetLesson.lessonType)
+            }
 
-                // Quick target date selector: Next Pair vs Selected Day
-                androidx.compose.foundation.layout.FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+            Dialog(onDismissRequest = closeNoteDialog) {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    if (nextLessonTarget != null) {
-                        val isNextSel = targetDateStr == nextLessonTarget.dateFormatted
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(24.dp))
+                            .background(MinCardBg)
+                            .border(1.dp, MinBorder, RoundedCornerShape(24.dp))
+                            .verticalScroll(rememberScrollState())
+                            .padding(20.dp),
+                        verticalArrangement = Arrangement.spacedBy(14.dp)
+                    ) {
                         Row(
-                            modifier = Modifier
-                                .clip(CircleShape)
-                                .background(if (isNextSel) MinAccent.copy(alpha = 0.16f) else MinTextPrimary.copy(alpha = 0.06f))
-                                .border(1.dp, if (isNextSel) MinAccent else MinBorder, CircleShape)
-                                .clickable {
-                                    AppHapticManager.playClick()
-                                    targetDateStr = nextLessonTarget.dateFormatted
-                                    targetTimeStr = nextLessonTarget.timeFormatted
-                                    targetLessonTypeStr = nextLessonTarget.lessonType
-                                }
-                                .padding(horizontal = 12.dp, vertical = 7.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Outlined.EventAvailable, contentDescription = null, tint = if (isNextSel) MinAccent else MinTextSecondary, modifier = Modifier.size(15.dp))
                             Text(
-                                "К след. паре (${nextLessonTarget.dateFormatted.take(5)})",
-                                fontSize = 13.sp,
+                                "Заметка • ${targetLesson.title}",
+                                color = MinTextPrimary,
+                                fontSize = 19.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = if (isNextSel) MinAccent else MinTextPrimary
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
+                            IconButton(onClick = closeNoteDialog, modifier = Modifier.size(28.dp)) {
+                                Icon(Icons.Outlined.Close, contentDescription = "Закрыть", tint = MinTextSecondary)
+                            }
+                        }
+
+                        // Quick target date selector: Next Pair vs Selected Day
+                        androidx.compose.foundation.layout.FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            if (nextLessonTarget != null) {
+                                val isNextSel = targetDateStr == nextLessonTarget.dateFormatted
+                                Row(
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(if (isNextSel) MinAccent.copy(alpha = 0.16f) else MinTextPrimary.copy(alpha = 0.06f))
+                                        .border(1.dp, if (isNextSel) MinAccent else MinBorder, CircleShape)
+                                        .clickable {
+                                            AppHapticManager.playClick()
+                                            targetDateStr = nextLessonTarget.dateFormatted
+                                            targetTimeStr = nextLessonTarget.timeFormatted
+                                            targetLessonTypeStr = nextLessonTarget.lessonType
+                                        }
+                                        .padding(horizontal = 12.dp, vertical = 7.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Icon(Icons.Outlined.EventAvailable, contentDescription = null, tint = if (isNextSel) MinAccent else MinTextSecondary, modifier = Modifier.size(15.dp))
+                                    Text(
+                                        "К след. паре (${nextLessonTarget.dateFormatted.take(5)})",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (isNextSel) MinAccent else MinTextPrimary
+                                    )
+                                }
+                            }
+
+                            val isCurrentDaySel = targetDateStr == effectiveLessonDateStr
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (isCurrentDaySel) MinAccent.copy(alpha = 0.16f) else MinTextPrimary.copy(alpha = 0.06f))
+                                    .border(1.dp, if (isCurrentDaySel) MinAccent else MinBorder, CircleShape)
+                                    .clickable {
+                                        AppHapticManager.playClick()
+                                        targetDateStr = effectiveLessonDateStr
+                                        targetTimeStr = targetLesson.startTime.ifBlank { "09:00" }
+                                        targetLessonTypeStr = targetLesson.lessonType
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(Icons.Outlined.CalendarToday, contentDescription = null, tint = if (isCurrentDaySel) MinAccent else MinTextSecondary, modifier = Modifier.size(14.dp))
+                                Text(
+                                    "Этот день (${effectiveLessonDateStr.take(5)})",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isCurrentDaySel) MinAccent else MinTextPrimary
+                                )
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(if (isPinnedQuick) Color(0xFFFF9500).copy(alpha = 0.16f) else MinTextPrimary.copy(alpha = 0.06f))
+                                    .border(1.dp, if (isPinnedQuick) Color(0xFFFF9500) else MinBorder, CircleShape)
+                                    .clickable {
+                                        AppHapticManager.playClick()
+                                        isPinnedQuick = !isPinnedQuick
+                                    }
+                                    .padding(horizontal = 12.dp, vertical = 7.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
+                            ) {
+                                Icon(Icons.Outlined.PushPin, contentDescription = null, tint = if (isPinnedQuick) Color(0xFFFF9500) else MinTextSecondary, modifier = Modifier.size(14.dp))
+                                Text(
+                                    "Закрепить",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = if (isPinnedQuick) Color(0xFFFF9500) else MinTextPrimary
+                                )
+                            }
+                        }
+
+                        val quickNoteInput = LocalAppInputColors.current
+                        val quickNoteBg = if (quickNoteInput.containerColor != Color.Unspecified) quickNoteInput.containerColor else Color.Transparent
+                        val quickNoteText = if (quickNoteInput.textColor != Color.Unspecified) quickNoteInput.textColor else MinTextPrimary
+                        OutlinedTextField(
+                            value = noteText,
+                            onValueChange = { noteText = it },
+                            placeholder = { Text("Что нужно сделать к паре...", color = quickNoteText.copy(alpha = 0.55f), fontSize = 15.sp) },
+                            textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 16.sp, color = quickNoteText),
+                            modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp),
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedTextColor = quickNoteText,
+                                unfocusedTextColor = quickNoteText,
+                                focusedBorderColor = MinAccent,
+                                unfocusedBorderColor = MinBorder,
+                                focusedContainerColor = quickNoteBg,
+                                unfocusedContainerColor = quickNoteBg,
+                                cursorColor = MinAccent
+                            )
+                        )
+
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 46.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(MinTextPrimary.copy(alpha = 0.08f))
+                                    .clickable(onClick = closeNoteDialog)
+                                    .padding(horizontal = 8.dp, vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                AutoResizedText("Отмена", color = MinTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, minFontSize = 11.sp)
+                            }
+
+                            Box(
+                                modifier = Modifier
+                                    .weight(1.2f)
+                                    .heightIn(min = 46.dp)
+                                    .clip(RoundedCornerShape(14.dp))
+                                    .background(if (noteText.isNotBlank()) MinAccent else MinTextPrimary.copy(alpha = 0.08f))
+                                    .clickable(enabled = noteText.isNotBlank()) {
+                                        AppHapticManager.playClick()
+                                        val resolvedType = when {
+                                            targetLessonTypeStr.contains("ЛР", true) -> "ЛР"
+                                            targetLessonTypeStr.contains("ПЗ", true) -> "ПЗ"
+                                            targetLessonTypeStr.contains("ЛК", true) -> "ЛК"
+                                            else -> targetLessonTypeStr.take(4).trim()
+                                        }
+                                        val draftQuickNote = Note(
+                                            subject = targetLesson.title,
+                                            text = noteText.trim(),
+                                            date = targetDateStr,
+                                            time = targetTimeStr,
+                                            isPinned = isPinnedQuick,
+                                            lessonType = resolvedType
+                                        )
+                                        val syncedCalId = GoogleCalendarSync.syncNoteByDate(context, draftQuickNote)
+                                        val newNote = draftQuickNote.copy(calendarEventId = syncedCalId)
+                                        val currentNotesRaw = notesPrefs.getString("notes_data", "[]") ?: "[]"
+                                        val type = object : com.google.gson.reflect.TypeToken<List<Note>>() {}.type
+                                        val currentNotes: List<Note> = com.google.gson.Gson().fromJson(currentNotesRaw, type) ?: emptyList()
+                                        val updatedNotes = currentNotes + newNote
+                                        notesPrefs.edit().putString("notes_data", com.google.gson.Gson().toJson(updatedNotes)).apply()
+                                        scheduleNotesVersion++
+                                        closeNoteDialog()
+                                    },
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    "Сохранить",
+                                    color = if (noteText.isNotBlank()) MinCardBg else MinTextSecondary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 15.sp
+                                )
+                            }
                         }
                     }
 
-                    val isCurrentDaySel = targetDateStr == currentDayStr
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (isCurrentDaySel) MinAccent.copy(alpha = 0.16f) else MinTextPrimary.copy(alpha = 0.06f))
-                            .border(1.dp, if (isCurrentDaySel) MinAccent else MinBorder, CircleShape)
-                            .clickable {
-                                AppHapticManager.playClick()
-                                targetDateStr = currentDayStr
-                                targetTimeStr = targetLesson.startTime.ifBlank { "09:00" }
-                                targetLessonTypeStr = targetLesson.lessonType
+                    if (endableType != null) {
+                        val dateYmd = parseLessonDateYmd(effectiveLessonDateStr)
+                        if (dateYmd != null) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(MinCardBg)
+                                    .border(1.dp, MinBorder, RoundedCornerShape(18.dp))
+                                    .clickable {
+                                        AppHapticManager.playClick()
+                                        pendingEndAction = true to EndedLessonRule(
+                                            target = effectiveGroup.trim(),
+                                            subject = targetLesson.title.trim(),
+                                            lessonType = endableType,
+                                            subgroup = targetLesson.subgroup,
+                                            fromDateYmd = dateYmd,
+                                            fromDateStr = effectiveLessonDateStr
+                                        )
+                                    }
+                                    .padding(horizontal = 18.dp, vertical = 14.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    Icon(
+                                        Icons.Outlined.EventBusy,
+                                        contentDescription = null,
+                                        tint = MinTextSecondary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    AutoResizedText(
+                                        text = "Отметить как завершённые",
+                                        color = MinTextPrimary,
+                                        fontSize = 15.sp,
+                                        minFontSize = 11.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        maxLines = 1
+                                    )
+                                }
                             }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                    ) {
-                        Icon(Icons.Outlined.CalendarToday, contentDescription = null, tint = if (isCurrentDaySel) MinAccent else MinTextSecondary, modifier = Modifier.size(14.dp))
-                        Text(
-                            "Этот день (${currentDayStr.take(5)})",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (isCurrentDaySel) MinAccent else MinTextPrimary
-                        )
-                    }
-
-                    Row(
-                        modifier = Modifier
-                            .clip(CircleShape)
-                            .background(if (isPinnedQuick) Color(0xFFFF9500).copy(alpha = 0.16f) else MinTextPrimary.copy(alpha = 0.06f))
-                            .border(1.dp, if (isPinnedQuick) Color(0xFFFF9500) else MinBorder, CircleShape)
-                            .clickable {
-                                AppHapticManager.playClick()
-                                isPinnedQuick = !isPinnedQuick
-                            }
-                            .padding(horizontal = 12.dp, vertical = 7.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp)
-                    ) {
-                        Icon(Icons.Outlined.PushPin, contentDescription = null, tint = if (isPinnedQuick) Color(0xFFFF9500) else MinTextSecondary, modifier = Modifier.size(14.dp))
-                        Text(
-                            "Закрепить",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = if (isPinnedQuick) Color(0xFFFF9500) else MinTextPrimary
-                        )
+                        }
                     }
                 }
+            }
+        }
+    }
 
-                val quickNoteInput = LocalAppInputColors.current
-                val quickNoteBg = if (quickNoteInput.containerColor != Color.Unspecified) quickNoteInput.containerColor else Color.Transparent
-                val quickNoteText = if (quickNoteInput.textColor != Color.Unspecified) quickNoteInput.textColor else MinTextPrimary
-                OutlinedTextField(
-                    value = noteText,
-                    onValueChange = { noteText = it },
-                    placeholder = { Text("Что нужно сделать к паре...", color = quickNoteText.copy(alpha = 0.55f), fontSize = 15.sp) },
-                    textStyle = androidx.compose.material3.LocalTextStyle.current.copy(fontSize = 16.sp, color = quickNoteText),
-                    modifier = Modifier.fillMaxWidth().heightIn(min = 100.dp),
-                    shape = RoundedCornerShape(14.dp),
-                    colors = OutlinedTextFieldDefaults.colors(
-                        focusedTextColor = quickNoteText,
-                        unfocusedTextColor = quickNoteText,
-                        focusedBorderColor = MinAccent,
-                        unfocusedBorderColor = MinBorder,
-                        focusedContainerColor = quickNoteBg,
-                        unfocusedContainerColor = quickNoteBg,
-                        cursorColor = MinAccent
+    pendingEndAction?.let { (isEnding, rule) ->
+        val confirmBg = if (MinCardBg.alpha < 0.9f) {
+            if (isDarkTheme) AppleTokens.Tile2 else AppleTokens.CanvasWhite
+        } else {
+            MinCardBg
+        }
+        val subgroupText = if (rule.subgroup > 0) ", ${rule.subgroup} подгр." else ""
+        Dialog(onDismissRequest = { pendingEndAction = null }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .shadow(elevation = if (isDarkTheme) 24.dp else 12.dp, shape = RoundedCornerShape(24.dp))
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(confirmBg)
+                    .border(1.dp, MinBorder, RoundedCornerShape(24.dp))
+                    .padding(22.dp),
+                verticalArrangement = Arrangement.spacedBy(16.dp)
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = if (isEnding) "Отметить как завершённые?" else "Отменить завершение?",
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MinTextPrimary
                     )
-                )
+                    Text(
+                        text = if (isEnding) {
+                            "Занятия «${rule.subject}» (${rule.lessonType}$subgroupText) с ${rule.fromDateStr.take(5)} и далее будут отмечены как завершённые."
+                        } else {
+                            "Занятия «${rule.subject}» (${rule.lessonType}$subgroupText) вернутся в обычное состояние."
+                        },
+                        fontSize = 14.sp,
+                        color = MinTextSecondary,
+                        lineHeight = 19.sp
+                    )
+                }
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -2731,52 +3059,48 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             .heightIn(min = 46.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(MinTextPrimary.copy(alpha = 0.08f))
-                            .clickable { noteLessonToAdd = null }
+                            .clickable {
+                                AppHapticManager.playClick()
+                                pendingEndAction = null
+                            }
                             .padding(horizontal = 8.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        AutoResizedText("Отмена", color = MinTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, minFontSize = 11.sp)
+                        AutoResizedText("Нет", color = MinTextPrimary, fontWeight = FontWeight.SemiBold, fontSize = 15.sp, minFontSize = 11.sp)
                     }
-
                     Box(
                         modifier = Modifier
-                            .weight(1.2f)
+                            .weight(1f)
                             .heightIn(min = 46.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (noteText.isNotBlank()) MinAccent else MinTextPrimary.copy(alpha = 0.08f))
-                            .clickable(enabled = noteText.isNotBlank()) {
+                            .background(MinAccent)
+                            .clickable {
                                 AppHapticManager.playClick()
-                                val resolvedType = when {
-                                    targetLessonTypeStr.contains("ЛР", true) -> "ЛР"
-                                    targetLessonTypeStr.contains("ПЗ", true) -> "ПЗ"
-                                    targetLessonTypeStr.contains("ЛК", true) -> "ЛК"
-                                    else -> targetLessonTypeStr.take(4).trim()
+                                val nextRules = if (isEnding) {
+                                    addOrMergeEndedLessonRule(endedLessonRules, rule)
+                                } else {
+                                    removeEndedLessonRule(endedLessonRules, rule)
                                 }
-                                val draftQuickNote = Note(
-                                    subject = targetLesson.title,
-                                    text = noteText.trim(),
-                                    date = targetDateStr,
-                                    time = targetTimeStr,
-                                    isPinned = isPinnedQuick,
-                                    lessonType = resolvedType
-                                )
-                                val syncedCalId = GoogleCalendarSync.syncNoteByDate(context, draftQuickNote)
-                                val newNote = draftQuickNote.copy(calendarEventId = syncedCalId)
-                                val currentNotesRaw = notesPrefs.getString("notes_data", "[]") ?: "[]"
-                                val type = object : com.google.gson.reflect.TypeToken<List<Note>>() {}.type
-                                val currentNotes: List<Note> = com.google.gson.Gson().fromJson(currentNotesRaw, type) ?: emptyList()
-                                val updatedNotes = currentNotes + newNote
-                                notesPrefs.edit().putString("notes_data", com.google.gson.Gson().toJson(updatedNotes)).apply()
-                                scheduleNotesVersion++
+                                updateEndedLessonRules(nextRules)
+                                pendingEndAction = null
                                 noteLessonToAdd = null
-                            },
+                                noteLessonDateStr = null
+                                noteLessonIsEnded = false
+                                noteLessonMatchedRule = null
+                                selectedLessonForSheet = null
+                                selectedLessonIsEnded = false
+                                selectedLessonDateStr = null
+                                selectedLessonMatchedRule = null
+                            }
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            "Сохранить",
-                            color = if (noteText.isNotBlank()) MinCardBg else MinTextSecondary,
+                        AutoResizedText(
+                            text = "Да",
+                            color = if (MinAccent.luminance() > 0.65f) Color(0xFF1D1D1F) else Color.White,
                             fontWeight = FontWeight.SemiBold,
-                            fontSize = 15.sp
+                            fontSize = 15.sp,
+                            minFontSize = 11.sp
                         )
                     }
                 }
@@ -2987,7 +3311,7 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                     Text("$sheetTimeRange • ${if (lesson.subgroup == 0) "Вся группа" else "${lesson.subgroup} подгруппа"}", fontSize = 18.sp, fontWeight = FontWeight.Bold, color = androidx.compose.ui.graphics.Color.White, textAlign = TextAlign.Center)
                     Spacer(modifier = Modifier.height(10.dp))
 
-                    if (lesson.isActive && !isExamOrConsultation(lesson)) {
+                    if (lesson.isActive && !isExamOrConsultation(lesson) && !selectedLessonIsEnded) {
                         val sheetTimeBreakdown = remember(currentTimeMillis, lesson.startTime, lesson.endTime) {
                             try {
                                 val nowCal = java.util.Calendar.getInstance().apply { timeInMillis = currentTimeMillis }
@@ -3202,7 +3526,19 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                 }
                             }
                         }
+                    }
 
+                    val sheetEndableType = remember(lesson.lessonType) { normalizeEndableLessonType(lesson.lessonType) }
+                    val sheetEffectiveDateStr = selectedLessonDateStr?.takeIf { it.isNotBlank() }
+                        ?: lesson.dateLesson?.takeIf { it.isNotBlank() }
+                        ?: selectedDateFormatted
+                    val sheetMatchedRule = remember(endedLessonRules, effectiveGroup, lesson, sheetEffectiveDateStr) {
+                        findMatchingEndedRule(endedLessonRules, effectiveGroup, lesson, sheetEffectiveDateStr)
+                    }
+                    val isSheetEnded = sheetMatchedRule != null || selectedLessonIsEnded
+                    val addNoteFg = if (MinAccent.luminance() > 0.56f) Color(0xFF151820) else Color.White
+
+                    if (!isSheetEnded) {
                         Spacer(modifier = Modifier.height(16.dp))
                         val addNoteInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
                         val addNotePressed by addNoteInteraction.collectIsPressedAsState()
@@ -3211,7 +3547,6 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                             animationSpec = spring(dampingRatio = 0.68f, stiffness = 560f),
                             label = "m3AddNoteCorner"
                         )
-                        val addNoteFg = if (MinAccent.luminance() > 0.56f) Color(0xFF151820) else Color.White
                         Box(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -3224,6 +3559,9 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                                     AppHapticManager.playClick()
                                     val target = lesson
                                     selectedLessonForSheet = null
+                                    noteLessonDateStr = sheetEffectiveDateStr
+                                    noteLessonIsEnded = false
+                                    noteLessonMatchedRule = null
                                     noteLessonToAdd = target
                                 }
                                 .padding(vertical = 14.dp),
@@ -3239,8 +3577,77 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
                         Spacer(modifier = Modifier.height(6.dp))
                     }
 
+                    if (sheetEndableType != null) {
+                        val sheetDateYmd = parseLessonDateYmd(sheetEffectiveDateStr)
+                        val endBtnInteraction = remember { androidx.compose.foundation.interaction.MutableInteractionSource() }
+                        val endBtnPressed by endBtnInteraction.collectIsPressedAsState()
+                        val endBtnCorner by androidx.compose.animation.core.animateDpAsState(
+                            targetValue = if (endBtnPressed) 14.dp else 26.dp,
+                            animationSpec = spring(dampingRatio = 0.68f, stiffness = 560f),
+                            label = "m3EndLessonCorner"
+                        )
+                        Spacer(modifier = Modifier.height(if (isSheetEnded) 16.dp else 4.dp))
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(endBtnCorner))
+                                .background(MinAccent)
+                                .clickable(
+                                    interactionSource = endBtnInteraction,
+                                    indication = null
+                                ) {
+                                    AppHapticManager.playClick()
+                                    if (isSheetEnded) {
+                                        val ruleToUndo = sheetMatchedRule ?: selectedLessonMatchedRule
+                                        if (ruleToUndo != null) {
+                                            pendingEndAction = false to ruleToUndo
+                                        } else if (sheetDateYmd != null) {
+                                            pendingEndAction = false to EndedLessonRule(
+                                                target = effectiveGroup.trim(),
+                                                subject = lesson.title.trim(),
+                                                lessonType = sheetEndableType,
+                                                subgroup = lesson.subgroup,
+                                                fromDateYmd = sheetDateYmd,
+                                                fromDateStr = sheetEffectiveDateStr
+                                            )
+                                        }
+                                    } else if (sheetDateYmd != null) {
+                                        pendingEndAction = true to EndedLessonRule(
+                                            target = effectiveGroup.trim(),
+                                            subject = lesson.title.trim(),
+                                            lessonType = sheetEndableType,
+                                            subgroup = lesson.subgroup,
+                                            fromDateYmd = sheetDateYmd,
+                                            fromDateStr = sheetEffectiveDateStr
+                                        )
+                                    }
+                                }
+                                .padding(vertical = 14.dp, horizontal = 14.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = if (isSheetEnded) Icons.Outlined.Restore else Icons.Outlined.EventBusy,
+                                    contentDescription = null,
+                                    tint = addNoteFg,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = if (isSheetEnded) "Отменить завершение" else "Отметить как завершённые",
+                                    fontSize = 15.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = addNoteFg
+                                )
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(6.dp))
+                    }
+
                     if (!isInfoLesson) {
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(10.dp))
                         SubjectMaterialsSection(
                             subjectTitle = lesson.title,
                             subjectFullName = lesson.subjectFullName,
@@ -3713,6 +4120,719 @@ fun MinScheduleScreen(MinBg: Color, actualBg: Color, MinCardBg: Color, MinBorder
     }
 }
 
+internal const val PREF_ENDED_LESSON_RULES = "ended_lessons_rules"
+
+internal data class EndedLessonRule(
+    val target: String,
+    val subject: String,
+    val lessonType: String,
+    val subgroup: Int,
+    val fromDateYmd: Int,
+    val fromDateStr: String
+)
+
+private fun normalizeEndableLessonType(rawType: String?): String? {
+    val clean = rawType?.trim()?.uppercase().orEmpty()
+    return when {
+        clean == "ЛК" || clean.contains("ЛЕКЦ") -> "ЛК"
+        clean == "ПЗ" || clean.contains("ПРАКТ") -> "ПЗ"
+        clean == "ЛР" || clean.contains("ЛАБ") -> "ЛР"
+        else -> null
+    }
+}
+
+private fun parseLessonDateYmd(dateStr: String?): Int? {
+    if (dateStr.isNullOrBlank()) return null
+    val parts = dateStr.trim().split(".")
+    if (parts.size != 3) return null
+    val d = parts[0].toIntOrNull() ?: return null
+    val m = parts[1].toIntOrNull() ?: return null
+    val y = parts[2].toIntOrNull() ?: return null
+    return y * 10000 + m * 100 + d
+}
+
+private fun loadEndedLessonRules(prefs: android.content.SharedPreferences): List<EndedLessonRule> {
+    val raw = prefs.getString(PREF_ENDED_LESSON_RULES, null) ?: return emptyList()
+    return try {
+        val type = object : com.google.gson.reflect.TypeToken<List<EndedLessonRule>>() {}.type
+        com.google.gson.Gson().fromJson<List<EndedLessonRule>>(raw, type) ?: emptyList()
+    } catch (_: Exception) {
+        emptyList()
+    }
+}
+
+private fun saveEndedLessonRules(prefs: android.content.SharedPreferences, rules: List<EndedLessonRule>) {
+    try {
+        prefs.edit().putString(PREF_ENDED_LESSON_RULES, com.google.gson.Gson().toJson(rules)).apply()
+    } catch (_: Exception) {}
+}
+
+private fun findMatchingEndedRule(
+    rules: List<EndedLessonRule>,
+    target: String,
+    lesson: Lesson,
+    dateStr: String?
+): EndedLessonRule? {
+    if (rules.isEmpty()) return null
+    val endableType = normalizeEndableLessonType(lesson.lessonType) ?: return null
+    val dateYmd = parseLessonDateYmd(dateStr) ?: return null
+    val cleanTarget = target.trim()
+    val cleanSubject = lesson.title.trim()
+    return rules
+        .filter { rule ->
+            rule.target.equals(cleanTarget, ignoreCase = true) &&
+                rule.subject.equals(cleanSubject, ignoreCase = true) &&
+                rule.lessonType == endableType &&
+                (rule.subgroup == 0 || rule.subgroup == lesson.subgroup) &&
+                dateYmd >= rule.fromDateYmd
+        }
+        .minByOrNull { it.fromDateYmd }
+}
+
+private fun addOrMergeEndedLessonRule(
+    rules: List<EndedLessonRule>,
+    newRule: EndedLessonRule
+): List<EndedLessonRule> {
+    val sameKey = rules.filter {
+        it.target.equals(newRule.target, ignoreCase = true) &&
+            it.subject.equals(newRule.subject, ignoreCase = true) &&
+            it.lessonType == newRule.lessonType &&
+            it.subgroup == newRule.subgroup
+    }
+    val existingEarliest = sameKey.minByOrNull { it.fromDateYmd }
+    val others = rules.filterNot { it in sameKey }
+    val kept = if (existingEarliest != null && existingEarliest.fromDateYmd <= newRule.fromDateYmd) {
+        existingEarliest
+    } else {
+        newRule
+    }
+    return others + kept
+}
+
+private fun removeEndedLessonRule(
+    rules: List<EndedLessonRule>,
+    targetRule: EndedLessonRule
+): List<EndedLessonRule> {
+    return rules.filterNot {
+        it.target.equals(targetRule.target, ignoreCase = true) &&
+            it.subject.equals(targetRule.subject, ignoreCase = true) &&
+            it.lessonType == targetRule.lessonType &&
+            (it.subgroup == targetRule.subgroup || it.subgroup == 0) &&
+            it.fromDateYmd <= targetRule.fromDateYmd
+    }
+}
+
+internal fun formatImageCacheSize(bytes: Long): String {
+    if (bytes <= 0L) return "0 Б"
+    val kb = bytes / 1024.0
+    if (kb < 1024.0) return String.format(java.util.Locale.US, "%.0f КБ", kb.coerceAtLeast(1.0))
+    val mb = kb / 1024.0
+    return String.format(java.util.Locale.US, "%.1f МБ", mb)
+}
+
+private data class ScheduleInfoTarget(
+    val isGroup: Boolean,
+    val targetId: String,
+    val fallbackTitle: String
+)
+
+private fun resolveEmployeePhotoUrl(emp: BsuirEmployee?): String? {
+    if (emp == null) return null
+    val direct = TeacherAvatarCache.normalizeUrl(emp.photoLink)
+    if (direct != null) return direct
+    return emp.id?.takeIf { it > 0 }?.let { "https://iis.bsuir.by/api/v1/employees/photo/$it" }
+}
+
+private fun mergeGroupInfo(primary: BsuirStudentGroup?, fallback: BsuirStudentGroup?): BsuirStudentGroup? {
+    if (primary == null) return fallback
+    if (fallback == null) return primary
+    return BsuirStudentGroup(
+        name = primary.name?.takeIf { it.isNotBlank() } ?: fallback.name,
+        facultyAbbrev = primary.facultyAbbrev?.takeIf { it.isNotBlank() } ?: fallback.facultyAbbrev,
+        specialityAbbrev = primary.specialityAbbrev?.takeIf { it.isNotBlank() } ?: fallback.specialityAbbrev,
+        course = primary.course?.takeIf { it > 0 } ?: fallback.course,
+        id = primary.id ?: fallback.id,
+        specialityName = primary.specialityName?.takeIf { it.isNotBlank() } ?: fallback.specialityName
+    )
+}
+
+private fun mergeEmployeeInfo(primary: BsuirEmployee?, fallback: BsuirEmployee?): BsuirEmployee? {
+    if (primary == null) return fallback
+    if (fallback == null) return primary
+    return BsuirEmployee(
+        firstName = primary.firstName?.takeIf { it.isNotBlank() } ?: fallback.firstName,
+        lastName = primary.lastName?.takeIf { it.isNotBlank() } ?: fallback.lastName,
+        middleName = primary.middleName?.takeIf { it.isNotBlank() } ?: fallback.middleName,
+        photoLink = primary.photoLink?.takeIf { it.isNotBlank() } ?: fallback.photoLink,
+        degree = primary.degree?.takeIf { it.isNotBlank() } ?: fallback.degree,
+        rank = primary.rank?.takeIf { it.isNotBlank() } ?: fallback.rank,
+        id = primary.id ?: fallback.id,
+        urlId = primary.urlId?.takeIf { it.isNotBlank() } ?: fallback.urlId,
+        fio = primary.fio?.takeIf { it.isNotBlank() } ?: fallback.fio,
+        academicDepartment = primary.academicDepartment?.filter { it.isNotBlank() }?.takeIf { it.isNotEmpty() }
+            ?: fallback.academicDepartment
+    )
+}
+
+@Composable
+private fun ScheduleInfoDetailRow(
+    label: String,
+    value: String,
+    minTextPrimary: Color,
+    minTextSecondary: Color
+) {
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.Top
+    ) {
+        Text(
+            text = label,
+            fontSize = 14.sp,
+            color = minTextSecondary,
+            modifier = Modifier.padding(end = 12.dp)
+        )
+        Text(
+            text = value,
+            fontSize = 14.sp,
+            fontWeight = FontWeight.Medium,
+            color = minTextPrimary,
+            textAlign = TextAlign.End,
+            modifier = Modifier.weight(1f)
+        )
+    }
+}
+
+@Composable
+private fun ScheduleTargetInfoDialog(
+    target: ScheduleInfoTarget,
+    allGroups: List<BsuirStudentGroup>,
+    allEmployees: List<BsuirEmployee>,
+    minCardBg: Color,
+    minBorder: Color,
+    minTextPrimary: Color,
+    minTextSecondary: Color,
+    currentAccent: Color,
+    isDarkTheme: Boolean,
+    isDefault: Boolean = false,
+    onToggleDefault: () -> Unit = {},
+    onDismiss: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    val popupBg = if (minCardBg.alpha < 0.9f) {
+        if (isDarkTheme) AppleTokens.Tile2 else AppleTokens.CanvasWhite
+    } else {
+        minCardBg
+    }
+
+    var groupInfo by remember(target) {
+        mutableStateOf<BsuirStudentGroup?>(
+            if (target.isGroup) {
+                val fromMemory = allGroups.firstOrNull { it.name.equals(target.targetId, ignoreCase = true) }
+                val fromSaved = BsuirApi.getCachedGroupInfo(target.targetId)
+                val fromSched = BsuirApi.getCachedGroupSchedule(target.targetId)?.studentGroupDto
+                mergeGroupInfo(mergeGroupInfo(fromMemory, fromSched), fromSaved)
+            } else null
+        )
+    }
+    var employeeInfo by remember(target) {
+        mutableStateOf<BsuirEmployee?>(
+            if (!target.isGroup) {
+                val fromMemory = allEmployees.firstOrNull {
+                    it.urlId.equals(target.targetId, ignoreCase = true) ||
+                        it.fullName.equals(target.fallbackTitle, ignoreCase = true)
+                }
+                val fromSaved = BsuirApi.getCachedEmployeeInfo(target.targetId)
+                val fromSched = BsuirApi.getCachedEmployeeSchedule(target.targetId)?.employeeDto
+                mergeEmployeeInfo(mergeEmployeeInfo(fromMemory, fromSched), fromSaved)
+            } else null
+        )
+    }
+    var isLoading by remember(target) { mutableStateOf(false) }
+    var fullScreenPhotoUrl by remember(target) { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(target) {
+        if (target.isGroup) {
+            val cachedAll = withContext(Dispatchers.IO) {
+                val fromAll = BsuirApi.getCachedAllGroups().firstOrNull { it.name.equals(target.targetId, ignoreCase = true) }
+                val fromSaved = BsuirApi.getCachedGroupInfo(target.targetId)
+                val fromSched = BsuirApi.getCachedGroupSchedule(target.targetId)?.studentGroupDto
+                mergeGroupInfo(mergeGroupInfo(mergeGroupInfo(groupInfo, fromAll), fromSched), fromSaved)
+            }
+            if (cachedAll != null) {
+                groupInfo = cachedAll
+                withContext(Dispatchers.IO) { BsuirApi.saveGroupInfo(cachedAll) }
+            }
+            val needsFetch = cachedAll == null ||
+                cachedAll.specialityName.isNullOrBlank() ||
+                cachedAll.facultyAbbrev.isNullOrBlank()
+            if (needsFetch) {
+                isLoading = cachedAll == null
+                val fetched = withContext(Dispatchers.IO) {
+                    val fromSched = BsuirApi.getGroupSchedule(target.targetId)?.studentGroupDto
+                    val base = mergeGroupInfo(fromSched, cachedAll)
+                    val resolved = if (base == null || base.specialityName.isNullOrBlank()) {
+                        val fromAllLive = BsuirApi.getAllGroups().firstOrNull { it.name.equals(target.targetId, ignoreCase = true) }
+                        mergeGroupInfo(fromAllLive, base)
+                    } else base
+                    if (resolved != null) BsuirApi.saveGroupInfo(resolved)
+                    resolved
+                }
+                if (fetched != null) groupInfo = fetched
+                isLoading = false
+            }
+        } else {
+            val cachedAll = withContext(Dispatchers.IO) {
+                val fromAll = BsuirApi.getCachedAllEmployees().firstOrNull {
+                    it.urlId.equals(target.targetId, ignoreCase = true) ||
+                        it.fullName.equals(target.fallbackTitle, ignoreCase = true)
+                }
+                val fromSaved = BsuirApi.getCachedEmployeeInfo(target.targetId)
+                val fromSched = BsuirApi.getCachedEmployeeSchedule(target.targetId)?.employeeDto
+                mergeEmployeeInfo(mergeEmployeeInfo(mergeEmployeeInfo(employeeInfo, fromAll), fromSched), fromSaved)
+            }
+            if (cachedAll != null) {
+                employeeInfo = cachedAll
+                withContext(Dispatchers.IO) { BsuirApi.saveEmployeeInfo(cachedAll) }
+            }
+            val needsFetch = cachedAll == null ||
+                resolveEmployeePhotoUrl(cachedAll).isNullOrBlank() ||
+                cachedAll.academicDepartment.isNullOrEmpty()
+            if (needsFetch) {
+                isLoading = cachedAll == null
+                val fetched = withContext(Dispatchers.IO) {
+                    val fromSched = BsuirApi.getEmployeeSchedule(target.targetId)?.employeeDto
+                    val base = mergeEmployeeInfo(fromSched, cachedAll)
+                    val resolved = if (base == null || resolveEmployeePhotoUrl(base).isNullOrBlank()) {
+                        val fromAllLive = BsuirApi.getAllEmployees().firstOrNull {
+                            it.urlId.equals(target.targetId, ignoreCase = true) ||
+                                it.fullName.equals(target.fallbackTitle, ignoreCase = true)
+                        }
+                        mergeEmployeeInfo(fromAllLive, base)
+                    } else base
+                    if (resolved != null) BsuirApi.saveEmployeeInfo(resolved)
+                    resolved
+                }
+                if (fetched != null) employeeInfo = fetched
+                isLoading = false
+            }
+        }
+    }
+
+    Dialog(onDismissRequest = onDismiss) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .shadow(elevation = if (isDarkTheme) 24.dp else 12.dp, shape = RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(24.dp))
+                .background(popupBg)
+                .border(1.dp, minBorder, RoundedCornerShape(24.dp))
+                .padding(22.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            if (target.isGroup) {
+                val grp = groupInfo
+                val title = grp?.name?.takeIf { it.isNotBlank() } ?: target.fallbackTitle
+                val course = grp?.course ?: 0
+                val faculty = grp?.facultyAbbrev?.trim().orEmpty()
+                val specName = grp?.specialityName?.trim().orEmpty()
+                val specCode = grp?.specialityAbbrev?.trim().orEmpty()
+                val hasExtraDetails = faculty.isNotBlank() || specName.isNotBlank() || specCode.isNotBlank()
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Text(
+                            text = title,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = minTextPrimary
+                        )
+                        if (course > 0) {
+                            Text(
+                                text = "$course курс",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = currentAccent
+                            )
+                        }
+                    }
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(30.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.Close,
+                            contentDescription = "Закрыть",
+                            tint = minTextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = minBorder.copy(alpha = 0.6f), thickness = 1.dp)
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (faculty.isNotBlank()) {
+                        ScheduleInfoDetailRow("Факультет", faculty, minTextPrimary, minTextSecondary)
+                    }
+                    if (specName.isNotBlank()) {
+                        ScheduleInfoDetailRow("Специальность", specName, minTextPrimary, minTextSecondary)
+                    }
+                    if (specCode.isNotBlank()) {
+                        ScheduleInfoDetailRow("Код", specCode, minTextPrimary, minTextSecondary)
+                    }
+                    if (!hasExtraDetails) {
+                        if (isLoading) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(24.dp),
+                                    strokeWidth = 2.5.dp,
+                                    color = currentAccent
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "Дополнительная информация отсутствует",
+                                fontSize = 14.sp,
+                                color = minTextSecondary
+                            )
+                        }
+                    }
+                }
+            } else {
+                val emp = employeeInfo
+                val fullName = emp?.fullName?.takeIf { it.isNotBlank() }
+                    ?: emp?.fio?.takeIf { it.isNotBlank() }
+                    ?: target.fallbackTitle
+                val rank = emp?.rank?.trim().orEmpty()
+                val degree = emp?.degree?.trim().orEmpty()
+                val departments = emp?.academicDepartment?.map { it.trim() }?.filter { it.isNotBlank() }.orEmpty()
+                val photoUrl = remember(emp) { resolveEmployeePhotoUrl(emp) }
+                val hasExtraDetails = degree.isNotBlank() || departments.isNotEmpty()
+                var photoLoaded by remember(photoUrl) { mutableStateOf(false) }
+
+                Box(modifier = Modifier.fillMaxWidth()) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 24.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val photoRequest = remember(photoUrl, context) {
+                            photoUrl?.let { url ->
+                                TeacherAvatarCache.avatarRequest(context, url, sizePx = 512)
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .size(76.dp)
+                                .clip(CircleShape)
+                                .background(currentAccent.copy(alpha = 0.14f))
+                                .border(1.dp, minBorder, CircleShape)
+                                .clickable(enabled = photoLoaded && !photoUrl.isNullOrBlank()) {
+                                    AppHapticManager.playClick()
+                                    fullScreenPhotoUrl = photoUrl
+                                },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            if (photoRequest != null) {
+                                coil.compose.SubcomposeAsyncImage(
+                                    model = photoRequest,
+                                    contentDescription = fullName,
+                                    modifier = Modifier.fillMaxSize(),
+                                    contentScale = androidx.compose.ui.layout.ContentScale.Crop
+                                ) {
+                                    val isSuccess = painter.state is coil.compose.AsyncImagePainter.State.Success
+                                    LaunchedEffect(isSuccess) {
+                                        photoLoaded = isSuccess
+                                    }
+                                    if (isSuccess) {
+                                        SubcomposeAsyncImageContent()
+                                    } else {
+                                        Box(
+                                            modifier = Modifier.fillMaxSize(),
+                                            contentAlignment = Alignment.Center
+                                        ) {
+                                            Icon(
+                                                Icons.Outlined.Person,
+                                                contentDescription = null,
+                                                tint = currentAccent,
+                                                modifier = Modifier.size(38.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            } else {
+                                Icon(
+                                    Icons.Outlined.Person,
+                                    contentDescription = null,
+                                    tint = currentAccent,
+                                    modifier = Modifier.size(38.dp)
+                                )
+                            }
+                        }
+
+                        Text(
+                            text = fullName,
+                            fontSize = 19.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = minTextPrimary,
+                            textAlign = TextAlign.Center
+                        )
+                        if (rank.isNotBlank()) {
+                            Text(
+                                text = rank,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = currentAccent,
+                                textAlign = TextAlign.Center
+                            )
+                        }
+                    }
+
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier
+                            .align(Alignment.TopEnd)
+                            .size(30.dp)
+                    ) {
+                        Icon(
+                            Icons.Outlined.Close,
+                            contentDescription = "Закрыть",
+                            tint = minTextSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+
+                HorizontalDivider(color = minBorder.copy(alpha = 0.6f), thickness = 1.dp)
+
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    if (degree.isNotBlank()) {
+                        ScheduleInfoDetailRow("Степень", degree, minTextPrimary, minTextSecondary)
+                    }
+                    departments.forEach { dept ->
+                        ScheduleInfoDetailRow("Кафедра", dept, minTextPrimary, minTextSecondary)
+                    }
+                    if (!hasExtraDetails) {
+                        if (isLoading) {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(vertical = 8.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(24.dp),
+                                    strokeWidth = 2.5.dp,
+                                    color = currentAccent
+                                )
+                            }
+                        } else {
+                            Text(
+                                text = "Дополнительная информация отсутствует",
+                                fontSize = 14.sp,
+                                color = minTextSecondary
+                            )
+                        }
+                    }
+                }
+            }
+
+            val defaultBtnBg = if (isDefault) {
+                Color(0xFFFF3B30).copy(alpha = if (isDarkTheme) 0.18f else 0.12f)
+            } else {
+                currentAccent.copy(alpha = if (isDarkTheme) 0.18f else 0.12f)
+            }
+            val defaultBtnFg = if (isDefault) {
+                if (isDarkTheme) Color(0xFFFF453A) else Color(0xFFD70015)
+            } else {
+                currentAccent
+            }
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 4.dp)
+                    .heightIn(min = 46.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(defaultBtnBg)
+                    .clickable {
+                        AppHapticManager.playClick()
+                        onToggleDefault()
+                    }
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isDefault) Icons.Outlined.Star else Icons.Outlined.StarOutline,
+                        contentDescription = null,
+                        tint = defaultBtnFg,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    AutoResizedText(
+                        text = if (isDefault) "Не открывать по умолчанию" else "Открывать по умолчанию",
+                        color = defaultBtnFg,
+                        fontSize = 15.sp,
+                        minFontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+
+    fullScreenPhotoUrl?.let { photoUrl ->
+        FullScreenPhotoDialog(
+            photoUrl = photoUrl,
+            contentDescription = employeeInfo?.fullName?.takeIf { it.isNotBlank() } ?: target.fallbackTitle,
+            onDismiss = { fullScreenPhotoUrl = null }
+        )
+    }
+}
+
+@Composable
+private fun FullScreenPhotoDialog(
+    photoUrl: String,
+    contentDescription: String,
+    onDismiss: () -> Unit
+) {
+    val context = androidx.compose.ui.platform.LocalContext.current
+    var scale by remember(photoUrl) { mutableFloatStateOf(1f) }
+    var offset by remember(photoUrl) { mutableStateOf(androidx.compose.ui.geometry.Offset.Zero) }
+    val photoRequest = remember(photoUrl, context) {
+        coil.request.ImageRequest.Builder(context)
+            .data(photoUrl)
+            .diskCacheKey(photoUrl)
+            .memoryCacheKey(photoUrl)
+            .memoryCachePolicy(coil.request.CachePolicy.ENABLED)
+            .diskCachePolicy(coil.request.CachePolicy.ENABLED)
+            .crossfade(false)
+            .build()
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = androidx.compose.ui.window.DialogProperties(
+            usePlatformDefaultWidth = false,
+            decorFitsSystemWindows = false
+        )
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.96f))
+                .pointerInput(Unit) {
+                    detectTapGestures(
+                        onDoubleTap = {
+                            if (scale > 1.01f) {
+                                scale = 1f
+                                offset = androidx.compose.ui.geometry.Offset.Zero
+                            } else {
+                                scale = 2.5f
+                            }
+                        },
+                        onTap = {
+                            if (scale <= 1.01f) {
+                                onDismiss()
+                            }
+                        }
+                    )
+                }
+                .pointerInput(Unit) {
+                    detectTransformGestures { _, pan, zoom, _ ->
+                        val newScale = (scale * zoom).coerceIn(1f, 5f)
+                        val newOffset = if (newScale > 1.01f) {
+                            val maxX = (size.width * (newScale - 1f)) / 2f
+                            val maxY = (size.height * (newScale - 1f)) / 2f
+                            androidx.compose.ui.geometry.Offset(
+                                x = (offset.x + pan.x).coerceIn(-maxX, maxX),
+                                y = (offset.y + pan.y).coerceIn(-maxY, maxY)
+                            )
+                        } else {
+                            androidx.compose.ui.geometry.Offset.Zero
+                        }
+                        scale = newScale
+                        offset = newOffset
+                    }
+                },
+            contentAlignment = Alignment.Center
+        ) {
+            coil.compose.SubcomposeAsyncImage(
+                model = photoRequest,
+                contentDescription = contentDescription,
+                contentScale = androidx.compose.ui.layout.ContentScale.Fit,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .graphicsLayer(
+                        scaleX = scale,
+                        scaleY = scale,
+                        translationX = offset.x,
+                        translationY = offset.y
+                    )
+            ) {
+                when (painter.state) {
+                    is coil.compose.AsyncImagePainter.State.Success -> {
+                        SubcomposeAsyncImageContent()
+                    }
+                    is coil.compose.AsyncImagePainter.State.Error -> {
+                        Icon(
+                            Icons.Outlined.Person,
+                            contentDescription = null,
+                            tint = Color.White.copy(alpha = 0.6f),
+                            modifier = Modifier.size(96.dp)
+                        )
+                    }
+                    else -> {
+                        CircularProgressIndicator(
+                            color = Color.White,
+                            strokeWidth = 3.dp
+                        )
+                    }
+                }
+            }
+
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .statusBarsPadding()
+                    .padding(16.dp)
+                    .size(40.dp)
+                    .clip(CircleShape)
+                    .background(Color.Black.copy(alpha = 0.55f))
+            ) {
+                Icon(
+                    Icons.Outlined.Close,
+                    contentDescription = "Закрыть",
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+        }
+    }
+}
+
 @Composable
 @OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class, androidx.compose.foundation.ExperimentalFoundationApi::class)
 fun MinLessonCard(
@@ -3728,6 +4848,7 @@ fun MinLessonCard(
     currentTimeMillis: Long = System.currentTimeMillis(),
     showInlineProgress: Boolean = false,
     bubbleConfig: BubbleCardConfig = BubbleCardConfig(),
+    isEnded: Boolean = false,
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = {},
     onTeacherClick: (String, String) -> Unit = { _, _ -> }
@@ -3743,6 +4864,7 @@ fun MinLessonCard(
             hasNotes = hasNotes,
             notePreview = notePreview,
             config = bubbleConfig,
+            isEnded = isEnded,
             onClick = onClick,
             onLongClick = onLongClick
         )
@@ -3867,6 +4989,11 @@ fun MinLessonCard(
                 }
                 Spacer(modifier = Modifier.height(6.dp))
             }
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .graphicsLayer { alpha = if (isEnded) 0.45f else 1f }
+            ) {
             if (isLargeFont) {
                 @OptIn(androidx.compose.foundation.layout.ExperimentalLayoutApi::class)
                 androidx.compose.foundation.layout.FlowRow(
@@ -4078,9 +5205,20 @@ fun MinLessonCard(
             }
         }
             }
+            }
 
             val isInfoLesson = lesson.isAnnouncement || lesson.lessonType.equals("Инфо", ignoreCase = true)
-            if (showInlineProgress && lesson.isActive && !isExamOrConsultation(lesson) && !isInfoLesson) {
+            if (isEnded) {
+                Spacer(modifier = Modifier.height(6.dp))
+                Text(
+                    text = "Занятия закончены",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = if (isTechno) technoAccent.copy(alpha = 0.65f) else MinTextSecondary.copy(alpha = 0.85f),
+                    fontFamily = monoFont
+                )
+            }
+            if (showInlineProgress && lesson.isActive && !isExamOrConsultation(lesson) && !isInfoLesson && !isEnded) {
                 val inlineBreakdown = remember(currentTimeMillis, lesson.startTime, lesson.endTime, lesson.progress) {
                     try {
                         val nowCal = java.util.Calendar.getInstance().apply { timeInMillis = currentTimeMillis }

@@ -48,6 +48,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.platform.LocalDensity
@@ -507,9 +508,11 @@ fun MaterialKitBubbleLessonCard(
     hasNotes: Boolean = false,
     notePreview: String? = null,
     config: BubbleCardConfig = BubbleCardConfig(enabled = true),
+    isEnded: Boolean = false,
     onClick: () -> Unit = {},
     onLongClick: () -> Unit = {}
 ) {
+    val effectiveIsActive = lesson.isActive && !isEnded
     val rawType = lesson.lessonType.trim()
     val classifiedType = BubbleCardPrefs.classifyLessonType(rawType)
     val isExam = classifiedType == BubbleLessonType.EXAM
@@ -578,9 +581,9 @@ fun MaterialKitBubbleLessonCard(
         }
     }
 
-    val (rawProgress, remainingMin) = remember(currentTimeMillis, lesson.isActive, lesson.progress, lesson.startTime, lesson.endTime) {
+    val (rawProgress, remainingMin) = remember(currentTimeMillis, effectiveIsActive, lesson.progress, lesson.startTime, lesson.endTime) {
         val baseProg = (lesson.progress ?: 0f).coerceIn(0f, 1f)
-        if (lesson.isActive) {
+        if (effectiveIsActive) {
             fun parseMins(t: String): Int {
                 val p = t.trim().split(":")
                 val h = p.getOrNull(0)?.trim()?.toIntOrNull() ?: return -1
@@ -634,9 +637,9 @@ fun MaterialKitBubbleLessonCard(
 
     val isLargeFont = LocalDensity.current.fontScale >= 1.35f
     val showTeacher = config.effectiveShowTeacher && teacherDisplayName.isNotBlank()
-    val shouldShowProgress = when (config.progressMode) {
+    val shouldShowProgress = if (isEnded) false else when (config.progressMode) {
         BubbleProgressMode.ALWAYS -> true
-        BubbleProgressMode.ACTIVE_ONLY -> lesson.isActive
+        BubbleProgressMode.ACTIVE_ONLY -> effectiveIsActive
         BubbleProgressMode.OFF -> false
     }
 
@@ -680,12 +683,12 @@ fun MaterialKitBubbleLessonCard(
             )
         }
         val effectiveBorderWidth = if (config.borderWidthDp <= 0.05f) 0.dp else {
-            if (lesson.isActive) (config.borderWidthDp + 0.5f).dp else config.borderWidthDp.dp
+            if (effectiveIsActive) (config.borderWidthDp + 0.5f).dp else config.borderWidthDp.dp
         }
         val borderModifier = if (effectiveBorderWidth > 0.dp) {
             Modifier.border(
                 width = effectiveBorderWidth,
-                color = accentCol.copy(alpha = if (lesson.isActive) 0.72f else if (isDarkTheme) 0.30f else 0.25f),
+                color = accentCol.copy(alpha = if (effectiveIsActive) 0.72f else if (isDarkTheme) 0.30f else 0.25f),
                 shape = bubbleShape
             )
         } else {
@@ -696,6 +699,7 @@ fun MaterialKitBubbleLessonCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .scale(cardScale)
+                .graphicsLayer { alpha = if (isEnded) 0.45f else 1f }
                 .clip(bubbleShape)
                 .then(bgModifier)
                 .drawBehind {
@@ -778,7 +782,7 @@ fun MaterialKitBubbleLessonCard(
                                         text = timeLabel,
                                         fontSize = 14.5.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (lesson.isActive) accentCol else primaryInk,
+                                        color = if (effectiveIsActive) accentCol else primaryInk,
                                         maxLines = 1,
                                         softWrap = false,
                                         modifier = Modifier.align(Alignment.CenterVertically)
@@ -856,7 +860,7 @@ fun MaterialKitBubbleLessonCard(
                                         text = lesson.startTime.ifBlank { "—" },
                                         fontSize = 15.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (lesson.isActive) accentCol else primaryInk,
+                                        color = if (effectiveIsActive) accentCol else primaryInk,
                                         maxLines = 1,
                                         softWrap = false
                                     )
@@ -1153,7 +1157,7 @@ fun MaterialKitBubbleLessonCard(
                         modifier = Modifier.fillMaxWidth(),
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        if (config.showLiveStatus && lesson.isActive && remainingMin != null) {
+                        if (config.showLiveStatus && effectiveIsActive && remainingMin != null) {
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -1294,6 +1298,19 @@ fun MaterialKitBubbleLessonCard(
                     }
                 }
             }
+        }
+        if (isEnded) {
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = "Занятия закончены",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Medium,
+                color = if (isDarkTheme) Color.White.copy(alpha = 0.65f) else Color(0xFF1C1C1E).copy(alpha = 0.60f),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 6.dp),
+                textAlign = if (config.layout == BubbleCardLayout.CENTERED) TextAlign.Center else TextAlign.Start
+            )
         }
     }
 }
