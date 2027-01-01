@@ -620,6 +620,72 @@ fun MinProfileScreen(MinBg: Color, MinCardBg: Color, MinBorder: Color, MinTextPr
             val subBg = if (MinBg == Color.Transparent) {
                 if (isDarkTheme) Color(0xFF0E0F14) else Color(0xFFF6F6F9)
             } else MinBg
+
+            // Study Wrapped Banner Card (Spotify Wrapped style weekly/semester summary)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(
+                        androidx.compose.ui.graphics.Brush.linearGradient(
+                            colors = if (isDarkTheme) {
+                                listOf(currentAccent.copy(alpha = 0.28f), Color(0xFF3B1E54).copy(alpha = 0.55f))
+                            } else {
+                                listOf(currentAccent.copy(alpha = 0.18f), Color(0xFFE9D5FF).copy(alpha = 0.65f))
+                            }
+                        )
+                    )
+                    .border(1.dp, currentAccent.copy(alpha = 0.42f), RoundedCornerShape(22.dp))
+                    .clickable {
+                        AppHapticManager.playClick()
+                        onOpenProfileSubscreen { onClose ->
+                            StudyWrappedScreen(accentColor = currentAccent, onClose = onClose)
+                        }
+                    }
+                    .padding(horizontal = 16.dp, vertical = 14.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(42.dp)
+                        .clip(CircleShape)
+                        .background(currentAccent.copy(alpha = if (isDarkTheme) 0.26f else 0.18f)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = Icons.Outlined.AutoAwesome,
+                        contentDescription = null,
+                        tint = currentAccent,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Учебный Wrapped",
+                        fontSize = 16.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = MinTextPrimary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Итоги недели и семестра · постер для друзей",
+                        fontSize = 12.5.sp,
+                        color = MinTextSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Outlined.KeyboardArrowRight,
+                    contentDescription = null,
+                    tint = currentAccent,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Spacer(modifier = Modifier.height(14.dp))
+
             ProfileSection("", MinCardBg, MinTextSecondary) {
                 ProfileRow(
                     "Уведомления",
