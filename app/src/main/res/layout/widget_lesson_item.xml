@@ -1,29 +1,88 @@
 <?xml version="1.0" encoding="utf-8"?>
-<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/widget_item_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:orientation="horizontal"
-    android:gravity="center_vertical"
-    android:paddingVertical="4dp">
+    android:paddingVertical="3dp">
 
-    <!-- Time Column -->
+    <!-- Classic Text Row (shown when bubble style or widget bubble sync is off) -->
     <LinearLayout
-        android:layout_width="60dp"
+        android:id="@+id/w_item_classic_row"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="start|center_vertical"
-        android:orientation="vertical">
+        android:orientation="horizontal"
+        android:gravity="center_vertical"
+        android:paddingVertical="1dp">
 
-        <ImageView
-            android:id="@+id/w_item_start"
-            android:layout_width="wrap_content"
+        <!-- Time Column -->
+        <LinearLayout
+            android:layout_width="60dp"
             android:layout_height="wrap_content"
-            android:adjustViewBounds="true"
-            android:contentDescription="@null"
-            android:scaleType="centerInside" />
+            android:gravity="start|center_vertical"
+            android:orientation="vertical">
 
+            <ImageView
+                android:id="@+id/w_item_start"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:adjustViewBounds="true"
+                android:contentDescription="@null"
+                android:scaleType="centerInside" />
+
+            <ImageView
+                android:id="@+id/w_item_end"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:adjustViewBounds="true"
+                android:contentDescription="@null"
+                android:scaleType="centerInside" />
+        </LinearLayout>
+
+        <!-- Lesson Type Pill / Label -->
+        <FrameLayout
+            android:layout_width="46dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="6dp">
+
+            <ImageView
+                android:id="@+id/w_item_type"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="center"
+                android:adjustViewBounds="true"
+                android:contentDescription="@null"
+                android:scaleType="centerInside" />
+        </FrameLayout>
+
+        <!-- Subject + Teacher -->
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:orientation="vertical"
+            android:paddingStart="0dp"
+            android:paddingEnd="6dp">
+
+            <ImageView
+                android:id="@+id/w_item_subj"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:adjustViewBounds="true"
+                android:contentDescription="@null"
+                android:scaleType="centerInside" />
+
+            <ImageView
+                android:id="@+id/w_item_teacher"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:adjustViewBounds="true"
+                android:contentDescription="@null"
+                android:scaleType="centerInside" />
+        </LinearLayout>
+
+        <!-- Auditory -->
         <ImageView
-            android:id="@+id/w_item_end"
+            android:id="@+id/w_item_aud"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:adjustViewBounds="true"
@@ -31,55 +90,14 @@
             android:scaleType="centerInside" />
     </LinearLayout>
 
-    <!-- Lesson Type Pill / Label -->
-    <FrameLayout
-        android:layout_width="46dp"
-        android:layout_height="wrap_content"
-        android:layout_marginEnd="6dp">
-
-        <ImageView
-            android:id="@+id/w_item_type"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
-            android:adjustViewBounds="true"
-            android:contentDescription="@null"
-            android:scaleType="centerInside" />
-    </FrameLayout>
-
-    <!-- Subject + Teacher -->
-    <LinearLayout
-        android:layout_width="0dp"
-        android:layout_height="wrap_content"
-        android:layout_weight="1"
-        android:orientation="vertical"
-        android:paddingStart="0dp"
-        android:paddingEnd="6dp">
-
-        <ImageView
-            android:id="@+id/w_item_subj"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:adjustViewBounds="true"
-            android:contentDescription="@null"
-            android:scaleType="centerInside" />
-
-        <ImageView
-            android:id="@+id/w_item_teacher"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:adjustViewBounds="true"
-            android:contentDescription="@null"
-            android:scaleType="centerInside" />
-    </LinearLayout>
-
-    <!-- Auditory -->
+    <!-- Material Kit 3 Bubble Card Bitmap (synced with in-app BubbleCardConfig) -->
     <ImageView
-        android:id="@+id/w_item_aud"
-        android:layout_width="wrap_content"
+        android:id="@+id/w_item_bubble_card"
+        android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:adjustViewBounds="true"
         android:contentDescription="@null"
-        android:scaleType="centerInside" />
+        android:scaleType="fitXY"
+        android:visibility="gone" />
 
-</LinearLayout>
+</FrameLayout>

@@ -25,14 +25,22 @@ class ScheduleWidgetListFactory(
         val endTime: String,
         val typeAbbrev: String,
         val subject: String,
+        val rawSubject: String,
+        val subgroup: Int,
         val teacher: String,
         val auditory: String,
         val liveBadge: String? = null,
-        val isActiveNow: Boolean = false
+        val isActiveNow: Boolean = false,
+        val progress: Float = 0f,
+        val remainingMin: Int? = null
     )
 
     private val items = mutableListOf<LessonItem>()
     private var isDarkTheme = true
+    private var isTechnoMode = false
+    private var isMaterialKit3 = true
+    private var widgetBubbleSyncEnabled = true
+    private var bubbleCardConfig = BubbleCardConfig()
     private var primaryColor = Color.WHITE
     private var secondaryColor = Color.GRAY
     private var accentColor = Color.parseColor("#4ADE80")
@@ -67,6 +75,10 @@ class ScheduleWidgetListFactory(
         isDarkTheme = prefs.getBoolean("isDarkTheme", true)
         val customPrimary = prefs.getInt("customPrimaryColor", -1)
         val isTechno = prefs.getString("styleType", "Minimal") == "Techno"
+        isTechnoMode = isTechno
+        isMaterialKit3 = prefs.getBoolean("material_kit_3_enabled", true)
+        bubbleCardConfig = BubbleCardPrefs.read(prefs)
+        widgetBubbleSyncEnabled = prefs.getBoolean("widget_bubble_cards_enabled", true)
 
         primaryColor = when {
             isTechno -> Color.parseColor("#00FF41")
@@ -94,14 +106,20 @@ class ScheduleWidgetListFactory(
             val m = parts[1].toIntOrNull() ?: return null
             return h * 60 + m
         }
-        fun computeLiveInfo(startStr: String, endStr: String): Pair<Boolean, String?> {
-            if (dayOffset != 0) return false to null
-            val s = parseMinutes(startStr) ?: return false to null
-            val e = parseMinutes(endStr) ?: return false to null
+        fun computeLiveInfo(startStr: String, endStr: String): Triple<Boolean, String?, Pair<Float, Int?>> {
+            if (dayOffset != 0) return Triple(false, null, 0f to null)
+            val s = parseMinutes(startStr) ?: return Triple(false, null, 0f to null)
+            val e = parseMinutes(endStr) ?: return Triple(false, null, 0f to null)
+            val span = (e - s).coerceAtLeast(1)
             return when {
-                nowMin in s until e -> true to "● ИДЁТ · осталось ${(e - nowMin).coerceAtLeast(1)} мин"
-                s in (nowMin + 1)..(nowMin + 45) -> false to "через ${s - nowMin} мин"
-                else -> false to null
+                nowMin in s until e -> {
+                    val rem = (e - nowMin).coerceAtLeast(1)
+                    val prog = ((nowMin - s).toFloat() / span.toFloat()).coerceIn(0f, 1f)
+                    Triple(true, "● ИДЁТ · осталось $rem мин", prog to rem)
+                }
+                nowMin >= e -> Triple(false, null, 1f to null)
+                s in (nowMin + 1)..(nowMin + 45) -> Triple(false, "через ${s - nowMin} мин", 0f to null)
+                else -> Triple(false, null, 0f to null)
             }
         }
 
@@ -166,16 +184,20 @@ class ScheduleWidgetListFactory(
                 }
                 val st = l.startLessonTime ?: ""
                 val et = l.endLessonTime ?: ""
-                val (activeNow, badge) = computeLiveInfo(st, et)
+                val (activeNow, badge, progInfo) = computeLiveInfo(st, et)
                 return LessonItem(
                     startTime = st,
                     endTime = et,
                     typeAbbrev = typeBase,
                     subject = "$subjectBase$subBit",
+                    rawSubject = subjectBase,
+                    subgroup = l.numSubgroup ?: 0,
                     teacher = teacherWithNote,
                     auditory = cleanAud,
                     liveBadge = badge,
-                    isActiveNow = activeNow
+                    isActiveNow = activeNow,
+                    progress = progInfo.first,
+                    remainingMin = progInfo.second
                 )
             }
 
@@ -200,17 +222,21 @@ class ScheduleWidgetListFactory(
                         noteBit != null -> noteBit
                         else -> l.teacherName.ifBlank { "Не указан" }
                     }
-                    val (activeNow, badge) = computeLiveInfo(l.startTime, l.endTime)
+                    val (activeNow, badge, progInfo) = computeLiveInfo(l.startTime, l.endTime)
                     items.add(
                         LessonItem(
                             startTime = l.startTime,
                             endTime = l.endTime,
                             typeAbbrev = l.lessonType.ifBlank { "ЗАН" },
                             subject = "${l.title}$subBit",
+                            rawSubject = l.title,
+                            subgroup = l.subgroup,
                             teacher = teacherWithNote,
                             auditory = l.auditory.replace(Regex("(?i)ауд\\.?\\s*"), "").trim().ifBlank { "—" },
                             liveBadge = badge,
-                            isActiveNow = activeNow
+                            isActiveNow = activeNow,
+                            progress = progInfo.first,
+                            remainingMin = progInfo.second
                         )
                     )
                 }
@@ -230,6 +256,41 @@ class ScheduleWidgetListFactory(
         val r = items[position]
 
         val contentWidthDp = (widgetWidthDp - 32f).coerceAtLeast(160f)
+
+        if (bubbleCardConfig.enabled && widgetBubbleSyncEnabled && !isTechnoMode) {
+            views.setViewVisibility(R.id.w_item_classic_row, View.GONE)
+            views.setViewVisibility(R.id.w_item_bubble_card, View.VISIBLE)
+            val cardBitmap = WidgetBubbleCardRenderer.render(
+                context = context,
+                lesson = WidgetBubbleCardRenderer.WidgetLessonRenderData(
+                    startTime = r.startTime,
+                    endTime = r.endTime,
+                    typeAbbrev = r.typeAbbrev,
+                    rawSubject = r.rawSubject,
+                    subgroup = r.subgroup,
+                    teacher = r.teacher,
+                    auditory = r.auditory,
+                    isActiveNow = r.isActiveNow,
+                    progress = r.progress,
+                    remainingMin = r.remainingMin
+                ),
+                config = bubbleCardConfig,
+                minAccentArgb = accentColor,
+                isDarkTheme = isDarkTheme,
+                isMaterialKit3 = isMaterialKit3,
+                widthDp = contentWidthDp
+            )
+            views.setImageViewBitmap(R.id.w_item_bubble_card, cardBitmap)
+            views.setContentDescription(R.id.w_item_bubble_card, "${r.startTime} ${r.subject} ${r.auditory}")
+            val fillInIntent = Intent().apply {
+                putExtra("selected_subject", r.subject)
+            }
+            views.setOnClickFillInIntent(R.id.widget_item_root, fillInIntent)
+            return views
+        }
+
+        views.setViewVisibility(R.id.w_item_bubble_card, View.GONE)
+        views.setViewVisibility(R.id.w_item_classic_row, View.VISIBLE)
         val startColor = if (r.isActiveNow) accentColor else primaryColor
         val endColor = if (r.isActiveNow) accentColor else secondaryColor
 

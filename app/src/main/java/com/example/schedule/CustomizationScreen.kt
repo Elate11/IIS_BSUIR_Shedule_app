@@ -263,6 +263,18 @@ fun MinCustomizationView(
     var winterSnowBadge by remember { mutableStateOf(displayPrefs.getBoolean("snowfall_enabled", false)) }
     var winterGarlandBadge by remember { mutableStateOf(displayPrefs.getBoolean("garland_enabled", false)) }
     var bubbleCardConfig by remember { mutableStateOf(BubbleCardPrefs.read(displayPrefs)) }
+    var widgetBubbleSyncEnabled by remember {
+        mutableStateOf(displayPrefs.getBoolean("widget_bubble_cards_enabled", true))
+    }
+    var didInitBubbleWidgetSync by remember { mutableStateOf(false) }
+    LaunchedEffect(bubbleCardConfig, widgetBubbleSyncEnabled) {
+        if (!didInitBubbleWidgetSync) {
+            didInitBubbleWidgetSync = true
+        } else {
+            delay(350L)
+            ScheduleWidgetProvider.updateAllWidgets(context)
+        }
+    }
     var editingBubbleLessonType by remember { mutableStateOf<BubbleLessonType?>(null) }
     var previewBubbleLessonType by remember { mutableStateOf(BubbleLessonType.LECTURE) }
 
@@ -2771,6 +2783,47 @@ fun MinCustomizationView(
                             BubbleCardPrefs.setEnabled(displayPrefs, enabled)
                             bubbleCardConfig = BubbleCardPrefs.read(displayPrefs)
                             showLivePreview("Стиль пузырей M3", if (enabled) "Вкл" else "Выкл", "bubble")
+                        },
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = currentAccent,
+                            checkedTrackColor = currentAccent.copy(alpha = 0.35f),
+                            checkedBorderColor = currentAccent,
+                            uncheckedThumbColor = MinTextSecondary,
+                            uncheckedTrackColor = MinBg,
+                            uncheckedBorderColor = MinBorder
+                        )
+                    )
+                }
+
+                // 1.5. Sync Bubble Card Style to Home Screen Widget
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 12.dp)) {
+                        Text(
+                            "Стиль пузырей на виджете",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MinTextPrimary
+                        )
+                        Text(
+                            if (widgetBubbleSyncEnabled) "Виджет повторяет цвета, градиент, закругления и макет пузырей"
+                            else "На виджете остаётся обычный текстовый список",
+                            fontSize = 12.sp,
+                            color = MinTextSecondary
+                        )
+                    }
+                    Switch(
+                        checked = widgetBubbleSyncEnabled,
+                        onCheckedChange = { enabled ->
+                            AppHapticManager.playClick()
+                            widgetBubbleSyncEnabled = enabled
+                            displayPrefs.edit().putBoolean("widget_bubble_cards_enabled", enabled).apply()
+                            showLivePreview("Виджет: пузыри", if (enabled) "Синхронизированы" else "Обычный вид", "bubble")
                         },
                         colors = SwitchDefaults.colors(
                             checkedThumbColor = currentAccent,
